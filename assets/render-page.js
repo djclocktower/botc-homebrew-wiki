@@ -294,10 +294,7 @@
     'cardBg', 'cardText', 'cardName', 'cardAccent', 'cardBorder',
     'teamColor', 'teamBg', 'teamGlow', 'ruleColor', 'bgText', 'edgeColor'];
   // The font slots: a preset key each, or a Google family that replaces it.
-  // readFont is the owner's "easier to read" font, offered to READERS by the
-  // font row (assets/read-font.js) and drawn nowhere until one picks it.
-  var THEME_FONTS = [['font', 'gFont'], ['bodyFont', 'gBodyFont'], ['cardFont', 'gCardFont'], ['teamFont', 'gTeamFont'],
-    ['readFont', 'gReadFont']];
+  var THEME_FONTS = [['font', 'gFont'], ['bodyFont', 'gBodyFont'], ['cardFont', 'gCardFont'], ['teamFont', 'gTeamFont']];
   /* A Google Fonts family name: letters, digits and spaces, which is every
      family Google serves. Nothing else may reach the stylesheet URL or the
      font stack, so a name can never close a quote or a url(). */
@@ -499,9 +496,6 @@
     var bodyStack = theme.gBodyFont ? ("'" + theme.gBodyFont + "', sans-serif")
       : (theme.bodyFont && FONT_STACKS[theme.bodyFont]);
     if (bodyStack) { cls.push('theme-bfont'); style.push('--pg-bfont:' + bodyStack); }
-    var readStack = theme.gReadFont ? ("'" + theme.gReadFont + "', sans-serif")
-      : (theme.readFont && FONT_STACKS[theme.readFont]);
-    if (readStack) style.push('--pg-rfont:' + readStack);
     if (theme.accent) { cls.push('theme-accent'); style.push('--pg-accent:' + theme.accent); }
     if (theme.heading) { cls.push('theme-heading'); style.push('--pg-heading:' + theme.heading); }
     if (theme.panel)  { cls.push('theme-panel');  style.push('--pg-panel:' + theme.panel); }

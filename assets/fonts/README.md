@@ -47,9 +47,9 @@ these names and prints the `@font-face` block to paste into styles.css).
 
 `opendyslexic-{weight}-{style}-latin-{hash}.woff2`, from the
 `@fontsource/opendyslexic` 5.3.0 npm package (SIL Open Font License 1.1,
-reserved font name OpenDyslexic). The reader font row's third choice
-(assets/read-font.js) and the theme kit's `dyslexic` preset; only downloaded
-by a page that draws in it.
+reserved font name OpenDyslexic). The theme kit's `dyslexic` preset, which
+a page owner can pick as a page font; only downloaded by a page that draws
+in it.
 
 ## The wiki's own faces
 

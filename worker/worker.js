@@ -8402,12 +8402,6 @@ const EARLY_ANNOUNCEMENT = String.raw`<script>(function(){try{var c=JSON.parse(l
   String.raw`var x=document.createElement("button");x.className="site-announcement-close";x.type="button";x.setAttribute("aria-label","Dismiss announcement");x.textContent="×";` +
   String.raw`b.appendChild(s);b.appendChild(x);document.body.insertBefore(b,document.body.firstChild)}catch(e){}})();</script>`;
 
-// The reader's font choice (assets/read-font.js), put on <body> before the
-// first paint so a page drawn in its own font does not flash first. Only on a
-// page whose theme sets a font; the same for every reader, so cache-safe.
-const READ_FONT_EARLY = String.raw`<script>(function(){try{var v=localStorage.getItem("botc_read_font"),b=document.body;` +
-  String.raw`if((v==="easy"||v==="dys")&&/--pg-(font|bfont|card-font|team-font)\s*:/.test(b.getAttribute("style")||""))b.classList.add("rf-"+v)}catch(e){}})();</script>`;
-
 // Shared HTML shell for every server-rendered page (/c/, /s/, /collection/).
 // The topbar/nav markup mirrors the static pages (scripts.html is canonical).
 // Every script is `defer`, data.js in the head included: none of them blocks
@@ -8483,7 +8477,7 @@ ${o.themeColor ? '<meta name="theme-color" content="' + attr(o.themeColor) + '">
 <link rel="stylesheet" href="${R}assets/${ASSET_MANIFEST['header-redesign.css'] || 'header-redesign.css'}">
 ${themeHead}</head>
 <body${bodyAttrs}>
-${o.bodyStyle ? READ_FONT_EARLY + '\n' : ''}${EARLY_ANNOUNCEMENT}
+${EARLY_ANNOUNCEMENT}
 ${o.draftBanner || ''}
   <header class="topbar">
     <div class="brand-group">

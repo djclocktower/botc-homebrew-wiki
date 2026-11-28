@@ -409,8 +409,6 @@
       fontRow('bodyFont', 'Body text font') +
       gfontRow('gFont', 'Google Font for headings', 'Creepster') +
       gfontRow('gBodyFont', 'Google Font for body text', 'Lora') +
-      fontRow('readFont', 'Easier to read font') +
-      gfontRow('gReadFont', 'Google Font for easier reading', 'Atkinson Hyperlegible') +
       '<datalist id="thx-gfonts">' + POPULAR_FONTS.map(function (f) { return '<option value="' + escH(f) + '">'; }).join('') + '</datalist>' +
       '<p class="thx-sub">Type the exact name of any font on <a href="https://fonts.google.com" target="_blank" rel="noopener">fonts.google.com</a>. It replaces the font picked above it.</p>');
     if (kind !== 'page' && kind !== 'news') {

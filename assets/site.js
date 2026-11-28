@@ -1452,19 +1452,6 @@ window.placeEditButton();
   } catch (e) { /* no speculation, no harm */ }
 })();
 
-/* ── The reader's font row on a themed page (assets/read-font.js) ──
-   Server-rendered pages arrive themed; the creator page and the Starlit
-   Gallery theme themselves later and load it on their own. */
-(function () {
-  function go() {
-    var b = document.body;
-    if (!b || !b.classList.contains('page-themed') || !window.BotcData) return;
-    window.BotcData.script('read-font.js').catch(function () {});
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
-  else go();
-})();
-
 /* ── A page shown from a prefetch counts its own view ──
    The Worker skips a prefetch when counting views (the reader may never open
    it), and opening it then shows that copy without asking the Worker again.

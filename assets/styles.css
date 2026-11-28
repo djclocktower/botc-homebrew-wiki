@@ -191,7 +191,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 /* OpenDyslexic (SIL OFL 1.1, from @fontsource/opendyslexic 5.3.0): the
-   reader font row's third choice and the theme kit's 'dyslexic' preset.
+   theme kit's 'dyslexic' preset.
    Only downloaded by a page that draws in it. */
 @font-face {
   font-family: 'OpenDyslexic';
@@ -4726,40 +4726,6 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .pgs-anim-pulse { animation: pgs-pulse 1.8s ease-in-out infinite; }
 .pgs-anim-blink { animation: pgs-blink 1.6s steps(2, jump-none) infinite; }
 @media (prefers-reduced-motion: reduce) { .pg-sticker { animation: none !important; } }
-
-/* ── Reader font (assets/read-font.js) ──
-   The reader's choice on a themed page: the owner's easier font (rf-easy) or
-   OpenDyslexic (rf-dys). In a cascade layer on purpose: an !important rule in
-   a layer outranks an unlayered one, so a page's custom CSS (which cannot
-   declare layers) can never keep its font on a reader who asked for another.
-   The row itself (.rf-keep) keeps the font each button shows. */
-@layer botc-reader {
-  body.page-themed.rf-easy :not(.rf-keep) {
-    font-family: var(--pg-rfont, 'Libre Franklin', system-ui, sans-serif) !important;
-  }
-  body.page-themed.rf-dys :not(.rf-keep) {
-    font-family: 'OpenDyslexic', sans-serif !important;
-  }
-}
-.read-font {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
-  gap: 4px; margin: 0 0 10px; position: relative; z-index: 2;
-}
-.read-font-label {
-  font: 600 11px/1 'Roboto', sans-serif; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--pg-text, var(--ink)); background: var(--pg-panel, var(--parch));
-  padding: 6px 8px; border-radius: 0;
-}
-.read-font button {
-  font-size: 14px; line-height: 1.1; padding: 5px 10px; cursor: pointer;
-  color: var(--pg-text, var(--ink)); background: var(--pg-panel, var(--parch));
-  border: 1px solid var(--pg-border, var(--parch-edge)); border-radius: 0;
-  -webkit-tap-highlight-color: transparent;
-}
-.read-font button[aria-pressed="true"] {
-  color: var(--pg-panel, var(--parch)); background: var(--pg-text, var(--ink));
-  border-color: var(--pg-text, var(--ink));
-}
 
 /* ── Theme kit: the rest of the paper ──
    The filter box, its toggle, the JSON and jinx bars still drew the wiki's

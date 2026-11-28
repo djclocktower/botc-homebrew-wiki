@@ -302,13 +302,6 @@
         }
       }
     }
-    // The reader's font row follows the theme: shown when it sets a font.
-    var applyThemeOnly = applyProfileTheme;
-    applyProfileTheme = function (theme) {
-      applyThemeOnly(theme);
-      if (window.BotcData) window.BotcData.script('read-font.js')
-        .then(function () { if (window.BotcReadFont) window.BotcReadFont.refresh(); }).catch(function () {});
-    };
     window.__botcApplyTheme = applyProfileTheme;
 
     function fail(msg) {

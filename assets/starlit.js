@@ -1291,16 +1291,11 @@
     if (editor) list.push(B.style('editor.css'));
     return Promise.all(list);
   }
-  function readFont() {
-    window.BotcData.script('read-font.js')
-      .then(function () { if (window.BotcReadFont) window.BotcReadFont.refresh(); }).catch(function () {});
-  }
   function showPage(page) {
     if (!page) { drawPageText(null); applyTheme(null); return Promise.resolve(); }
     return pageScripts(!!page.theme, false).then(function () {
       drawPageText(page);
       applyTheme(page.theme || null);
-      if (page.theme) readFont();
     });
   }
 

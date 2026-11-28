@@ -1526,19 +1526,8 @@ in this order by `assets/theme-editor.js`:
    frame and are out of reach. `migration/tests/customization.test.mjs` holds
    the escape attempts — add to it before loosening anything.
 
-**The reader's font** (`assets/read-font.js`): on a themed page whose theme
-or custom CSS sets a font, a small Font row at the top of the page offers the
-page's font, the owner's **easier to read** font (`readFont` / `gReadFont`,
-a theme-kit font slot drawn nowhere until a reader picks it; Libre Franklin
-when unset) and **OpenDyslexic** (self-hosted, see assets/fonts/README.md),
-each button in its own font. The choice is the reader's, per browser
-(localStorage `botc_read_font`), applied as `rf-easy` / `rf-dys` on <body>.
-The CSS is in `@layer botc-reader` with `!important`, which outranks an
-unlayered `!important`, so a page's custom CSS (which cannot declare layers)
-cannot keep its font on a reader who asked for another; `.rf-keep` exempts
-the row. `pageShell()` sets the class before first paint
-(`READ_FONT_EARLY`); site.js loads the script on themed SSR pages, and
-profile.html and starlit.js after they apply their theme.
+**OpenDyslexic** is a font preset (`dyslexic`) a page owner can pick like any
+other; it is self-hosted (see assets/fonts/README.md).
 
 **Text on the background** (`bgText`, `textEdge` shadow/outline/both,
 `edgeColor`): colour and an edge for the title, tagline, counts and the
