@@ -49,6 +49,8 @@
       Object.keys(presets).forEach(function (k) {
         var opt = document.createElement('option');
         opt.value = k; opt.textContent = presets[k];
+        var stacks = (window.PageRender && window.PageRender.FONT_STACKS) || {};
+        if (stacks[k]) opt.style.fontFamily = stacks[k];
         sel.appendChild(opt);
       });
     }
@@ -254,7 +256,8 @@
     cardAlign:  ['Text in the box', { left: 'Left', center: 'Centred', right: 'Right' }],
     cardAbility: ['Ability text', { full: 'Show all of it', short: 'First 3 lines', hide: 'Hide it' }],
     infoPos:    ['Information box position', { right: 'Right side', left: 'Left side', top: 'Above everything', bottom: 'Below everything' }],
-    topAlign:   ['Title and banner position', { left: 'Left', center: 'Centred', right: 'Right' }]
+    topAlign:   ['Title and banner position', { left: 'Left', center: 'Centred', right: 'Right' }],
+    textEdge:   ['Edge round that text', { shadow: 'Shadow', outline: 'Outline', both: 'Outline and shadow' }]
   };
   var COLOR_LABELS = {
     heading: 'Headings (if different from the accent)', bgColor: 'Page background colour',
@@ -262,7 +265,8 @@
     cardBg: 'Box colour', cardText: 'Ability text', cardName: 'Character name',
     cardAccent: 'Team label and "View Character" link', cardBorder: 'Box border',
     teamColor: 'Heading colour', teamBg: 'Band behind the heading', teamGlow: 'Heading glow',
-    ruleColor: 'Divider colour'
+    ruleColor: 'Divider colour',
+    bgText: 'Text on the background', edgeColor: 'Edge colour'
   };
   var POPULAR_FONTS = ['Lobster', 'Pacifico', 'Creepster', 'Nosifer', 'Metal Mania', 'UnifrakturMaguntia',
     'Uncial Antiqua', 'MedievalSharp', 'Almendra', 'Cormorant Garamond', 'Playfair Display', 'Abril Fatface',
@@ -389,8 +393,10 @@
         Object.keys(c[1]).map(function (v) { return '<option value="' + v + '">' + escH(c[1][v]) + '</option>'; }).join('') +
         '</select></div>';
     }
+    var fontStacks = PR().FONT_STACKS || {};
     var fontOpts = Object.keys(fonts).map(function (k) {
-      return '<option value="' + escH(k) + '">' + escH(fonts[k]) + '</option>';
+      return '<option value="' + escH(k) + '"' +
+        (fontStacks[k] ? ' style="font-family:' + escH(fontStacks[k]) + '"' : '') + '>' + escH(fonts[k]) + '</option>';
     }).join('');
     function fontRow(k, label) {
       return '<div class="thx-row"><label for="thx-' + k + '">' + escH(label) + '</label><select id="thx-' + k + '" data-font="' + k + '">' + fontOpts + '</select></div>';
@@ -403,6 +409,8 @@
       fontRow('bodyFont', 'Body text font') +
       gfontRow('gFont', 'Google Font for headings', 'Creepster') +
       gfontRow('gBodyFont', 'Google Font for body text', 'Lora') +
+      fontRow('readFont', 'Easier to read font') +
+      gfontRow('gReadFont', 'Google Font for easier reading', 'Atkinson Hyperlegible') +
       '<datalist id="thx-gfonts">' + POPULAR_FONTS.map(function (f) { return '<option value="' + escH(f) + '">'; }).join('') + '</datalist>' +
       '<p class="thx-sub">Type the exact name of any font on <a href="https://fonts.google.com" target="_blank" rel="noopener">fonts.google.com</a>. It replaces the font picked above it.</p>');
     if (kind !== 'page' && kind !== 'news') {
@@ -427,7 +435,8 @@
     h += sec('Boxes', 'See-through, rounded, bordered, shadowed',
       numRow('panelAlpha') + numRow('radius') + numRow('borderW') + choiceRow('shadow'));
     h += sec('Text', 'Size, heading letters, paragraphs',
-      numRow('textScale') + choiceRow('headCase') + choiceRow('align'));
+      numRow('textScale') + choiceRow('headCase') + choiceRow('align') +
+      colorRow('bgText') + choiceRow('textEdge') + colorRow('edgeColor'));
     var lay = '<p class="thx-sub" style="margin-top:0">How big things are and where they sit. Phones keep a one-column page whatever you pick here.</p>';
     if (kind !== 'page' && kind !== 'news') {
       lay += '<div class="thx-lab">Character boxes</div>' +

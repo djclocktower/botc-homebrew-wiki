@@ -172,6 +172,58 @@ test('custom URLs: a script answers at its own address, the slug and old address
   assert.match(r.headers.get('Location'), /\/s\/long-auto-name$/);
 });
 
+test('custom URLs: an owner can hand an address their own page only parks to another of their pages', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  users(f);
+  // Made as Melancholia, now lives at its own address.
+  let r = await f.request('/api/script', post(1, { slug: 'melancholia', name: 'Graveyard Rotations', author: 'user-1',
+    characters: [], status: 'published', customUrl: 'graveyard-rotations' }));
+  assert.equal(r.status, 200, await r.clone().text());
+  // A stranger still cannot take the old slug.
+  r = await f.request('/api/custom-url-check?type=script&url=melancholia', member(2));
+  assert.equal((await r.json()).free, false);
+  r = await f.request('/api/script', post(2, { slug: 'theirs', name: 'Theirs', author: 'user-2', characters: [], customUrl: 'melancholia' }));
+  assert.equal(r.status, 409);
+  // The owner can, for their new Melancholia.
+  r = await f.request('/api/custom-url-check?type=script&url=melancholia&slug=melancholia-2', member(1));
+  assert.equal((await r.json()).free, true);
+  r = await f.request('/api/script', post(1, { slug: 'melancholia-2', name: 'Melancholia', author: 'user-1',
+    characters: [], status: 'published', customUrl: 'melancholia' }));
+  assert.equal(r.status, 200, await r.clone().text());
+  r = await f.request('/s/melancholia', { redirect: 'manual' });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /<title>Melancholia /);
+  r = await f.request('/s/graveyard-rotations', { redirect: 'manual' });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /<title>Graveyard Rotations /);
+  // A page's LIVE custom address is never handed on, even to its owner.
+  r = await f.request('/api/script', post(1, { slug: 'third', name: 'Third', author: 'user-1', characters: [], customUrl: 'graveyard-rotations' }));
+  assert.equal(r.status, 409);
+});
+
+test('reader font: a themed font keeps the owner\'s easier font and sets the choice early', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  users(f);
+  let r = await f.request('/api/script', post(1, { slug: 'fancy', name: 'Fancy', author: 'user-1', characters: [], status: 'published',
+    theme: { font: 'grenze', readFont: 'garamond', textEdge: 'outline', edgeColor: '#112233', bgText: '#000000' } }));
+  assert.equal(r.status, 200, await r.clone().text());
+  const html = await (await f.request('/s/fancy')).text();
+  assert.match(html, /--pg-rfont:'EB Garamond', serif/);
+  assert.match(html, /te-outline/);
+  assert.match(html, /--pg-edge:#112233/);
+  assert.match(html, /theme-bgtext/);
+  assert.match(html, /botc_read_font/);
+  await f.request('/api/script', post(1, { slug: 'plain', name: 'Plain', author: 'user-1', characters: [], status: 'published' }));
+  assert.doesNotMatch(await (await f.request('/s/plain')).text(), /botc_read_font/);
+  // Anything else in those slots is dropped.
+  r = await f.request('/api/script', post(1, { slug: 'fancy', name: 'Fancy', author: 'user-1', characters: [], status: 'published',
+    theme: { readFont: 'nope', gReadFont: "x');}", textEdge: 'blink' } }));
+  const bad = await (await f.request('/s/fancy')).text();
+  assert.doesNotMatch(bad, /--pg-rfont|te-blink/);
+});
+
 test('custom URLs: a draft never redirects a stranger, and a wiki page takes one too', async t => {
   const f = await fixture();
   t.after(() => f.finish());

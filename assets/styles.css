@@ -190,6 +190,37 @@
   src: url('fonts/noto-serif-italic-latin-882c6b9a.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+/* OpenDyslexic (SIL OFL 1.1, from @fontsource/opendyslexic 5.3.0): the
+   reader font row's third choice and the theme kit's 'dyslexic' preset.
+   Only downloaded by a page that draws in it. */
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/opendyslexic-400-normal-latin-209dda5c.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/opendyslexic-400-italic-latin-7415ea4f.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/opendyslexic-700-normal-latin-df553171.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/opendyslexic-700-italic-latin-b08af0d2.woff2') format('woff2');
+}
 @font-face {
   font-family: 'Pirata One';
   font-style: normal;
@@ -4695,3 +4726,84 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .pgs-anim-pulse { animation: pgs-pulse 1.8s ease-in-out infinite; }
 .pgs-anim-blink { animation: pgs-blink 1.6s steps(2, jump-none) infinite; }
 @media (prefers-reduced-motion: reduce) { .pg-sticker { animation: none !important; } }
+
+/* ── Reader font (assets/read-font.js) ──
+   The reader's choice on a themed page: the owner's easier font (rf-easy) or
+   OpenDyslexic (rf-dys). In a cascade layer on purpose: an !important rule in
+   a layer outranks an unlayered one, so a page's custom CSS (which cannot
+   declare layers) can never keep its font on a reader who asked for another.
+   The row itself (.rf-keep) keeps the font each button shows. */
+@layer botc-reader {
+  body.page-themed.rf-easy :not(.rf-keep) {
+    font-family: var(--pg-rfont, 'Libre Franklin', system-ui, sans-serif) !important;
+  }
+  body.page-themed.rf-dys :not(.rf-keep) {
+    font-family: 'OpenDyslexic', sans-serif !important;
+  }
+}
+.read-font {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+  gap: 4px; margin: 0 0 10px; position: relative; z-index: 2;
+}
+.read-font-label {
+  font: 600 11px/1 'Roboto', sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--pg-text, var(--ink)); background: var(--pg-panel, var(--parch));
+  padding: 6px 8px; border-radius: 0;
+}
+.read-font button {
+  font-size: 14px; line-height: 1.1; padding: 5px 10px; cursor: pointer;
+  color: var(--pg-text, var(--ink)); background: var(--pg-panel, var(--parch));
+  border: 1px solid var(--pg-border, var(--parch-edge)); border-radius: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.read-font button[aria-pressed="true"] {
+  color: var(--pg-panel, var(--parch)); background: var(--pg-text, var(--ink));
+  border-color: var(--pg-text, var(--ink));
+}
+
+/* ── Theme kit: the rest of the paper ──
+   The filter box, its toggle, the JSON and jinx bars still drew the wiki's
+   own parchment on a page whose owner picked a panel colour. They follow the
+   panel, text, border and accent colours now, like the big boxes do. */
+.theme-panel :is(.filter-bar, .filter-toggle, .coll-filter-toggle, .json-bar, .json-copy, .jinx-drop-bar, .sidebar-card) {
+  background-image: none; background-color: var(--pg-panel);
+}
+.theme-panel :is(.filter-chip, .filter-select, .filter-search) {
+  background-color: color-mix(in srgb, var(--pg-panel) 88%, var(--pg-text, #000) 12%);
+}
+.theme-text :is(.filter-toggle, .coll-filter-toggle, .filter-group-label, .filter-chip, .filter-select,
+  .filter-search, .filter-reset, .json-bar, .jinx-drop-bar) { color: var(--pg-text); }
+.theme-text .filter-search::placeholder { color: var(--pg-text); opacity: .6; }
+.theme-border :is(.filter-bar, .filter-toggle, .coll-filter-toggle, .json-bar, .jinx-drop-bar, .sidebar-card) {
+  border-color: var(--pg-border, var(--parch-frame));
+}
+.theme-border :is(.filter-chip, .filter-select, .filter-search) { border-color: var(--pg-border, var(--parch-frame)); }
+.theme-accent .filter-chip.active {
+  background: var(--pg-accent); border-color: var(--pg-accent); color: var(--pg-panel, var(--parch));
+}
+
+/* ── Theme kit: text on the background ──
+   What a page draws straight on its background rather than in a box: the
+   title, tagline, counts, a creator's name and buttons. `bgText` colours it;
+   `textEdge` gives it a shadow and/or an outline for a busy image. One list,
+   used by both. */
+.theme-bgtext :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .wiki-crumb a, .news-back a,
+  .profile-hero-text, .profile-hero-text :is(h1, p, span, a, li), .profile-msg-btn.ghost,
+  .home-hero h1, .home-hero p) { color: var(--pg-bgtext); }
+.te-shadow :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
+}
+.te-outline :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  -webkit-text-stroke: 3px var(--pg-edge); paint-order: stroke fill;
+}
+.te-both :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  -webkit-text-stroke: 3px var(--pg-edge); paint-order: stroke fill;
+  text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
+}

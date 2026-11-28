@@ -43,6 +43,14 @@ bundling and self-hosting. Refresh them by re-running
 browser user-agent so the woff2 subsets come back, downloads the files under
 these names and prints the `@font-face` block to paste into styles.css).
 
+## OpenDyslexic
+
+`opendyslexic-{weight}-{style}-latin-{hash}.woff2`, from the
+`@fontsource/opendyslexic` 5.3.0 npm package (SIL Open Font License 1.1,
+reserved font name OpenDyslexic). The reader font row's third choice
+(assets/read-font.js) and the theme kit's `dyslexic` preset; only downloaded
+by a page that draws in it.
+
 ## The wiki's own faces
 
 `dumbledor2`, `trade-gothic-lt-std`, `trade-gothic-lt-std-bold-condensed` and
