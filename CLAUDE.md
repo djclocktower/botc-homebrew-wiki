@@ -1536,6 +1536,16 @@ in this order by `assets/theme-editor.js`:
    frame and are out of reach. `migration/tests/customization.test.mjs` holds
    the escape attempts — add to it before loosening anything.
 
+**OpenDyslexic** is a font preset (`dyslexic`) a page owner can pick like any
+other; it is self-hosted (see assets/fonts/README.md).
+
+**Text on the background** (`bgText`, `textEdge` shadow/outline/both,
+`edgeColor`): colour and an edge for the title, tagline, counts and the
+creator page hero, which sit on the background image rather than in a box.
+One selector list in styles.css ("Theme kit: text on the background").
+The filter box, its toggle and the JSON/jinx bars follow `panel`, `text`,
+`border` and `accent` like the big boxes ("Theme kit: the rest of the paper").
+
 **Layout** (sizes and positions, the editor's "Layout" section): character
 box width (`cardW`, the grid's minimum column), boxes per row (`cardCols`),
 the space between and inside them (`cardGap`, `cardPad`), the icon above or
@@ -1610,7 +1620,13 @@ addresses). Arriving by anything but the custom address is a 301 to it, made
 AFTER the draft/deleted (and, for /p/, parent) gates. `settleCustomUrl()`
 validates before the write (`addressTaken()`: another page's slug, id, custom
 address or live redirect), `commitCustomUrl()` writes the column after it and
-leaves the old address as a redirect. A new script/collection/page never lands
+leaves the old address as a redirect. **An address only parked by the same
+account's page is theirs to hand on**: the slug of a page that now lives at a
+custom address of its own, or a redirect to one of their pages (so a script
+made as "Melancholia" and moved to `graveyard-rotations` does not keep a new
+Melancholia off `/s/melancholia`). A live custom address never is, and nobody
+else's page ever is. On the read side `preferCustomUrl()` lets the claimant
+answer at that slug. A new script/collection/page never lands
 on somebody's custom address, `/api/slug-check` counts them as taken, and
 `prepareRestore` pins `customUrl`. Creator pages' URL is still the username.
 
@@ -4224,6 +4240,10 @@ and the Worker (which stamps `classification` + `curata` onto every row in
   leaves Partial pages out is the wiki's own picks: Featured Character and
   `/random`, through `Classify.eligible()` / `weightedPick()`. Filling the
   gap upgrades a page instantly — nothing is stored.
+  **Placeholder text does not count** toward the Standard bar
+  (`realText()` / `PLACEHOLDER_RE`): a line needs two letters and must not be
+  "TBD", ".", "lorem ipsum", "coming soon" and the like, which were being used
+  to get past it. The publish bar is unaffected.
   `hasMechanics()` no longer gates Partial (night order alone is not a
   finished almanac entry) but is still exported and still used to describe a
   page; don't delete it.

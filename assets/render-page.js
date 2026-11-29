@@ -98,7 +98,8 @@
     'georgia':   'Georgia (classic serif)',
     'system':    'System sans-serif',
     'mono':      'Typewriter (monospace)',
-    'comic':     'Comic Sans'
+    'comic':     'Comic Sans',
+    'dyslexic':  'OpenDyslexic'
   };
   /* The font stack each preset stands for. Every face here is self-hosted in
      assets/fonts (declared in styles.css) or a system font, so a preset never
@@ -119,7 +120,8 @@
     'georgia':   "Georgia, 'Times New Roman', serif",
     'system':    "system-ui, -apple-system, 'Segoe UI', sans-serif",
     'mono':      "'Courier New', Courier, monospace",
-    'comic':     "'Comic Sans MS', 'Comic Neue', 'Chalkboard SE', cursive"
+    'comic':     "'Comic Sans MS', 'Comic Neue', 'Chalkboard SE', cursive",
+    'dyslexic':  "'OpenDyslexic', sans-serif"
   };
 
   /* How far the top graphic may be scaled, as a percentage of the wiki's own
@@ -181,7 +183,10 @@
     cardAlign:  ['left', 'center', 'right'],
     cardAbility: ['full', 'short', 'hide'],
     infoPos:    ['right', 'left', 'top', 'bottom'],
-    topAlign:   ['left', 'center', 'right']
+    topAlign:   ['left', 'center', 'right'],
+    // An edge round the text that sits on the background (title, tagline,
+    // a creator's name), for a busy background image.
+    textEdge:   ['shadow', 'outline', 'both']
   };
   /* The sections a page's owner may put in another order (theme.order).
      Each page kind draws its own few; a key a page does not draw sets a
@@ -287,7 +292,7 @@
   }
   var THEME_COLORS = ['accent', 'panel', 'text', 'link', 'bgColor', 'bgColor2', 'border', 'glow', 'heading',
     'cardBg', 'cardText', 'cardName', 'cardAccent', 'cardBorder',
-    'teamColor', 'teamBg', 'teamGlow', 'ruleColor'];
+    'teamColor', 'teamBg', 'teamGlow', 'ruleColor', 'bgText', 'edgeColor'];
   // The font slots: a preset key each, or a Google family that replaces it.
   var THEME_FONTS = [['font', 'gFont'], ['bodyFont', 'gBodyFont'], ['cardFont', 'gCardFont'], ['teamFont', 'gTeamFont']];
   /* A Google Fonts family name: letters, digits and spaces, which is every
@@ -517,6 +522,12 @@
       style.push('--pg-glow:0 0 6px ' + hexA(theme.glow, .9) + ',0 0 16px ' + hexA(theme.glow, .6));
     }
     if (theme.textScale) { cls.push('theme-scale'); style.push('--pg-scale:' + (theme.textScale / 100)); }
+    // Text drawn straight on the page background: its colour, and an edge.
+    if (theme.bgText) { cls.push('theme-bgtext'); style.push('--pg-bgtext:' + theme.bgText); }
+    if (theme.textEdge) {
+      cls.push('te-' + theme.textEdge);
+      style.push('--pg-edge:' + (theme.edgeColor || '#000000'));
+    }
 
     /* Character boxes, team headings and dividers: one class per setting
        (tc-* / tt-* / tr-*), so an untouched setting keeps the stylesheet's

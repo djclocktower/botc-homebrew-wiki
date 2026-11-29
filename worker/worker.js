@@ -5869,33 +5869,57 @@ async function rowByCustomUrl(env, type, key) {
 }
 // Is `key` an address of a page OTHER than `pk` (its slug, a collection id,
 // its custom address, or an address it used to have)? `pk` null: any page.
-async function addressTaken(env, type, key, pk) {
+//
+// `ownerId`: the account the page being saved belongs to. An address that is
+// only PARKED by another page of that same account is theirs to hand on: the
+// slug of a page that has since moved to a custom address of its own, or a
+// redirect left behind by one. Otherwise an owner who made "Melancholia",
+// later called it Graveyard Rotations at its own address, could never give
+// the name back to a new Melancholia. A page's live custom address is never
+// yieldable, and nobody else's page ever is.
+async function addressTaken(env, type, key, pk, ownerId) {
   const table = CUSTOM_URL_TABLES[type];
   if (!table || !key) return false;
   const other = r => !!r && r.slug !== pk;
+  const mine = r => !!ownerId && r && r.owner_id != null && Number(r.owner_id) === Number(ownerId);
+  // The page lives somewhere else now, so the key only parks it.
+  const movedAway = r => normCustomUrl(parseData(r).customUrl || '') !== '' &&
+    normCustomUrl(parseData(r).customUrl) !== key;
+  let bySlug;
   if (type === 'collection') {
-    if (other(await findCollectionRow(env, key, { strict: true }))) return true;
+    bySlug = await findCollectionRow(env, key, { strict: true });
   } else {
-    const r = await env.DB.prepare(`SELECT slug FROM ${table} WHERE slug=?`).bind(key).first();
-    if (other(r)) return true;
+    bySlug = await env.DB.prepare(`SELECT slug, owner_id, data FROM ${table} WHERE slug=?`).bind(key).first();
   }
+  if (other(bySlug) && !(mine(bySlug) && movedAway(bySlug))) return true;
   if (other(await rowByCustomUrl(env, type, key))) return true;
   const to = await lookupRedirect(env, type, key);
   if (to && to !== pk) {
     // Parked by a page that still exists: building here would hijack its
     // old links. One pointing at a page that is gone parks nothing.
-    const live = await env.DB.prepare(`SELECT slug FROM ${table} WHERE slug=? AND status<>'deleted'`)
+    const live = await env.DB.prepare(`SELECT slug, owner_id FROM ${table} WHERE slug=? AND status<>'deleted'`)
       .bind(to).first().catch(() => null);
-    if (live) return true;
+    if (live && !mine(live)) return true;
   }
   return false;
+}
+// A page reached by its slug that has moved to a custom address of its own,
+// when another page has since claimed that slug as ITS custom address (see
+// addressTaken): the claimant answers. Costs a query only for a page that has
+// a custom address and was not reached by it.
+async function preferCustomUrl(env, type, key, row) {
+  if (!row || !row.data) return row;
+  const cu = normCustomUrl(parseData(row).customUrl || '');
+  if (!cu || cu === key) return row;
+  const claimed = await rowByCustomUrl(env, type, key);
+  return claimed && claimed.slug !== row.slug ? claimed : row;
 }
 /* A save's customUrl, settled before the row is written. Owner's field: for
    anybody else the stored one is carried forward. Returns {error, status}
    to refuse the save, or {from, to} for commitCustomUrl() once it is
    written. `own` is the page's own slug-like keys (its PK, a collection's
    id), which need no custom address. */
-async function settleCustomUrl(env, type, obj, stored, perm, pk, own) {
+async function settleCustomUrl(env, type, obj, stored, perm, pk, own, ownerId) {
   const was = normCustomUrl(stored && stored.customUrl);
   // Not sent at all (an older editor tab, the Bloodstar importer) keeps the
   // address; only an explicit '' takes it off.
@@ -5911,7 +5935,7 @@ async function settleCustomUrl(env, type, obj, stored, perm, pk, own) {
   }
   if (want !== was) {
     let taken;
-    try { taken = await addressTaken(env, type, want, pk); }
+    try { taken = await addressTaken(env, type, want, pk, ownerId); }
     catch { return { error: ROW_READ_FAILED, status: 503 }; }
     if (taken) return { error: 'The URL "' + want + '" is already taken. Try another.', status: 409 };
   }
@@ -9342,6 +9366,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   // the page used to have (see "custom URLs").
   let row = await (loadRow ? loadRow() : contentPageRow(env, type, slug));
   let viaRedirect = false;
+  row = await preferCustomUrl(env, type, slug, row);
   if (!row) row = await rowByCustomUrl(env, type, slug);
   if (!row) {
     const to = await lookupRedirect(env, type, slug);
@@ -10563,6 +10588,7 @@ const app = {
         // The slug, then a custom address, then one the page used to have.
         let row = await loadPage();
         let viaRedirect = false;
+        row = await preferCustomUrl(env, 'wikipage', slug, row);
         if (!row) row = await rowByCustomUrl(env, 'wikipage', slug);
         if (!row) {
           const to = await lookupRedirect(env, 'wikipage', slug);
@@ -11927,11 +11953,15 @@ const app = {
         return jsonResponse({ url: want, free: false, error: CUSTOM_URL_MIN + ' to ' + CUSTOM_URL_MAX + ' letters, numbers or hyphens.' });
       }
       try {
-        if (pk && type === 'collection') {
-          const own = await findCollectionRow(env, pk, { strict: true });
-          pk = own ? own.slug : pk;
+        // Whose page this is decides which parked addresses it may take.
+        let ownerId = sess.userId;
+        if (pk) {
+          const own = type === 'collection'
+            ? await findCollectionRow(env, pk, { strict: true })
+            : await env.DB.prepare(`SELECT slug, owner_id FROM ${CUSTOM_URL_TABLES[type]} WHERE slug=?`).bind(pk).first();
+          if (own) { pk = own.slug; if (own.owner_id != null) ownerId = own.owner_id; }
         }
-        return jsonResponse({ url: want, free: !(await addressTaken(env, type, want, pk)) });
+        return jsonResponse({ url: want, free: !(await addressTaken(env, type, want, pk, ownerId)) });
       } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
     }
 
@@ -12823,6 +12853,9 @@ const app = {
       }
       return jsonResponse({
         slug: row.slug, data: pageData,
+        // The page's address, for the editor to show. The slug is the fixed
+        // identity and reads as a name that will not change.
+        page: type === 'character' ? 'c/' + (row.url_slug || row.slug) : undefined,
         curataFrom, megaFrom, editVia, governedBy, relatedBy,
         status: row.status || 'published', canEdit: editable,
         editMode: mode || false, editDefault, isOwner: owns,
@@ -16290,7 +16323,8 @@ const app = {
         if (!existing && await rowByCustomUrl(env, 'collection', c.id)) {
           return jsonResponse({ error: 'A collection with that name already exists.' }, { status: 409 });
         }
-        const urlChange = await settleCustomUrl(env, 'collection', c, storedColl, perm, pkSlug, [pkSlug, c.id]);
+        const urlChange = await settleCustomUrl(env, 'collection', c, storedColl, perm, pkSlug, [pkSlug, c.id],
+          existing ? existing.owner_id : sess.userId);
         if (urlChange.error) return jsonResponse({ error: urlChange.error }, { status: urlChange.status });
         if (perm === 'owner') await keepUploaderEditing(env, c, existing ? existing.owner_id : sess.userId, storedColl);
         if (existing && perm !== 'owner' && publicEditTooBig(c)) {
@@ -16413,7 +16447,8 @@ const app = {
         if (!existing && await rowByCustomUrl(env, 'script', s.slug)) {
           return jsonResponse({ error: 'A script with that name already exists.' }, { status: 409 });
         }
-        const urlChange = await settleCustomUrl(env, 'script', s, storedScript, perm, s.slug, [s.slug]);
+        const urlChange = await settleCustomUrl(env, 'script', s, storedScript, perm, s.slug, [s.slug],
+          existing ? existing.owner_id : sess.userId);
         if (urlChange.error) return jsonResponse({ error: urlChange.error }, { status: urlChange.status });
         if (perm === 'owner') await keepUploaderEditing(env, s, existing ? existing.owner_id : sess.userId, storedScript);
         /* An admin's "why this went to drafts" note survives an ordinary
@@ -16578,7 +16613,8 @@ const app = {
         // The address is the page owner's to choose (an approved editor of the
         // parent writes pages, but the owner decides where they live).
         const urlChange = await settleCustomUrl(env, 'wikipage', page,
-          existing ? parseData(existing) : null, access === 'owner' ? 'owner' : access, slug, [slug]);
+          existing ? parseData(existing) : null, access === 'owner' ? 'owner' : access, slug, [slug],
+          existing ? existing.owner_id : (access === 'owner' ? sess.userId : parent.ownerId));
         if (urlChange.error) return jsonResponse({ error: urlChange.error }, { status: urlChange.status });
         if (existing) await saveRevision(env, sess, 'wikipage', existing);
         await env.DB.prepare(

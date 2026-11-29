@@ -60,6 +60,23 @@
     return Array.isArray(v) && v.some(nonEmpty);
   }
 
+  /* Writing, not a stand-in for it. The Standard bar is about the almanac
+     actually being written, and "TBD", "." or "lorem ipsum" in each box was
+     being used to get past it. A line counts when it has at least two
+     letters and is not one of the usual placeholders. The publish bar is
+     untouched: this only decides Partial. */
+  var PLACEHOLDER_RE = /^(tbd|tba|tbc|todo|to do|wip|w i p|n ?a|none|nil|null|undefined|placeholder|place holder|filler|temp|test|testing|coming soon|soon|later|blank|empty|nothing|idk|i dont know|i don ?t know|no idea|text|text here|words|asdf|qwerty|x+|lorem ipsum.*|lol|\?+)$/;
+  function realText(v) {
+    if (!nonEmpty(v)) return false;
+    var plain = v.toLowerCase().replace(/<[^>]*>/g, ' ')
+      .replace(/[^a-z0-9\u00c0-\uffff ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if ((plain.match(/[a-z\u00c0-\uffff]/g) || []).length < 2) return false;
+    return !PLACEHOLDER_RE.test(plain);
+  }
+  function listHasRealText(v) {
+    return Array.isArray(v) && v.some(realText);
+  }
+
   /* No team is exempt from the rules any more.
      Fabled was, because it held this wiki's rules constructs — "Muted
      (Condition)", "Guessing the Demon (Call)" — which have no token art and
@@ -120,10 +137,10 @@
   ];
   var STANDARD_REQUIREMENTS = PUBLISH_REQUIREMENTS.concat([
     ['tags',           hasTags],
-    ['a flavour line', function (d) { return nonEmpty(d.lede); }],
-    ['a summary',      function (d) { return listHasText(d.summaryBullets); }],
-    ['how to run',     function (d) { return listHasText(d.howToRun); }],
-    ['an example',     function (d) { return listHasText(d.examples); }]
+    ['a flavour line', function (d) { return realText(d.lede); }],
+    ['a summary',      function (d) { return listHasRealText(d.summaryBullets); }],
+    ['how to run',     function (d) { return listHasRealText(d.howToRun); }],
+    ['an example',     function (d) { return listHasRealText(d.examples); }]
   ]);
 
   function unmet(d, reqs) {
