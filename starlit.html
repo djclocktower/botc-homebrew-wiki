@@ -281,6 +281,39 @@
 .sg-page-ed .th-clear { font-size:.75rem; background:none; border:1px solid #cdbfa0; color:#6b5d49; padding:2px 8px; cursor:pointer; }
 .sg-page-ed .th-state { font-size:.75rem; color:#6b5d49; min-width:64px; text-align:right; }
 
+/* The theme kit (Settings → The gallery page) on the gallery's own boxes:
+   the search bar, the icon tiles, Downloads and Credits. Before this only the
+   page round them changed, so a dark style (Midnight) left parchment boxes
+   with its light text on them. The Settings box and the icon window stay
+   parchment: they are tools, full of inputs drawn for it. */
+.theme-panel :is(.sg-bar, .sg-tile, #sg-dl .about-card, #sg-credits .about-card) {
+  background-image: none; background-color: var(--pg-panel);
+}
+.theme-alpha :is(.sg-bar, .sg-tile, #sg-dl .about-card, #sg-credits .about-card) {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--pg-panel, #f0e8d5) var(--pg-alpha), transparent);
+}
+.theme-radius :is(.sg-bar, .sg-tile, #sg-dl .about-card, #sg-credits .about-card) { border-radius: var(--pg-radius); }
+.theme-border :is(.sg-bar, .sg-tile, #sg-dl .about-card, #sg-credits .about-card) {
+  border: var(--pg-bw) solid var(--pg-border, rgba(120,90,50,.6));
+}
+.theme-shadow :is(.sg-bar, .sg-tile, #sg-dl .about-card, #sg-credits .about-card) { box-shadow: var(--pg-shadow); }
+.theme-panel #sg-dl .sg-dl-list li:not(.sg-dl-none) {
+  background: transparent; border-color: var(--pg-border, rgba(160,160,160,.45));
+}
+.theme-text :is(.sg-tile, #sg-dl .about-card, #sg-credits .about-card, #sg-dl .sg-msg, #sg-dl .sg-move button,
+  #sg-dl .sg-dl-t, #sg-dl-team h3, #sg-credits .sg-credits-body :is(h2, h3, h4)) { color: var(--pg-text); }
+.theme-text #sg-dl .sg-msg.err { color: var(--evil); }
+.theme-heading :is(.sg-tile-name, #sg-dl .sg-dl-t, #sg-dl-team h3,
+  #sg-credits .sg-credits-body :is(h2, h3, h4)) { color: var(--pg-heading); }
+/* The link colour must not reach the download buttons, which draw their own. */
+.theme-link .home-panel .sg-dl-files a.sg-btn.sg-btn { color: #f3ead4; }
+/* The Settings box keeps its parchment, so it keeps parchment's text. */
+.theme-text .sg-team .about-card p { color: var(--ink); }
+.theme-text .sg-team .about-card .sg-msg { color: var(--maroon); }
+.theme-text .sg-team .about-card .sg-msg.err { color: var(--evil); }
+.theme-link .sg-team .about-card a:not(.sg-btn) { color: var(--good-name); }
+
 /* Picking an icon for a character page: the gallery opens inside the editor
    (assets/starlit-picker.js), so everything but the gallery itself goes. */
 html.sg-pick .topbar, html.sg-pick .nav-dropdown, html.sg-pick .site-announcement,
