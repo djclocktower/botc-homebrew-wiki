@@ -129,6 +129,7 @@
       .then(function (m) {
         try { sessionStorage.setItem(ME_KEY, JSON.stringify({ ts: Date.now(), me: m })); } catch (e) {}
         if (!(m && m.loggedIn)) clearLoginHint();
+        syncTheme(m);
         return m;
       });
   }
@@ -231,9 +232,64 @@
     return officialsP;
   }
 
+  /* Dark mode. It is an account setting: one switch on the account page,
+     saved by /api/account/dark and handed back by /api/me. A page cannot wait
+     for that answer before its first paint, so the choice is mirrored in this
+     browser (localStorage botc_theme, 'dark' or nothing) and put on
+     <html data-theme> by the one-line script in every page's head; fetchMe()
+     below keeps the mirror in step with the account, which is how the choice
+     reaches a second device. Signed out there is no dark mode at all (the
+     botc_li hint is part of the test), since the only switch is behind the
+     login. A page whose author gave it colours of its own (data-own-colours,
+     see themeAttrs in render-page.js) is never darkened: the night palette
+     is built for the wiki's parchment, not for a page somebody else
+     designed. */
+  var THEME_KEY = 'botc_theme';
+  function themeStored() {
+    try { return localStorage.getItem(THEME_KEY) === 'dark'; } catch (e) { return false; }
+  }
+  function themeChoice() { return themeStored() && loginHint() ? 'dark' : 'light'; }
+  function applyTheme() {
+    var el = document.documentElement;
+    if (!el || !el.setAttribute) return false;
+    var dark = themeChoice() === 'dark' && !el.hasAttribute('data-own-colours');
+    if (dark) el.setAttribute('data-theme', 'dark'); else el.removeAttribute('data-theme');
+    try { document.dispatchEvent(new CustomEvent('botc-theme', { detail: { dark: dark } })); } catch (e) {}
+    return dark;
+  }
+  // The browser's mirror only. The account page calls this after it has saved
+  // the choice to the account.
+  function setTheme(choice) {
+    try {
+      if (choice === 'dark') localStorage.setItem(THEME_KEY, 'dark'); else localStorage.removeItem(THEME_KEY);
+    } catch (e) {}
+    return applyTheme();
+  }
+  // What /api/me said the account wants. An answer with no `dark` in it (an
+  // older copy in sessionStorage) changes nothing.
+  function syncTheme(m) {
+    if (!m || !m.loggedIn) { applyTheme(); return; }
+    if (typeof m.dark !== 'boolean') return;
+    if (m.dark !== themeStored()) setTheme(m.dark ? 'dark' : 'light');
+  }
+  // A page that learns its colours late (the creator page reads its theme
+  // from the API) says so here.
+  function ownColours(own) {
+    var el = document.documentElement;
+    if (!el || !el.setAttribute) return false;
+    if (own) el.setAttribute('data-own-colours', ''); else el.removeAttribute('data-own-colours');
+    return applyTheme();
+  }
+  // Another tab changed it, or this page came back from the back/forward cache.
+  if (window.addEventListener) {
+    window.addEventListener('storage', function (e) { if (e.key === THEME_KEY) applyTheme(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) applyTheme(); });
+  }
+
   window.BotcData = {
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint,
-    fitHeight: fitHeight
+    fitHeight: fitHeight,
+    theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
 })();
