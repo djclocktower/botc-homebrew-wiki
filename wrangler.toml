@@ -60,6 +60,8 @@ run_worker_first = [
   "/assets/logo/*",
   "/assets/logo_skull.webp", "/assets/wiki-skull.webp", "/assets/headertext.png",
   "/assets/favicon.png", "/assets/logo_skull_icon.png", "/assets/logo_skull.png",
+  # Logos and backgrounds uploaded for a saved script (see LIBRARY_PREFIX).
+  "/assets/library/*",
   # The Krita web port test page, served from R2 (see serveKrita).
   "/krita", "/krita/*"
 ]
