@@ -32,6 +32,7 @@
  *   GET  /api/account         -> profile + your pages + drafts + recent edits
  *   POST /api/account/profile -> update display name / bio
  *   POST /api/account/avatar  -> upload/remove your profile picture (R2)
+ *   POST /api/account/dark    -> dark mode on or off for your account ({on})
  *   GET  /api/account/mark    -> your creator mark + legacy glyphs that are yours
  *   POST /api/account/mark    -> claim/change/give up your creator mark
  *   GET  /api/creator-marks   -> every creator mark (public registry)
@@ -4201,7 +4202,10 @@ function parseProfileExtra(row) {
     pinned: Array.isArray(x && x.pinned) ? x.pinned : [],
     // The creator page's look (theme kit + custom CSS), set from the account
     // page through /api/account/theme. Sanitized on save and again on read.
-    theme: (x && x.theme && typeof x.theme === 'object') ? x.theme : null
+    theme: (x && x.theme && typeof x.theme === 'object') ? x.theme : null,
+    // Dark mode, the account page's own switch (/api/account/dark). Private:
+    // /api/me tells its owner and nothing public reads it.
+    dark: !!(x && x.dark)
   };
 }
 // The one way profile_json is written, so a save of one part (links, pins,
@@ -4209,6 +4213,7 @@ function parseProfileExtra(row) {
 function packProfileExtra(extra) {
   const out = { links: extra.links || {}, pinned: extra.pinned || [] };
   if (extra.theme) out.theme = extra.theme;
+  if (extra.dark) out.dark = true;
   return JSON.stringify(out);
 }
 // The R2 base a creator page's background lives under (avatars/u{id}-bg.*).
@@ -8613,6 +8618,15 @@ const EARLY_ANNOUNCEMENT = String.raw`<script>(function(){try{var c=JSON.parse(l
   String.raw`var x=document.createElement("button");x.className="site-announcement-close";x.type="button";x.setAttribute("aria-label","Dismiss announcement");x.textContent="×";` +
   String.raw`b.appendChild(s);b.appendChild(x);document.body.insertBefore(b,document.body.firstChild)}catch(e){}})();</script>`;
 
+// Dark mode, before the first paint. It is an ACCOUNT setting (the account
+// page's switch, /api/account/dark), but this HTML is shared by every reader,
+// so the line reads the browser's mirror of it (localStorage botc_theme, kept
+// in step by data.js from /api/me) and only for a signed-in browser (the
+// botc_li login hint): logged out, the wiki is light. The same line is in
+// every static page's head. Identical for every reader, so it is safe in the
+// shared SSR cache.
+const EARLY_THEME = '<script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>';
+
 // Shared HTML shell for every server-rendered page (/c/, /s/, /collection/).
 // The topbar/nav markup mirrors the static pages (scripts.html is canonical).
 // Every script is `defer`, data.js in the head included: none of them blocks
@@ -8663,10 +8677,15 @@ function pageShell(o) {
   const mainBody = o.customCss
     ? '<div class="ucss-frame"><div class="ucss">' + o.body + '</div></div>'
     : o.body;
+  // Dark mode never touches a page with colours of its own (the own-colours
+  // class from themeAttrs, or a custom stylesheet): the attribute tells the
+  // head script, and BotcData.theme, to leave it as its author drew it.
+  const ownColours = /(^|\s)own-colours(\s|$)/.test(o.bodyClass || '') || !!o.customCss;
   return `<!DOCTYPE html>
-<html lang="en" class="redesign-on">
+<html lang="en" class="redesign-on"${ownColours ? ' data-own-colours' : ''}>
 <head>
 <meta charset="UTF-8">
+${EARLY_THEME}
 <script src="${R}assets/${ASSET_MANIFEST['data.js'] || 'data.js'}" defer></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${attr(o.title)} — BOTC HomeBrew Wiki</title>
@@ -12114,15 +12133,19 @@ const app = {
          FROM users WHERE id=?`
       ).bind(sess.userId).first().catch(() => null);
       if (!u) return jsonResponse({ loggedIn: false, isAdmin: false }, { 'Set-Cookie': clearCookie() });
-      // Unread DM count (dms table may not exist until the first message)
+      // Unread DM count (dms table may not exist until the first message),
+      // and the account's dark mode choice (its own read: the profile column
+      // is added lazily, and a missing column must not read as logged out).
       let unreadMessages = 0;
-      try {
-        const r = await env.DB.prepare(
+      const [unread, prefs] = await Promise.all([
+        env.DB.prepare(
           'SELECT COUNT(*) AS n FROM dms WHERE recipient_id=? AND read_at IS NULL AND recipient_deleted=0'
-        ).bind(sess.userId).first();
-        unreadMessages = r ? r.n : 0;
-      } catch { /* no DMs yet */ }
+        ).bind(sess.userId).first().catch(() => null),
+        env.DB.prepare('SELECT profile_json FROM users WHERE id=?').bind(sess.userId).first().catch(() => null)
+      ]);
+      unreadMessages = unread ? unread.n : 0;
       return jsonResponse({
+        dark: parseProfileExtra(prefs).dark,
         loggedIn: true,
         isAdmin: !!u.is_admin,
         username: u.username,
@@ -13054,6 +13077,7 @@ const app = {
           links: parseProfileExtra(u).links,
           pinned: parseProfileExtra(u).pinned,
           theme: PageRender.sanitizeTheme(parseProfileExtra(u).theme, profileThemeBase(sess.userId)),
+          dark: parseProfileExtra(u).dark,
           themeBase: profileThemeBase(sess.userId)
         },
         // A draft carries what its card needs (/drafts draws them), since no
@@ -14693,6 +14717,7 @@ const app = {
           const cur = await env.DB.prepare('SELECT profile_json FROM users WHERE id=?')
             .bind(sess.userId).first().catch(() => null);
           extra.theme = parseProfileExtra(cur).theme;
+          extra.dark = parseProfileExtra(cur).dark;
           await env.DB.prepare('UPDATE users SET profile_json=? WHERE id=?')
             .bind(packProfileExtra(extra), sess.userId).run();
           return jsonResponse({ ok: true, links: extra.links, pinned: extra.pinned });
@@ -14883,6 +14908,25 @@ const app = {
       // Same theme kit as scripts and collections (PageRender.sanitizeTheme),
       // stored in profile_json beside the links and pins. Its background
       // image is uploaded through /api/account/avatar with kind:'bg'.
+      // ---- dark mode: this account's choice, set on the account page ----
+      // Body: {on: true|false}. Kept on the account so it follows its owner
+      // to every device; /api/me hands it back and data.js mirrors it into the
+      // browser, which is what the first-paint line in each page's head reads.
+      if (path === '/api/account/dark') {
+        if (await rateLimited(env, request, 'darkmode', 120, 3600, { sess })) {
+          return tooManyResponse('Too many changes. Try again later.', 3600);
+        }
+        const b = await request.json().catch(() => ({}));
+        await ensureProfileColumn(env);
+        const cur = await env.DB.prepare('SELECT profile_json FROM users WHERE id=?')
+          .bind(sess.userId).first();
+        const extra = parseProfileExtra(cur);
+        extra.dark = b.on === true;
+        await env.DB.prepare('UPDATE users SET profile_json=? WHERE id=?')
+          .bind(packProfileExtra(extra), sess.userId).run();
+        return jsonResponse({ ok: true, dark: extra.dark });
+      }
+
       if (path === '/api/account/theme') {
         if (await rateLimited(env, request, 'profiletheme', 120, 3600, { sess })) {
           return tooManyResponse('Too many appearance saves. Try again later.', 3600);
