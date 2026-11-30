@@ -345,8 +345,8 @@
           .catch(function () { return []; })
       ]).then(function (res) {
         bundle = res[0]; account = res[1]; wiki = I.wikiIndex(res[2]);
-        rows = I.plan(bundle, I.ownIndex(account && account.characters), wiki);
-        rows.forEach(function (r) { r.base = r.kind; });
+        rows = I.plan(bundle, I.ownIndex(account && account.characters), wiki, I.ownInfo(account && account.characters));
+        rows.forEach(function (r) { r.base = r.base || r.kind; });
         if (!rows.length) throw new Error('No characters found in that.');
         tags = {}; setDone = '';
         showFound();

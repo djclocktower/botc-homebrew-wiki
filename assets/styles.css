@@ -190,6 +190,37 @@
   src: url('fonts/noto-serif-italic-latin-882c6b9a.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+/* OpenDyslexic (SIL OFL 1.1, from @fontsource/opendyslexic 5.3.0): the
+   theme kit's 'dyslexic' preset.
+   Only downloaded by a page that draws in it. */
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/opendyslexic-400-normal-latin-209dda5c.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/opendyslexic-400-italic-latin-7415ea4f.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/opendyslexic-700-normal-latin-df553171.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/opendyslexic-700-italic-latin-b08af0d2.woff2') format('woff2');
+}
 @font-face {
   font-family: 'Pirata One';
   font-style: normal;
@@ -374,20 +405,20 @@
   --fg-2f4f6e:#2f4f6e; --fg-2f6b3a:#2f6b3a; --fg-2f6f3f:#2f6f3f; --fg-2f6fb8:#2f6fb8; --fg-3a2a1a:#3a2a1a;
   --fg-4a2a1c:#4a2a1c; --fg-4a3b2a:#4a3b2a; --fg-5a3c00:#5a3c00; --fg-5a3c8c:#5a3c8c; --fg-5b1f21:#5b1f21;
   --fg-5b1f21-a50:rgba(91,31,33,.5); --fg-5b1f21-a55:rgba(91,31,33,.55); --fg-5b1f21-a60:rgba(91,31,33,.6);
-  --fg-5b1f21-a65:rgba(91,31,33,.65); --fg-5b1f21-a72:rgba(91,31,33,.72); --fg-5b1f21-a75:rgba(91,31,33,.75);
-  --fg-5b1f21-a80:rgba(91,31,33,.8); --fg-5b4632:#5b4632; --fg-5b4f3d:#5b4f3d; --fg-5f5240:#5f5240;
-  --fg-6a5434:#6a5434; --fg-6b1210:#6b1210; --fg-6b5223:#6b5223; --fg-6b5640:#6b5640; --fg-6b5a3e:#6b5a3e;
-  --fg-6b5d49:#6b5d49; --fg-6d5b40:#6d5b40; --fg-726348:#726348; --fg-7a2325:#7a2325; --fg-7a2d2f:#7a2d2f;
-  --fg-7a4a12:#7a4a12; --fg-7a5c18:#7a5c18; --fg-7a6a4e:#7a6a4e; --fg-7a6a52:#7a6a52; --fg-7a6a55:#7a6a55;
-  --fg-7a6c56:#7a6c56; --fg-7fb2e6:#7fb2e6; --fg-8a2d2d:#8a2d2d; --fg-8a2f2f:#8a2f2f; --fg-8a3526:#8a3526;
-  --fg-8a3a3a:#8a3a3a; --fg-8a5a00:#8a5a00; --fg-8a5a12:#8a5a12; --fg-8a6310:#8a6310; --fg-8a6a23:#8a6a23;
-  --fg-8a7248:#8a7248; --fg-8a7a5c:#8a7a5c; --fg-8a7a5e:#8a7a5e; --fg-8a7a62:#8a7a62; --fg-8fd08f:#8fd08f;
-  --fg-9a0d12:#9a0d12; --fg-9a2c2c:#9a2c2c; --fg-9c8a6a:#9c8a6a; --fg-9fc4ee:#9fc4ee; --fg-a08b63:#a08b63;
-  --fg-a9cdf3:#a9cdf3; --fg-b3261e:#b3261e; --fg-b3a184:#b3a184; --fg-b3a68c:#b3a68c; --fg-b7e0b7:#b7e0b7;
-  --fg-c8b98a-a50:rgba(200,185,138,.5); --fg-c8b98a-a55:rgba(200,185,138,.55);
-  --fg-d6c496-a75:rgba(214,196,150,.75); --fg-d98:#d98; --fg-e6a:#e6a; --fg-e79aa0:#e79aa0;
-  --fg-e8a79b:#e8a79b; --fg-e8c98a:#e8c98a; --fg-e8dcc0:#e8dcc0; --fg-e8e2d0:#e8e2d0; --fg-eaf0fc:#eaf0fc;
-  --fg-eafaee:#eafaee; --fg-ecd9a8:#ecd9a8; --fg-ece1c8-a42:rgba(236,225,200,.42);
+  --fg-5b1f21-a65:rgba(91,31,33,.65); --fg-5b1f21-a70:rgba(91,31,33,.7); --fg-5b1f21-a72:rgba(91,31,33,.72);
+  --fg-5b1f21-a75:rgba(91,31,33,.75); --fg-5b1f21-a80:rgba(91,31,33,.8); --fg-5b4632:#5b4632;
+  --fg-5b4f3d:#5b4f3d; --fg-5f5240:#5f5240; --fg-6a5434:#6a5434; --fg-6b1210:#6b1210; --fg-6b5223:#6b5223;
+  --fg-6b5640:#6b5640; --fg-6b5a3e:#6b5a3e; --fg-6b5d49:#6b5d49; --fg-6d5b40:#6d5b40; --fg-726348:#726348;
+  --fg-7a2325:#7a2325; --fg-7a2d2f:#7a2d2f; --fg-7a4a12:#7a4a12; --fg-7a5c18:#7a5c18; --fg-7a6a4e:#7a6a4e;
+  --fg-7a6a52:#7a6a52; --fg-7a6a55:#7a6a55; --fg-7a6c56:#7a6c56; --fg-7fb2e6:#7fb2e6; --fg-8a2d2d:#8a2d2d;
+  --fg-8a2f2f:#8a2f2f; --fg-8a3526:#8a3526; --fg-8a3a3a:#8a3a3a; --fg-8a5a00:#8a5a00; --fg-8a5a12:#8a5a12;
+  --fg-8a6310:#8a6310; --fg-8a6a23:#8a6a23; --fg-8a7248:#8a7248; --fg-8a7a5c:#8a7a5c; --fg-8a7a5e:#8a7a5e;
+  --fg-8a7a62:#8a7a62; --fg-8fd08f:#8fd08f; --fg-9a0d12:#9a0d12; --fg-9a2c2c:#9a2c2c; --fg-9c8a6a:#9c8a6a;
+  --fg-9fc4ee:#9fc4ee; --fg-a08b63:#a08b63; --fg-a9cdf3:#a9cdf3; --fg-b3261e:#b3261e; --fg-b3a184:#b3a184;
+  --fg-b3a68c:#b3a68c; --fg-b7e0b7:#b7e0b7; --fg-c8b98a-a50:rgba(200,185,138,.5);
+  --fg-c8b98a-a55:rgba(200,185,138,.55); --fg-d6c496-a75:rgba(214,196,150,.75); --fg-d98:#d98; --fg-e6a:#e6a;
+  --fg-e79aa0:#e79aa0; --fg-e8a79b:#e8a79b; --fg-e8c98a:#e8c98a; --fg-e8dcc0:#e8dcc0; --fg-e8e2d0:#e8e2d0;
+  --fg-eaf0fc:#eaf0fc; --fg-eafaee:#eafaee; --fg-ecd9a8:#ecd9a8; --fg-ece1c8-a42:rgba(236,225,200,.42);
   --fg-ece1c8-a45:rgba(236,225,200,.45); --fg-ece1c8-a50:rgba(236,225,200,.5);
   --fg-ece1c8-a55:rgba(236,225,200,.55); --fg-ece1c8-a60:rgba(236,225,200,.6);
   --fg-ece1c8-a62:rgba(236,225,200,.62); --fg-ece1c8-a65:rgba(236,225,200,.65);
@@ -534,19 +565,20 @@
   --fg-2f6fb8:#7eade2; --fg-3a2a1a:#d6c5de; --fg-4a2a1c:#d2c0db; --fg-4a3b2a:#ccb7d7; --fg-5a3c00:#ffaf10;
   --fg-5a3c8c:#c4b2e2; --fg-5b1f21:#e1afe4; --fg-5b1f21-a50:rgba(225,175,228,.58);
   --fg-5b1f21-a55:rgba(225,175,228,.63); --fg-5b1f21-a60:rgba(225,175,228,.68);
-  --fg-5b1f21-a65:rgba(225,175,228,.73); --fg-5b1f21-a72:rgba(225,175,228,.8);
-  --fg-5b1f21-a75:rgba(225,175,228,.83); --fg-5b1f21-a80:rgba(225,175,228,.88); --fg-5b4632:#c5abd2;
-  --fg-5b4f3d:#c2a6d0; --fg-5f5240:#c0a4cf; --fg-6a5434:#bfa0ce; --fg-6b1210:#f5b7b6; --fg-6b5223:#bfa1ce;
-  --fg-6b5640:#bd9fcd; --fg-6b5a3e:#bc9dcc; --fg-6b5d49:#bb9acb; --fg-6d5b40:#bb9bcc; --fg-726348:#b895c9;
-  --fg-7a2325:#dea8e2; --fg-7a2d2f:#dea6e1; --fg-7a4a12:#eaa85c; --fg-7a5c18:#dba832; --fg-7a6a4e:#b58fc7;
-  --fg-7a6a52:#b590c7; --fg-7a6a55:#b48fc7; --fg-7a6c56:#b48dc7; --fg-8a2d2d:#e7a9a9; --fg-8a2f2f:#e6a9a9;
-  --fg-8a3526:#e7a99d; --fg-8a3a3a:#e0a9a9; --fg-8a5a00:#ef9c00; --fg-8a5a12:#e7a034; --fg-8a6310:#e09f17;
-  --fg-8a6a23:#d2a033; --fg-8a7248:#b088c5; --fg-8a7a5c:#ae83c3; --fg-8a7a5e:#ae82c3; --fg-8a7a62:#ae82c3;
-  --fg-9a0d12:#f8a3a7; --fg-9a2c2c:#e8a5a5; --fg-9c8a6a:#a775bf; --fg-a08b63:#a674bf; --fg-b3261e:#ef9b96;
-  --sh-b79c6f-a75:rgba(221,186,232,.24); --sh-f3ead4-a35:rgba(221,186,232,.112);
-  --sh-fff-a20:rgba(221,186,232,.064); --sh-fff-a28:rgba(221,186,232,.09);
-  --sh-fff-a30:rgba(221,186,232,.096); --sh-fff-a35:rgba(221,186,232,.112);
-  --sh-fff-a40:rgba(221,186,232,.128); --sh-fff-a50:rgba(221,186,232,.16);
+  --fg-5b1f21-a65:rgba(225,175,228,.73); --fg-5b1f21-a70:rgba(225,175,228,.78);
+  --fg-5b1f21-a72:rgba(225,175,228,.8); --fg-5b1f21-a75:rgba(225,175,228,.83);
+  --fg-5b1f21-a80:rgba(225,175,228,.88); --fg-5b4632:#c5abd2; --fg-5b4f3d:#c2a6d0; --fg-5f5240:#c0a4cf;
+  --fg-6a5434:#bfa0ce; --fg-6b1210:#f5b7b6; --fg-6b5223:#bfa1ce; --fg-6b5640:#bd9fcd; --fg-6b5a3e:#bc9dcc;
+  --fg-6b5d49:#bb9acb; --fg-6d5b40:#bb9bcc; --fg-726348:#b895c9; --fg-7a2325:#dea8e2; --fg-7a2d2f:#dea6e1;
+  --fg-7a4a12:#eaa85c; --fg-7a5c18:#dba832; --fg-7a6a4e:#b58fc7; --fg-7a6a52:#b590c7; --fg-7a6a55:#b48fc7;
+  --fg-7a6c56:#b48dc7; --fg-8a2d2d:#e7a9a9; --fg-8a2f2f:#e6a9a9; --fg-8a3526:#e7a99d; --fg-8a3a3a:#e0a9a9;
+  --fg-8a5a00:#ef9c00; --fg-8a5a12:#e7a034; --fg-8a6310:#e09f17; --fg-8a6a23:#d2a033; --fg-8a7248:#b088c5;
+  --fg-8a7a5c:#ae83c3; --fg-8a7a5e:#ae82c3; --fg-8a7a62:#ae82c3; --fg-9a0d12:#f8a3a7; --fg-9a2c2c:#e8a5a5;
+  --fg-9c8a6a:#a775bf; --fg-a08b63:#a674bf; --fg-b3261e:#ef9b96; --sh-b79c6f-a75:rgba(221,186,232,.24);
+  --sh-f3ead4-a35:rgba(221,186,232,.112); --sh-fff-a20:rgba(221,186,232,.064);
+  --sh-fff-a28:rgba(221,186,232,.09); --sh-fff-a30:rgba(221,186,232,.096);
+  --sh-fff-a35:rgba(221,186,232,.112); --sh-fff-a40:rgba(221,186,232,.128);
+  --sh-fff-a50:rgba(221,186,232,.16);
 }
 /* ─── end of the colour table ─── */
 
@@ -5019,6 +5051,53 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .pgs-anim-pulse { animation: pgs-pulse 1.8s ease-in-out infinite; }
 .pgs-anim-blink { animation: pgs-blink 1.6s steps(2, jump-none) infinite; }
 @media (prefers-reduced-motion: reduce) { .pg-sticker { animation: none !important; } }
+
+/* ── Theme kit: the rest of the paper ──
+   The filter box, its toggle, the JSON and jinx bars still drew the wiki's
+   own parchment on a page whose owner picked a panel colour. They follow the
+   panel, text, border and accent colours now, like the big boxes do. */
+.theme-panel :is(.filter-bar, .filter-toggle, .coll-filter-toggle, .json-bar, .json-copy, .jinx-drop-bar, .sidebar-card) {
+  background-image: none; background-color: var(--pg-panel);
+}
+.theme-panel :is(.filter-chip, .filter-select, .filter-search) {
+  background-color: color-mix(in srgb, var(--pg-panel) 88%, var(--pg-text, #000) 12%);
+}
+.theme-text :is(.filter-toggle, .coll-filter-toggle, .filter-group-label, .filter-chip, .filter-select,
+  .filter-search, .filter-reset, .json-bar, .jinx-drop-bar) { color: var(--pg-text); }
+.theme-text .filter-search::placeholder { color: var(--pg-text); opacity: .6; }
+.theme-border :is(.filter-bar, .filter-toggle, .coll-filter-toggle, .json-bar, .jinx-drop-bar, .sidebar-card) {
+  border-color: var(--pg-border, var(--parch-frame));
+}
+.theme-border :is(.filter-chip, .filter-select, .filter-search) { border-color: var(--pg-border, var(--parch-frame)); }
+.theme-accent .filter-chip.active {
+  background: var(--pg-accent); border-color: var(--pg-accent); color: var(--pg-panel, var(--parch));
+}
+
+/* ── Theme kit: text on the background ──
+   What a page draws straight on its background rather than in a box: the
+   title, tagline, counts, a creator's name and buttons. `bgText` colours it;
+   `textEdge` gives it a shadow and/or an outline for a busy image. One list,
+   used by both. */
+.theme-bgtext :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .wiki-crumb a, .news-back a,
+  .profile-hero-text, .profile-hero-text :is(h1, p, span, a, li), .profile-msg-btn.ghost,
+  .home-hero h1, .home-hero p) { color: var(--pg-bgtext); }
+.te-shadow :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
+}
+.te-outline :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  -webkit-text-stroke: 3px var(--pg-edge); paint-order: stroke fill;
+}
+.te-both :is(.coll-title, .sv-tagline, .script-desc, .script-meta-line, .script-title-fallback,
+  .coll-chars-count, .roster-empty, .filter-count, .wiki-crumb, .news-back a,
+  .profile-hero-text, .profile-msg-btn.ghost, .home-hero h1, .home-hero p) {
+  -webkit-text-stroke: 3px var(--pg-edge); paint-order: stroke fill;
+  text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
+}
 
 /* ─── Dark theme ────────────────────────────────────────────────
    Dark mode is the colour table near the top of this file: every colour on
