@@ -168,3 +168,28 @@ test('importer: a character already on the wiki is pointed at, not copied', asyn
   assert.equal(n.positions.observer_x.otherNight, 59);
   assert.equal(n.positions.chupa, undefined);
 });
+
+test('importer: a page of yours with the same name but another character is not updated', async () => {
+  const I = await load();
+  const bundle = buildBundle([
+    { id: '_meta', name: 'Sleepless Nights' },
+    { id: 'gremlin', name: 'Gremlin', team: 'outsider', ability: 'You can only die by execution.' },
+    { id: 'lookout', name: 'Lookout', team: 'townsfolk', ability: 'Each night, learn a number.' },
+    { id: 'gorgon', name: 'Gorgon', team: 'minion', ability: 'Old wording.' }
+  ], null, {}, official);
+  const mine = [
+    { slug: 'gremlin', name: 'Gremlin', created_at: '1' },
+    { slug: 'lookout-x', name: 'Lookout', created_at: '2' },
+    { slug: 'gorgon-x', name: 'Gorgon', created_at: '3', data: JSON.stringify({ ability: 'New wording.', appearsIn: 'Sleepless Nights' }) }
+  ];
+  const wiki = I.wikiIndex([
+    { slug: 'gremlin', name: 'Gremlin', ability: 'Each night choose a player.', appearsIn: 'The Potato Patch' },
+    { slug: 'lookout-x', name: 'Lookout', ability: 'Each night, learn a number.', appearsIn: 'Elsewhere' }
+  ]);
+  const rows = I.plan(bundle, I.ownIndex(mine), wiki, I.ownInfo(mine));
+  assert.deepEqual(rows.map(r => [r.name, r.kind, r.base || '', r.target]), [
+    ['Gremlin', 'new', 'update', 'gremlin'],
+    ['Lookout', 'update', '', 'lookout-x'],
+    ['Gorgon', 'update', '', 'gorgon-x']]);
+  assert.match(rows[0].note, /different Gremlin/);
+});

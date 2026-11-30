@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin Dashboard — BOTC HomeBrew Wiki</title>
 <meta name="robots" content="noindex">
-<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png">
-<link rel="apple-touch-icon" href="assets/favicon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/logo/favicon.png">
+<link rel="apple-touch-icon" href="assets/logo/favicon.png">
 <link rel="stylesheet" href="assets/styles.css">
 <link rel="stylesheet" href="assets/editor.css">
 <link rel="stylesheet" href="assets/header-redesign.css">
@@ -290,6 +290,26 @@
   .gate { text-align: center; padding: 60px 20px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; color: rgba(236,225,200,.9); }
   .gate a { color: #9fc4ee; }
   .loading { text-align: center; padding: 50px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; color: rgba(236,225,200,.75); }
+  /* ---- wiki logo (assets/logo-admin.js) ---- */
+  .lg-list { display: flex; flex-wrap: wrap; gap: 10px; }
+  .lg-tile { flex: 1 1 200px; max-width: 280px; border: 1px solid #cdbfa0; background: #fffdf8; padding: 8px; }
+  .lg-tile.on { border: 2px solid var(--maroon); padding: 7px; }
+  .lg-bar { display: flex; align-items: center; gap: 10px; background: #1a0820; padding: 8px 10px; min-height: 42px; overflow: hidden; }
+  .lg-mark { height: 42px; width: auto; display: block; }
+  .lg-word { height: 33px; width: auto; display: block; min-width: 0; }
+  .lg-name { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .92rem; margin: 8px 0 6px; overflow-wrap: anywhere; }
+  .lg-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .lg-on { font-family: 'Roboto',sans-serif; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--maroon); padding: 8px 0; }
+  .lg-add { margin-top: 16px; padding-top: 12px; border-top: 1px solid #cdbfa0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
+  .lg-head { font-family: 'Roboto',sans-serif; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; opacity: .75; }
+  .lg-field { display: flex; flex-direction: column; gap: 4px; font-size: .88rem; max-width: 100%; }
+  .lg-field input[type="text"] { font: inherit; background: #fffdf8; border: 1px solid #cdbfa0; padding: 6px 9px; width: 240px; max-width: 100%; box-sizing: border-box; }
+  .lg-field input[type="file"] { font: inherit; font-size: .84rem; max-width: 100%; }
+  .lg-preview { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #1a0820; padding: 10px; max-width: 100%; box-sizing: border-box; }
+  .lg-preview[hidden] { display: none; }
+  .lg-preview .lg-bar { padding: 0; }
+  .lg-tab { width: 32px; height: 32px; }
+  .lg-hero { height: 110px; width: auto; }
   .toast { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; min-height: 1.2em; margin-top: 10px; }
   .toast.ok  { color: #2a6e2a; }
   .toast.err { color: #9a2c2c; }
@@ -368,8 +388,8 @@
   <header class="topbar">
     <div class="brand-group">
       <a class="brand" href="/">
-        <img class="brand-skull" src="assets/logo_skull.webp" alt="">
-        <img class="brand-header-text" src="assets/headertext.png" alt="BOTC HomeBrew Wiki">
+        <img class="brand-skull" src="assets/logo/mark.webp" alt="">
+        <img class="brand-header-text" src="assets/logo/wordmark.png" alt="BOTC HomeBrew Wiki">
       </a>
       <img class="topbar-badge" src="assets/ccc-parchment.webp" alt="Community Created Content">
     </div>
@@ -587,6 +607,23 @@
         </div>
         <div class="toast" id="dp-toast"></div>
       </section>
+      <section class="panel" id="draft-coll-panel">
+        <h3>Send a collection to drafts</h3>
+        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 12px;opacity:.85">
+          The collection and its published characters go to drafts with one note, and each owner gets one message. Characters other members own stay up unless ticked below.
+        </p>
+        <div class="act-filters">
+          <input type="text" id="dc-slug" placeholder="collection id or address">
+        </div>
+        <textarea class="adm-textarea" id="dc-reason" rows="3" maxlength="1000" style="margin-top:8px"
+          placeholder="What is wrong, and what would fix it? The creators read this word for word."></textarea>
+        <label class="note" style="display:flex;align-items:center;gap:.35em;margin-top:8px"><input type="checkbox" id="dc-others"> Also characters other members own</label>
+        <div class="act-filters" style="margin-top:8px">
+          <button type="button" class="small-btn alt" id="dc-go">Send to drafts</button>
+          <button type="button" class="small-btn" id="dc-undo">Publish it all again</button>
+        </div>
+        <div class="toast" id="dc-toast"></div>
+      </section>
       <section class="panel" id="rollback-panel">
         <h3>Page history &amp; rollback</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 12px;opacity:.85">
@@ -716,6 +753,10 @@
           <span class="dim" id="ann-status" style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.8rem;opacity:.7"></span>
         </div>
         <div class="toast" id="ann-toast"></div>
+      </section>
+      <section class="panel">
+        <h3>Wiki logo</h3>
+        <div id="logo-admin"></div>
       </section>
       <section class="panel">
         <h3>Text editor</h3>
@@ -2760,6 +2801,55 @@
         });
     });
 
+    /* ---- a collection and its characters to drafts (or back) ---- */
+    function plural(n, word){ return n + ' ' + word + (n === 1 ? '' : 's'); }
+    function draftCollection(action, btn){
+      var slug = $('dc-slug').value.trim();
+      var reason = $('dc-reason').value.trim();
+      if (!slug) { setToast('dc-toast', false, 'Which collection?'); return; }
+      if (action === 'draft' && reason.length < 5) { setToast('dc-toast', false, 'Say what is wrong with it. The creators read this.'); return; }
+      var body = { slug: slug, reason: reason, others: $('dc-others').checked, action: action };
+      btn.disabled = true;
+      postJSON('/api/admin/draft-collection', Object.assign({ dryRun: true }, body)).then(function(res){
+        var d = res.body || {};
+        if (!d.ok) { btn.disabled = false; setToast('dc-toast', false, d.error || 'Failed.'); return; }
+        var c = d.collection || {};
+        if (!c.moves && !d.characters) {
+          btn.disabled = false;
+          setToast('dc-toast', false, action === 'draft'
+            ? '\u201c' + c.name + '\u201d has nothing published to take down.'
+            : 'Nothing on \u201c' + c.name + '\u201d was taken down with this tool.' +
+              (d.incomplete && d.incomplete.length ? ' ' + plural(d.incomplete.length, 'character') + ' cannot go live yet.' : ''));
+          return;
+        }
+        var parts = [];
+        if (c.moves) parts.push('the collection');
+        if (d.characters) parts.push(plural(d.characters, 'character'));
+        var q = (action === 'draft' ? 'Send ' : 'Publish ') + parts.join(' and ') + ' of \u201c' + c.name + '\u201d' +
+          (action === 'draft' ? ' to drafts?' : ' again?');
+        if (action === 'draft' && d.held) q += '\n\n' + plural(d.held, 'character') + ' other members own will stay up.';
+        if (action === 'publish' && d.incomplete && d.incomplete.length) {
+          q += '\n\n' + plural(d.incomplete.length, 'character') + ' will stay drafts: they are missing what a page needs to go live.';
+        }
+        if (!confirm(q)) { btn.disabled = false; return; }
+        return postJSON('/api/admin/draft-collection', Object.assign({ dryRun: false }, body)).then(function(res){
+          btn.disabled = false;
+          var r = res.body || {};
+          if (!r.ok) { setToast('dc-toast', false, r.error || 'Failed.'); return; }
+          var msg = '\u201c' + c.name + '\u201d: ' + (r.collection.moves ? 'collection and ' : '') +
+            plural(r.characters, 'character') + (action === 'draft' ? ' sent to drafts' : ' published again');
+          if (action === 'draft') msg += r.notified ? ', ' + plural(r.notified, 'owner') + ' told why.' : '. Nobody had an account to tell.';
+          else msg += '.';
+          if (r.failed) msg += ' ' + plural(r.failed, 'character') + ' could not be written; run it again.';
+          setToast('dc-toast', !r.failed, msg);
+          if (action === 'draft') $('dc-reason').value = '';
+          loadActivity(true);
+        });
+      });
+    }
+    $('dc-go').addEventListener('click', function(){ draftCollection('draft', this); });
+    $('dc-undo').addEventListener('click', function(){ draftCollection('publish', this); });
+
     /* ---- news ---- */
     function loadNews(){
       getJSON('/api/news?drafts=1&limit=100').then(function(d){
@@ -3796,6 +3886,7 @@
 
       mount('rb-slug', pageOf('rb-type'), 'No page by that name.');
       mount('dp-slug', pageOf('dp-type'), 'No page by that name.');
+      mount('dc-slug', function(){ return feed('collection'); }, 'No collection by that name.');
       mount('cm-user', users, 'No account by that name.');
       mount('prot-slug', pageOf('prot-type'), 'No page by that name.');
       mount('curata-slug', pageOf('curata-type'), 'No page by that name.');
@@ -3858,5 +3949,6 @@
   <script src="assets/attach.js"></script>
   <script src="assets/art-thumb.js"></script>
   <script src="assets/site.js"></script>
+  <script src="assets/logo-admin.js"></script>
 </body>
 </html>

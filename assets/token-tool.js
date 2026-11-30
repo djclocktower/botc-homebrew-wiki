@@ -179,7 +179,7 @@
      every character on the wiki, and drawing it with full art (and no lazy
      loading) had a phone downloading hundreds of MB alongside the engine. */
   function thumbSrc(c) {
-    if (c.ext || c.panelOnly) return c.image || 'assets/favicon.png';
+    if (c.ext || c.panelOnly) return c.image || 'assets/logo/favicon.png';
     var a = c.art || ('art/' + c.slug + '.png');
     if (/^art\/[^/]+$/.test(a)) return 'assets/thumb/' + a.slice(4) + '.webp' + (c.v ? '?v=' + encodeURIComponent(String(c.v)) : '');
     return artRel(c);
@@ -484,7 +484,7 @@
     var on = setSlugs.indexOf(c.slug) >= 0;
     return '<div class="sbx-add-row' + (openRows[c.slug] ? ' open' : '') + '" data-slug="' + esc(c.slug) + '"><div class="sbx-add-head-row">' +
       '<button type="button" class="sbx-add-item' + (on ? ' on' : '') + '" data-slug="' + esc(c.slug) + '" aria-pressed="' + on + '">' +
-        '<img class="sbx-add-thumb" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+        '<img class="sbx-add-thumb" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
         '<span class="sbx-add-name">' + esc(c.name) + '</span>' +
         (c.official ? '<span class="sbx-off">official</span>' : '') +
         '<span class="sbx-add-tick" aria-hidden="true">' + TICK + '</span>' +
@@ -652,7 +652,7 @@
       group.forEach(function (c) {
         var edited = adjState.per[c.slug] && Object.keys(adjState.per[c.slug].adj || {}).length > 0;
         html += '<div class="tt-item">' +
-          '<img class="tt-item-img" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+          '<img class="tt-item-img" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
           '<div class="tt-item-txt"><span class="tt-item-name">' + esc(c.name) + (edited ? '<span class="tt-edited-dot" title="Has its own adjustments"></span>' : '') + '</span>' +
           '<span class="tt-item-ab">' + esc(c.ability || '') + '</span>' +
           versionChipsHTML(c) + '</div>' +

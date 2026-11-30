@@ -99,9 +99,9 @@ Key dynamic behavior:
   **from R2
   first**, falling back to committed files (`avatars/` is R2-only: profile
   pictures, uploaded via `/api/account/avatar`, never via `/api/upload`; so is
-  `starlit/`, the Starlit Gallery's files, written only by `/api/starlit`,
-  and `library/`, a saved script's logo and background, written only by
-  `/api/my-scripts/image`).
+  `starlit/` and `fridge/`, the galleries' files, written only by
+  `/api/starlit`, and `library/`, a saved script's logo and background,
+  written only by `/api/my-scripts/image`).
 - `/api/*` — auth (signup/login/Discord OAuth/password reset), account
   management, content writes (`/api/character|collection|script|publish|
   delete|upload`), direct messages (`/api/messages*` — user↔user DMs backing
@@ -111,8 +111,8 @@ Key dynamic behavior:
   every character/script/collection/news/wiki page),
   **message images** (`/api/attachment` — one image for a comment or a modmail
   message; the KEY IS MINTED SERVER-SIDE, unlike `/api/upload`),
-  **the Starlit Gallery** (`/api/starlit` and `/api/admin/starlit-uploaders`;
-  see that section),
+  **the Galleries** (`/api/starlit` and `/api/admin/starlit-uploaders`, both
+  taking a gallery id; see "The Galleries"),
   **`GET /api/boot`** (the one call `site.js` makes on every page: the
   system-text overrides AND the announcement together — they were two
   requests per page view; `/api/site-text` and `/api/announcement` stay for
@@ -1023,16 +1023,19 @@ assets/
                        Subfolders textures/ minipaint/ vendor/ are the
                        sealed payload — see the section below, and
                        migration/icon-forge-guide.md for the engine reference.
-  starlit.js           The Starlit Gallery page (/starlit): browsing, the icon
-                       window and the team's forms. compose() draws an icon.
-                       See "The Starlit Gallery".
+  starlit.js           Every gallery's page (/starlit, /fridge): browsing,
+                       the icon window and the team's forms. compose() draws
+                       an icon; GALLERIES holds what differs between them.
+                       See "The Galleries".
   char-icon-save.js    CharIconSave: put a finished icon on one of your own
                        characters (drafts included) — art/{identity}.png,
                        then the row saved back with its status unchanged.
-                       Shared by Icon Forge and the Starlit Gallery.
-  starlit-picker.js    "Browse the Starlit Gallery" in create.html + edit.html:
-                       the gallery in an iframe; the picked PNG goes into the
+                       Shared by Icon Forge and the galleries.
+  starlit-picker.js    "Browse the Galleries" in create.html + edit.html:
+                       /galleries?pick=1 in an iframe, a gallery picked there
+                       opens in the same frame; the picked PNG goes into the
                        art file input with a change event.
+  fridge-logo.webp     The Fridge Gallery's title art (its team's own).
   topbar/              The top bar's damask, drawn by header-redesign.css
                        section 1 as the bar's ::before (no markup):
                        ribbon-damask-v2.webp is a MASK (the Fancy Scripts sidebar
@@ -1050,6 +1053,17 @@ assets/
                        bar hides, and the strip it left was blank. Only while
                        pinned, or that layer would cover an announcement,
                        draft bar or Partial notice above the bar.
+  logo/                The wiki's logo, in its six sizes: mark.webp (top
+                       bar), hero.webp (homepage title), wordmark.png (the
+                       lettering), favicon.png (browser tab, and the stand-in
+                       for a missing picture), icon.png (credits Fabled in an
+                       exported script), og.png (link previews). These files
+                       are the Classic logo; the Worker answers their
+                       addresses with whichever version is in use. See "The
+                       wiki logo".
+  logo-admin.js        The dashboard's "Wiki logo" card: lists the versions,
+                       switches, and makes the six sizes of a new one from a
+                       single upload (canvas). Browser only.
   icons/               Official BotC role icons (never change; long-cached).
                        The OLDER art style — what pages draw is the CDN art in
                        roles.json, so nothing displays these directly any more.
@@ -1174,8 +1188,8 @@ scripts.html           /scripts — the script index. Filter chips for Curata an
                        unreachable on a phone without it.
 script-view.html (legacy; /s/ is SSR now), create-script.html (→script), edit-script.html (→publish-script)
 tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
-                       Fancy Scripts, Grimoire Forge, Icon Forge, Starlit
-                       Gallery, Mass Import, Jinxes, Creator Icons. This is
+                       Fancy Scripts, Grimoire Forge, Icon Forge, The
+                       Galleries, Mass Import, Jinxes, Creator Icons. This is
                        what the "Tools" nav entry points at.
                        Each card carries its tool's icon: assets/grimforge.png
                        and assets/tool-icons/{script,tokens,iconforge,starlit,
@@ -1187,11 +1201,18 @@ tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
                        The same picture
                        sits beside each tool page's title (.tool-hero-row /
                        .tool-hero-icon in styles.css; Grimoire Forge keeps its
-                       own .gf-hero-* copy), except /starlit, whose title is
-                       the team's lettering, and the Script Builder and Token
-                       Tool, which have no hero: theirs is a small one at the
-                       start of the bar (.sbx-tool-ico).
-starlit.html           The Starlit Gallery (/starlit). See that section.
+                       own .gf-hero-* copy), except the galleries, whose
+                       titles are their teams' lettering, and the Script
+                       Builder and Token Tool, which have no hero: theirs is
+                       a small one at the start of the bar (.sbx-tool-ico).
+                       The Galleries card (still starlit.webp) goes to
+                       /galleries.
+starlit.html           Every gallery's page: served as itself at /starlit
+                       and the Worker's template for /fridge. See "The
+                       Galleries"; keep its gallery:head/hero markers.
+galleries.html         /galleries: one card per gallery (its title art and
+                       credit). ?pick=1 is the editors' picker, whose links
+                       open a gallery in pick mode.
 grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        Tool by Ma'ayan, rebuilt in vanilla JS on the wiki's
                        parchment styling (the original was React + Tailwind via
@@ -2144,6 +2165,16 @@ in this order by `assets/theme-editor.js`:
    frame and are out of reach. `migration/tests/customization.test.mjs` holds
    the escape attempts — add to it before loosening anything.
 
+**OpenDyslexic** is a font preset (`dyslexic`) a page owner can pick like any
+other; it is self-hosted (see assets/fonts/README.md).
+
+**Text on the background** (`bgText`, `textEdge` shadow/outline/both,
+`edgeColor`): colour and an edge for the title, tagline, counts and the
+creator page hero, which sit on the background image rather than in a box.
+One selector list in styles.css ("Theme kit: text on the background").
+The filter box, its toggle and the JSON/jinx bars follow `panel`, `text`,
+`border` and `accent` like the big boxes ("Theme kit: the rest of the paper").
+
 **Layout** (sizes and positions, the editor's "Layout" section): character
 box width (`cardW`, the grid's minimum column), boxes per row (`cardCols`),
 the space between and inside them (`cardGap`, `cardPad`), the icon above or
@@ -2218,7 +2249,13 @@ addresses). Arriving by anything but the custom address is a 301 to it, made
 AFTER the draft/deleted (and, for /p/, parent) gates. `settleCustomUrl()`
 validates before the write (`addressTaken()`: another page's slug, id, custom
 address or live redirect), `commitCustomUrl()` writes the column after it and
-leaves the old address as a redirect. A new script/collection/page never lands
+leaves the old address as a redirect. **An address only parked by the same
+account's page is theirs to hand on**: the slug of a page that now lives at a
+custom address of its own, or a redirect to one of their pages (so a script
+made as "Melancholia" and moved to `graveyard-rotations` does not keep a new
+Melancholia off `/s/melancholia`). A live custom address never is, and nobody
+else's page ever is. On the read side `preferCustomUrl()` lets the claimant
+answer at that slug. A new script/collection/page never lands
 on somebody's custom address, `/api/slug-check` counts them as taken, and
 `prepareRestore` pins `customUrl`. Creator pages' URL is still the username.
 
@@ -3169,9 +3206,9 @@ once instead of hiding behind the year-long versioned cache. About 2,100
 icons from the admin's browser, `PARALLEL` (6) in flight at once: expect
 ten to fifteen minutes, and leave the tab open. It cannot run anywhere
 else — the Worker has no image encoder, so the resize is a canvas job. The credits Fabled the Script Builder
-appends had the same problem for the same reason — `logo_skull.png` is
-cropped to the ink — so `buildCreditsFabled()` points at
-`logo_skull_icon.png`, the same pixels on a padded 320px square.
+appends had the same problem for the same reason — the top bar's skull is
+cropped to the ink — so `buildCreditsFabled()` points at the logo's `icon`
+size (`/assets/logo/icon.png`), the same picture on a padded 320px square.
 
 ## The printable token (`tokenArt` / `token`)
 
@@ -4540,12 +4577,66 @@ uploaded — except for the one opt-in save described below.
   in `_headers`; the tool's own `.js` modules — and `vendor/`, which carries
   that local patch — are deliberately left on the site-wide revalidate rule so
   a change shows on a normal refresh.
-- **Starlit Gallery** (next section): `?from=starlit` opens the icon the
-  gallery left in localStorage (`botc_starlit_forge`, read once) with the
-  forge's border and hole filling off; the gallery's textures are added to
-  the picker from `/api/starlit?textures=1`.
+- **The Galleries** (next section): `?from=starlit` opens the icon a
+  gallery left in localStorage (`botc_starlit_forge`, read once, whichever
+  gallery it came from) with the forge's border and hole filling off; every
+  gallery's textures are added to the picker from
+  `/api/starlit?textures=1&g={id}` (`GALLERY_TEXTURES` in app.js). The seed
+  packs every gallery starts with are listed once, from the Starlit Gallery.
 
-## The Starlit Gallery (`/starlit`)
+## The Galleries (`/galleries`, `/starlit`, `/fridge`)
+
+Icon galleries, each kept by its own team, and **one implementation**. The
+owner asked for the Fridge Gallery as an exact replica of the Starlit one
+(2026-11), so nothing was copied: a gallery is a row in `GALLERIES` in
+worker.js (id, name, R2 prefix, table prefix, `owners`) and in `GALLERIES`
+in assets/starlit.js (name, path, default artist credit, the download's
+filename suffix, the page's default text). Adding a third gallery is those
+two rows, a `GALLERY_PAGES` entry (its head and hero), its route in
+`run_worker_first`, its R2 prefix in `R2_SERVE_PREFIXES`, a card on
+`/galleries`, and its id in starlit-picker.js's `GALLERY_PATHS` and Icon
+Forge's `GALLERY_TEXTURES`.
+
+- **One page.** `starlit.html` is served as itself at `/starlit`; `/fridge`
+  is the Worker reading that same file (`galleryPageHTML()`) and swapping
+  its `<!--gallery:head-->` and `<!--gallery:hero-->` regions and
+  `data-gallery` on `<html>`. A template missing either marker pair 404s
+  rather than serving the Starlit Gallery under another name. starlit.js
+  reads `data-gallery` and sets the few labels in the markup that name a
+  gallery (the pick header, the search box's label, two placeholders).
+  The Fridge Gallery's head and line under its title are in
+  assets/system-text.js (`fridge*`); its team can replace the line in
+  Settings like any gallery's.
+- **Everything is per gallery**: tables `{id}_icons`, `{id}_textures`,
+  `{id}_files` (`ensureGalleryTables(env, g)`), settings `{id}_uploaders`,
+  `{id}_page`, `{id}_order`, R2 prefix `{id}/` (page slots
+  `{id}/page-bg.*`), log actions `{id}-add` etc. with entity type `{id}`.
+  Every call names its gallery: `?g=` on the GETs and on
+  `/api/starlit-file`, `gallery` in the POST bodies (starlit.js's `api()`
+  adds it); absent means starlit, so old clients keep working, and an
+  unknown id is a 404. The routes kept their `/api/starlit*` names.
+- **A gallery only deletes its own files**: `dropFiles` takes only keys
+  under the gallery's prefix and never `starlit/tex/` (`GALLERY_SEED_TEX`),
+  the committed seed packs every gallery is seeded with. So the Fridge team
+  removing its copy of Default leaves the Starlit Gallery's alone.
+- **`owners`** are the handles a gallery's team starts as, resolved by name
+  while no `{id}_uploaders` row exists (`galleryUploaders()`): the Fridge
+  Gallery is `blubber-nibble`'s (credit name "blubber") from its first day.
+  Once an admin saves a list in the team panel, that list is the whole
+  answer.
+- **`/galleries`** (galleries.html) is the hub, and what the Tools card
+  ("The Galleries") and the editors' "Browse the Galleries" open. In pick
+  mode its cards open a gallery with `?pick=1`, whose header has an "All
+  galleries" link back. A picked icon's "Icon by" credit links the gallery
+  it came from (`[Fridge Gallery](/fridge?icon=…)`).
+
+Everything below was written about the Starlit Gallery and holds for every
+gallery, with its own names: `starlit_` tables, `starlit_` settings and
+`starlit/` keys are the Fridge Gallery's `fridge_`, `fridge_` and `fridge/`.
+The Starlit team's terms and words are theirs alone; the Fridge Gallery's
+page starts with a one-line intro and nothing else until blubber writes it.
+
+### The Starlit Gallery (`/starlit`)
 
 Character icons by **Harry & Co & Bendan** (wiki account `harryandco`; the
 makers of the Travel by the Starlight collection), hosted here after the
@@ -4695,12 +4786,12 @@ required but a shout-out is appreciated, and no commercial use.
   and saving it with one new name twice took the other artist off. Any of them can change or delete anything there. No
   public submissions and no mass upload, on purpose: vetting for copyright and
   AI is the team's job, and two-layer uploads do not batch well.
-- `starlit-*` log actions are not in `FEED_CHANGING_ACTIONS` (nothing else
+- `starlit-*` / `fridge-*` log actions are not in `FEED_CHANGING_ACTIONS` (nothing else
   reads the gallery, so it must not roll the feed caches). `/api/starlit` and
   `/api/starlit-file` are in the wiki-lock list.
 - **Hand-offs**: "Open in Icon Forge" leaves the flattened icon in
-  localStorage for `iconforge?from=starlit`; the editors' "Browse the Starlit
-  Gallery" (`assets/starlit-picker.js`) opens `/starlit?pick=1` in an iframe
+  localStorage for `iconforge?from=starlit`; the editors' "Browse the
+  Galleries" (`assets/starlit-picker.js`) opens `/galleries?pick=1` in an iframe
   and "Use this icon" posts the PNG back. "Save to one of your characters"
   in the icon window puts the icon, as shown, on a character the reader owns
   (drafts too) through `assets/char-icon-save.js`, Icon Forge's save, and
@@ -5895,6 +5986,58 @@ the rules and `markHTML()`, the one way a mark is drawn (a CSS tooltip,
   script tool prints it). A name with the mark already typed in is not given
   it twice.
 
+## The wiki logo (switchable versions)
+
+The logo is the pirate skull and its lettering. An admin can keep several
+versions and switch between them: Dashboard → Site → **Wiki logo**. Asked
+for by the owner (2026-11).
+
+- **Six sizes, six fixed addresses** (`LOGO_SLOTS` in worker.js):
+  `/assets/logo/mark.webp` (top bar, the Script Builder's credits line),
+  `hero.webp` (homepage title), `wordmark.png` (the lettering),
+  `favicon.png` (browser tab, and the stand-in every card draws for a
+  missing picture), `icon.png` (the credits Fabled in an exported script),
+  `og.png` (the link preview of a page with no picture of its own). **Every
+  page, renderer and export points at these and nothing else**, so switching
+  the logo edits no page. A new place that draws the logo uses one of them.
+- **`serveLogo()` answers them with the version in use.** Classic is the
+  committed files in `assets/logo/`; an added version's files are in R2 under
+  `logo/{id}/{slot}.{ext}`. A size a version lacks draws Classic.
+  `/assets/logo/{id}/{file}` (`classic` included) is one version whatever is
+  in use, for the dashboard's previews. The six names the files had before
+  (`LOGO_OLD_NAMES`: `logo_skull.png`, `favicon.png` …) are answered the same
+  way, because old exports and link previews still ask for them; both sets
+  are in `run_worker_first`.
+- **State is one `settings` row**, `site_logo` = `{active, versions: [{id,
+  name, at, by, slots: {slot: ext}}]}`, cleaned on every read
+  (`cleanLogoState()`). `active` is `''` for Classic. It is read in the same
+  query as the announcement (`bootSettings()`), memoised for five seconds.
+- **`POST /api/admin/logo`**: `{action: 'use', id}`, `{action: 'add', name,
+  files: {slot: data URL}}`, `{action: 'delete', id}` (deleting the one in
+  use falls back to Classic). `GET` lists. Keys are minted by the Worker;
+  `logo/` is not in `R2_PREFIXES`, so `/api/upload` cannot write there. Bytes
+  are sniffed, PNG or WebP only (the three that leave the site are PNG), and
+  capped at `LOGO_SIDE_MAX` a side. A version's files never change: a changed
+  logo is a new version, which is what lets its id be the ETag. Not a content
+  write (it works while the wiki is locked) and its `logo` log action is not
+  in `FEED_CHANGING_ACTIONS`.
+- **One upload makes all six** (`assets/logo-admin.js`, `SIZES`), in the
+  admin's browser because the Worker has no image encoder: the picture is
+  trimmed to its drawing and fitted into each size's frame, so a new logo
+  sits where the old one did. The lettering is a second, optional picture.
+- **Caching.** The addresses are sent `max-age=3600` plus
+  `stale-while-revalidate`; they used to be immutable for a year, which is
+  why they could not simply be overwritten. Nobody waits the hour:
+  `/api/boot` carries `logo` (the id in use), site.js keeps the last one it
+  saw in localStorage (`botc_logo`), and on a difference re-fetches the four
+  sizes a page draws with `cache: 'reload'` and swaps them on the page
+  (`SiteLogo.refresh()`), so the next page has the new logo from its first
+  paint. The dashboard calls the same function after a switch. A failed
+  settings read answers Classic with `no-store` and leaves `logo` out of
+  `/api/boot`.
+- **`assets/logo.png`** (skull and lettering in one picture) is drawn
+  nowhere and is not part of this.
+
 ## Featured Character (the homepage slot)
 
 A **creator** is drawn first, then one of that creator's characters
@@ -5952,6 +6095,10 @@ and the Worker (which stamps `classification` + `curata` onto every row in
   leaves Partial pages out is the wiki's own picks: Featured Character and
   `/random`, through `Classify.eligible()` / `weightedPick()`. Filling the
   gap upgrades a page instantly — nothing is stored.
+  **Placeholder text does not count** toward the Standard bar
+  (`realText()` / `PLACEHOLDER_RE`): a line needs two letters and must not be
+  "TBD", ".", "lorem ipsum", "coming soon" and the like, which were being used
+  to get past it. The publish bar is unaffected.
   `hasMechanics()` no longer gates Partial (night order alone is not a
   finished almanac entry) but is still exported and still used to describe a
   page; don't delete it.
@@ -6280,6 +6427,29 @@ This is the same act with the reason attached.
   message went out. The log action is `admin-draft` (its own action, so a
   moderation take-down is not lost among ordinary unpublishes) and it is in
   `FEED_CHANGING_ACTIONS`.
+
+### A whole collection at once (`/api/admin/draft-collection`)
+
+The one exception to "one page at a time": a collection is one piece of work,
+so one reason fits all of it. Dashboard card **"Send a collection to drafts"**.
+`{slug, reason, others?, dryRun}` (a dry run unless `dryRun: false`; `slug`
+may be the id, the PK or a pasted `/collection/` address).
+
+- The collection and its **published** characters go to drafts, each with the
+  same `_draftNote`, which also carries `set: {type: 'collection', slug}`.
+- **Whose characters**: the collection owner's, unowned ones and admin-owned
+  ones (the import's leftovers). A character another member owns stays up and
+  is counted as `held`, unless `others: true` — a collection can list
+  anybody's characters, and sitting on somebody else's set is not a fault.
+- **One DM per owner** (`notifyCollectionDrafted()`), not one per page.
+- **`action: 'publish'` is the undo**: it publishes the collection and the
+  drafts whose note names this collection, and nothing else, so a draft its
+  owner never published stays a draft. The publish bar holds (incomplete
+  pages are reported and stay drafts), and `markNewlyLive` is not called —
+  these pages were live before and must not land in Recently Added. Any
+  ordinary publish clears the note, so the marker cannot outlive the take-down.
+- The set's `/p/` pages need nothing: a page whose set is a draft is not
+  public (`wikiParentPublic()`).
 
 ## Account security
 
@@ -7198,9 +7368,10 @@ the jinx index rows carry `v` for it (cache key `&s=2`, `/api/jinxes` ETag
 `cover` look) instead of `parchment.jpg` (64 KB). The top-bar skull and badge
 WebPs were re-encoded at ~3x their drawn height (16 → 12 KB, 17 → 8 KB) in
 place — the same picture, so a cached old copy looks identical; that is the
-only reason an immutable file could be overwritten. `headertext.png` (the
-wordmark, 82×44 — too small to be sharp on a 3x screen, and there is no
-larger source) now caches for a day instead of revalidating on every page.
+only reason an immutable file could be overwritten. The skull and the
+wordmark (82×44 — too small to be sharp on a 3x screen, and there is no
+larger source) are the wiki's logo now, served by the Worker and cached for
+an hour: see "The wiki logo".
 
 Everything under `/assets/` sends `Access-Control-Allow-Origin: *` — the
 `_headers` blanket rule for committed files, and the Worker's image route

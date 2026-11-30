@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mass Import — BOTC HomeBrew Wiki</title>
 <meta name="description" content="Import a whole script onto the wiki from a script JSON or a Bloodstar link: every character with its art, almanac text and jinxes, plus a script or collection page.">
-<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png">
-<link rel="apple-touch-icon" href="assets/favicon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/logo/favicon.png">
+<link rel="apple-touch-icon" href="assets/logo/favicon.png">
 <link rel="stylesheet" href="assets/styles.css">
 <link rel="stylesheet" href="assets/editor.css">
 <link rel="stylesheet" href="assets/header-redesign.css">
@@ -82,8 +82,8 @@
   <header class="topbar">
     <div class="brand-group">
       <a class="brand" href="/">
-        <img class="brand-skull" src="assets/logo_skull.webp" alt="">
-        <img class="brand-header-text" src="assets/headertext.png" alt="BOTC HomeBrew Wiki">
+        <img class="brand-skull" src="assets/logo/mark.webp" alt="">
+        <img class="brand-header-text" src="assets/logo/wordmark.png" alt="BOTC HomeBrew Wiki">
       </a>
       <img class="topbar-badge" src="assets/ccc-parchment.webp" alt="Community Created Content">
     </div>
@@ -344,8 +344,8 @@
           .catch(function () { return []; })
       ]).then(function (res) {
         bundle = res[0]; account = res[1]; wiki = I.wikiIndex(res[2]);
-        rows = I.plan(bundle, I.ownIndex(account && account.characters), wiki);
-        rows.forEach(function (r) { r.base = r.kind; });
+        rows = I.plan(bundle, I.ownIndex(account && account.characters), wiki, I.ownInfo(account && account.characters));
+        rows.forEach(function (r) { r.base = r.base || r.kind; });
         if (!rows.length) throw new Error('No characters found in that.');
         tags = {}; setDone = '';
         showFound();

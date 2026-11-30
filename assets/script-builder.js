@@ -108,12 +108,12 @@
      paints at once instead of after a 150-700 KB download. Official rows
      get the bundled painted WebP (see thumbSrc). */
   function artOf(c) {
-    if (c.own) return c.image ? localImg(c.image) : 'assets/favicon.png';
+    if (c.own) return c.image ? localImg(c.image) : 'assets/logo/favicon.png';
     var PR = window.PageRender;
     if (PR && PR.thumbSrc) return PR.thumbSrc(c, '');
     if (c.art) return 'assets/' + c.art;
     if (typeof c.image === 'string' && c.image) return c.image;
-    return 'assets/favicon.png';
+    return 'assets/logo/favicon.png';
   }
 
   function debounce(fn, ms) {
@@ -673,7 +673,7 @@
       : '';
     return '<div class="sbx-ch" data-slug="' + esc(c.slug) + '">' + arrange +
       '<img class="sbx-ch-img" loading="lazy" decoding="async" src="' +
-        esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+        esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
       '<p class="sbx-ch-txt">' +
         '<a class="sbx-ch-name" href="' + esc(c.page || '#') + '"' +
           (c.own ? ' data-own-edit="' + esc(c.slug) + '" title="This script only. Edit"' : '') +
@@ -792,7 +792,7 @@
       html += '<button type="button" class="sbx-pick' + (sel[slug] ? ' on' : '') + (pinned ? ' pinned' : '') +
         '" data-slug="' + esc(slug) + '" title="' + esc(c.name) + (pinned ? ' (pinned)' : '') + '" aria-label="' +
         esc(c.name) + (sel[slug] ? ', on the script' : '') + '">' +
-        '<img loading="lazy" decoding="async" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'"></button>';
+        '<img loading="lazy" decoding="async" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'"></button>';
     }
     var p = pins();
     p.forEach(function (x) { one(x, true); });
@@ -959,7 +959,7 @@
         '<button type="button" class="sbx-add-item' + (sel[c.slug] ? ' on' : '') + (hinted[c.slug] ? ' jx' : '') +
           '" data-slug="' + esc(c.slug) + '" aria-pressed="' + (sel[c.slug] ? 'true' : 'false') + '">' +
           '<img class="sbx-add-thumb" loading="lazy" decoding="async" src="' +
-            esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+            esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
           // The badge sits OUTSIDE the name, which is ellipsised: inside
           // it, a long name would cut the one word saying whose character
           // this is.
@@ -1306,7 +1306,7 @@
       gaps.forEach(function (g) {
         html += '<p class="sbx-an-fact"><b>&hellip;' + esc(g.label) + '.</b> A few from the panel who do:</p><div class="sbx-an-cands">' +
           g.candidates.map(function (c) {
-            return '<span class="sbx-an-cand"><img loading="lazy" decoding="async" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+            return '<span class="sbx-an-cand"><img loading="lazy" decoding="async" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
               '<span class="t"><strong>' + esc(c.name) + '</strong><small>' + esc(c.ability || '') + '</small></span>' +
               '<button type="button" class="sbx-b-sm" data-add="' + esc(c.slug) + '">' + ico('plus') + ' Add</button></span>';
           }).join('') + '</div>';
@@ -1319,7 +1319,7 @@
       html += '<div class="sbx-an-sec wide"><h3 class="sbx-an-head">Jinxed with someone not on this script</h3>';
       a.suggest.slice(0, 12).forEach(function (sg) {
         html += '<div class="sbx-an-sug">' +
-          '<img loading="lazy" decoding="async" src="' + esc(artOf(sg.to)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+          '<img loading="lazy" decoding="async" src="' + esc(artOf(sg.to)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
           '<span class="t"><strong>' + esc(sg.to.name) + '</strong> with ' + esc(sg.from.name) +
           (sg.text ? '<small>' + esc(sg.text) + '</small>' : '') + '</span>' +
           '<button type="button" class="sbx-b-sm" data-add="' + esc(sg.to.slug) + '">' + ico('plus') + ' Add</button></div>';
@@ -1682,7 +1682,7 @@
     var isOn = !!sel[c.slug];
     return '<button type="button" class="sbx-pop-x sbx-peek-close" data-peek-close aria-label="Close">' + ico('close') + '</button>' +
       '<div class="sbx-peek-top">' +
-        '<img class="sbx-peek-img" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/favicon.png\'">' +
+        '<img class="sbx-peek-img" src="' + esc(artOf(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
         '<div style="min-width:0;flex:1">' +
           '<p class="sbx-peek-name">' + esc(c.name) + '</p>' +
           '<span class="sbx-peek-team ' + esc(c.team || '') + '">' + esc(c.team || '') + '</span>' +
@@ -2718,13 +2718,13 @@
     document.body.appendChild(dlg);
     var q = function (sel) { return dlg.querySelector(sel); };
     var pic = q('.sbx-own-img'), file = q('#sbx-own-file');
-    pic.onerror = function () { if (pic.src.indexOf('favicon') === -1) pic.src = 'assets/favicon.png'; };
+    pic.onerror = function () { if (pic.src.indexOf('favicon') === -1) pic.src = 'assets/logo/favicon.png'; };
     q('[data-f=name]').value = cur ? d.name : '';
     q('[data-f=team]').value = d.team;
     q('[data-f=ability]').value = d.ability;
     function note(t) { var n = q('.bgm-note'); n.textContent = t || ''; n.hidden = !t; }
     function paintPic() {
-      pic.src = img ? localImg(img) : 'assets/favicon.png';
+      pic.src = img ? localImg(img) : 'assets/logo/favicon.png';
       q('[data-v=noimg]').hidden = !img;
     }
     paintPic();
