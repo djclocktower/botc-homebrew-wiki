@@ -224,6 +224,11 @@
  *   POST /api/my-scripts      -> {put:[{id, chars, meta, updated, base}], remove:[id]}:
  *                                save or delete saved scripts (50 per account);
  *                                a save over a newer one keeps both
+ *   GET  /api/my-designs      -> this account's Fancy Scripts designs ({key, name,
+ *                                at}); ?key= gives one whole
+ *   POST /api/my-designs      -> {key, name, design, base} saves one (25 an
+ *                                account; a save over a newer one is kept as a
+ *                                copy), {remove: key} deletes one
  *   POST /api/my-scripts/image -> {data}: a logo or background for a saved
  *                                script, to library/{userId}/; key minted here
  *   GET  /api/official-tags   -> tags saved on /tag-officials, by roles.json id
@@ -9503,24 +9508,107 @@ async function fancyDesignRoute(env, request, url, method) {
     await env.ART.delete(key);
     return jsonResponse({ ok: true, removed: true });
   }
-  const d = src.design;
-  if (!d || typeof d !== 'object' || Array.isArray(d) || d.app !== 'fancyscripts' || !d.options || typeof d.options !== 'object') {
-    return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
-  }
+  const d = cleanFancyDesign(src.design);
+  if (!d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
   delete d.script;
   delete d.sourceLabel;
-  // Uploaded images and fonts end up inside CSS in every reader's browser:
-  // only plain base64 data: URLs (and plain font names) are stored.
-  const dataUrls = (map, kind, keyRe) => Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {})
-    .filter(([k, v]) => keyRe.test(k) && typeof v === 'string' && v.startsWith('data:' + kind) && FANCY_DATA_URL.test(v)));
-  d.assets = dataUrls(d.assets, 'image/', /^[\w-]{1,40}$/);
-  d.fonts = dataUrls(d.fonts, '', /^[\w \-]{1,60}$/);
   const at = new Date().toISOString();
   await env.ART.put(key, JSON.stringify(d), {
     httpMetadata: { contentType: 'application/json' },
     customMetadata: { owner: String(sess.userId), at },
   });
   return jsonResponse({ ok: true, savedAt: at });
+}
+
+/* A design as a browser sent it, or null when it is not one. Uploaded images
+   and fonts end up inside CSS in the browser that opens it: only plain
+   base64 data: URLs (and plain font names) are stored. */
+function cleanFancyDesign(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d) || d.app !== 'fancyscripts' || !d.options || typeof d.options !== 'object') return null;
+  const dataUrls = (map, kind, keyRe) => Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {})
+    .filter(([k, v]) => keyRe.test(k) && typeof v === 'string' && v.startsWith('data:' + kind) && FANCY_DATA_URL.test(v)));
+  d.assets = dataUrls(d.assets, 'image/', /^[\w-]{1,40}$/);
+  d.fonts = dataUrls(d.fonts, '', /^[\w \-]{1,60}$/);
+  return d;
+}
+
+/* ---- My Designs: a member's own Fancy Scripts designs, on the account ----
+   One R2 object per (account, script key): the same object as "Save design
+   file", script included, so it opens on any device. Private: only its own
+   account reads it, and the prefix is served by nothing else. The list is
+   R2's own (customMetadata carries the key, the name and the stamp), so
+   there is no table. See "Designs on the account" in CLAUDE.md. */
+const MY_DESIGNS_MAX = 25;
+const MY_DESIGNS_PREFIX = 'fancy-mine/';
+// Metadata is capped at 2 KB an object and is kept URL-encoded (plain ASCII).
+const MY_DESIGN_KEY_MAX = 120, MY_DESIGN_NAME_MAX = 60;
+const myDesignObject = async (userId, key) => MY_DESIGNS_PREFIX + userId + '/' + (await sha256Hex(key)).slice(0, 32) + '.json';
+async function myDesignsList(env, userId) {
+  const res = await env.ART.list({ prefix: MY_DESIGNS_PREFIX + userId + '/', limit: 1000, include: ['customMetadata'] });
+  const dec = v => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
+  return ((res && res.objects) || []).map(o => {
+    const m = o.customMetadata || {};
+    return { key: dec(m.k), name: dec(m.n), at: m.at || '', size: o.size || 0, obj: o.key };
+  }).filter(x => x.key).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+async function myDesignsRoute(env, request, url, method, sess) {
+  if (!env.ART) return jsonResponse({ error: 'Storage is not configured' }, { status: 500 });
+  if (method === 'GET') {
+    const key = url.searchParams.get('key');
+    if (key == null) {
+      const designs = (await myDesignsList(env, sess.userId)).map(({ obj, ...d }) => d);
+      // `owner` lets the browser tell whose designs it holds, whatever the username is now.
+      return jsonResponse({ designs, max: MY_DESIGNS_MAX, owner: sess.userId });
+    }
+    const obj = await env.ART.get(await myDesignObject(sess.userId, key.slice(0, MY_DESIGN_KEY_MAX))).catch(() => null);
+    let design = null;
+    if (obj) { try { design = await obj.json(); } catch { design = null; } }
+    if (!design) return jsonResponse({ error: 'Not found' }, { status: 404 });
+    return jsonResponse({ design, at: (obj.customMetadata && obj.customMetadata.at) || '' });
+  }
+  const tooBig = () => jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
+  if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return tooBig();
+  const text = await request.text();
+  if (text.length > FANCY_DESIGN_MAX) return tooBig();
+  let b;
+  try { b = JSON.parse(text); } catch { return jsonResponse({ error: 'Bad request' }, { status: 400 }); }
+  if (b && b.remove != null) {
+    await env.ART.delete(await myDesignObject(sess.userId, String(b.remove).slice(0, MY_DESIGN_KEY_MAX)));
+    return jsonResponse({ ok: true, removed: true });
+  }
+  const key = String((b && b.key) || '').slice(0, MY_DESIGN_KEY_MAX);
+  const d = cleanFancyDesign(b && b.design);
+  if (!key || !d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
+  const name = String(b.name || 'Untitled').trim().slice(0, MY_DESIGN_NAME_MAX) || 'Untitled';
+  const list = await myDesignsList(env, sess.userId);
+  const objKey = await myDesignObject(sess.userId, key);
+  const cur = list.find(x => x.obj === objKey);
+  // Saved from another device since this browser last read it: this save
+  // takes the design's place and the one that was there is kept as a copy.
+  // ponytail: read-then-write, so two saves in the same instant keep the later one; a conditional put if that ever matters
+  const clash = !!cur && cur.at !== String(b.base || '');
+  if ((!cur || clash) && list.length >= MY_DESIGNS_MAX) {
+    return jsonResponse({ error: 'Your account holds ' + MY_DESIGNS_MAX + ' designs. Delete one to save more.', full: true, max: MY_DESIGNS_MAX }, { status: 409 });
+  }
+  let copy = '';
+  if (clash) {
+    const old = await env.ART.get(objKey).catch(() => null);
+    const body = old && await old.text().catch(() => '');
+    if (body) {
+      const copyKey = key.slice(0, MY_DESIGN_KEY_MAX - 8) + '~' + randomToken().replace(/[^a-z0-9]/gi, '').slice(0, 6);
+      copy = (cur.name || name).slice(0, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
+      await env.ART.put(await myDesignObject(sess.userId, copyKey), body, {
+        httpMetadata: { contentType: 'application/json' },
+        customMetadata: { owner: String(sess.userId), k: encodeURIComponent(copyKey), n: encodeURIComponent(copy), at: cur.at },
+      });
+    }
+  }
+  const at = new Date().toISOString();
+  await env.ART.put(objKey, JSON.stringify(d), {
+    httpMetadata: { contentType: 'application/json' },
+    customMetadata: { owner: String(sess.userId), k: encodeURIComponent(key), n: encodeURIComponent(name), at },
+  });
+  return jsonResponse({ ok: true, at, name, copy });
 }
 
 async function pageJsonResponse(env, ctx, request, url) {
@@ -12057,6 +12145,11 @@ const app = {
     // account and wiki lock checks.
     if (path === '/api/fancy-design' && method === 'GET') {
       return fancyDesignRoute(env, request, url, method);
+    }
+    if (path === '/api/my-designs' && method === 'GET') {
+      const sess = await getSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not logged in' }, { status: 401 });
+      return myDesignsRoute(env, request, url, method, sess);
     }
 
     /* ---- read a Bloodstar project ----
@@ -14751,6 +14844,11 @@ const app = {
           const up = env.ART && await env.ART.list({ prefix: LIBRARY_PREFIX + id + '/', limit: 1000 });
           if (up && up.objects.length) await env.ART.delete(up.objects.map(o => o.key));
         } catch { /* the orphan sweep finds what is left */ }
+        // So do the Fancy Scripts designs kept on the account.
+        try {
+          const mine = env.ART && await env.ART.list({ prefix: MY_DESIGNS_PREFIX + id + '/', limit: 1000 });
+          if (mine && mine.objects.length) await env.ART.delete(mine.objects.map(o => o.key));
+        } catch { /* nothing reads them without the account */ }
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM dm_blocks WHERE user_id=? OR blocked_id=?', id, id);
         // An admin link from a creator name to this handle would hand those
@@ -16403,6 +16501,13 @@ const app = {
          "(older copy)". The answer gives every id's new `saved` stamp, and
          `conflicts` tells the browser to read the list again. Not a content
          write: nothing public changes. */
+      if (path === '/api/my-designs') {
+        if (await rateLimited(env, request, 'mydesign', 400, 3600, { sess })) {
+          return tooManyResponse('Too many saves in the last hour. Your design is still kept in this browser.', 3600);
+        }
+        return myDesignsRoute(env, request, url, method, sess);
+      }
+
       if (path === '/api/my-scripts') {
         if (await rateLimited(env, request, 'mylib', 900, 3600, { sess })) {
           return tooManyResponse('Too many saves in the last hour. Your scripts are still kept in this browser.', 3600);

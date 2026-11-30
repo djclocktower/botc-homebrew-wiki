@@ -4811,9 +4811,10 @@ the damask **back cover**.
 Every element on every page can be moved, sized, turned, faded, hidden or
 replaced with an upload, and free text/image stickers go anywhere.
 Downloadable as a share JPEG, a print PNG, all pages as PNGs, or one PDF.
-Client-side, except one route: a design can be saved with a script or
-collection (see "Saved with the script" below); otherwise the autosave is
-localStorage and a design file is a download. Both carry only the uploads
+Client-side, except two routes: a design can be saved with a script or
+collection (see "Saved with the script" below), and a logged-in member's
+designs are kept on the account (see "Designs on the account"); logged out
+the autosave is localStorage and a design file is a download. Both carry only the uploads
 the design still uses (`designObject()`); a replaced one stays in memory
 for Undo.
 
@@ -5459,6 +5460,46 @@ design only to someone who can edit the draft.
   (`isDataUrl()` / `registerFont()` in app.js). The POST is answered inside
   the POST gate, after the suspended-account and wiki-lock checks; only the
   GET is dispatched early.
+
+### Designs on the account (`/api/my-designs`)
+
+Logged in, the design being worked on is also kept on the account, one a
+script, so it opens on any device; logged out it is the browser's autosave,
+as it always was. The owner asked for it to work like My Scripts.
+
+- **One R2 object a design**, `fancy-mine/{userId}/{hash of the key}.json`:
+  the same object as "Save design file", script included. The key is the
+  page's `scriptKey` (`wiki:{slug}`, `wiki:c:{id}` or `name:{script name}`).
+  No table: the list is R2's own, with the key, the name and the stamp
+  (`at`) URL-encoded in `customMetadata`. 25 an account (`MY_DESIGNS_MAX`),
+  8 MB each. The prefix is served by nothing else and is not in the orphan
+  sweep; account deletion deletes it (designs are not in the backup).
+  `cleanFancyDesign()` is the one cleaner, shared with `/api/fancy-design`.
+- **A save names the stamp it was made on** (`base`). If the account's copy
+  has moved on (another device saved), the new save takes the design's place
+  and the one that was there is kept as "{name} (copy)" under `key~{6}`.
+  Nothing is dropped; the reply's `copy` names it and the page toasts.
+- **The browser's side** (`cloud*` in app.js). `botc_fancy_cloud` holds the
+  account the browser last synced with (`id:{n}`), the stamp it last had
+  for each key, which key has changes waiting (`dirty`) and a copy opened
+  from the list (`open`). An edit (never the load itself) marks the design
+  dirty and it is sent 15 s after the last change, when the tab is hidden,
+  and before another script or design is loaded (`cloudLeave()`). The
+  design is read when `cloudPush()` is called; sends go one at a time, each
+  on the stamp the one before was given.
+- **Which design opens** (`cloudStart()`, after the page is up, so the first
+  paint never waits on it): unsent work in this browser goes up; else a
+  design the account holds for the open script, saved since this browser
+  last had it, replaces what is shown; else, on a plain visit to a browser
+  with no autosave, the account's newest design opens. None of that happens
+  once the reader has changed anything, and a page owner's newer saved
+  design still wins for that page's readers (`serverAt`).
+- **Another account on the same browser** starts clean: when the open
+  design is one the previous account holds, the autosave is cleared and the
+  page reloaded. One that was only ever in the browser stays and joins the
+  account signed in.
+- The Design section's "My designs" picker opens one and Delete removes it.
+  The line under it says where the design is kept.
 
 ### Three ticks from the comparison with botc.letshare.fun
 
@@ -6608,7 +6649,7 @@ open. Two-factor login is not built yet.
   only read reported conversations. Then every page loses its owner; without
   `keepPages`, characters/scripts/collections are soft-deleted, wiki pages
   removed, and comments `removed` (replies `hidden`). Favorites, saved
-  scripts (`script_library`, in the backup), mark, blocks and alias rows go, the handle stays parked, `activity_log.user_id`
+  scripts (`script_library`, in the backup), Fancy Scripts designs, mark, blocks and alias rows go, the handle stays parked, `activity_log.user_id`
   is nulled (a foreign key D1 enforces), and the users row is deleted. Ids
   are AUTOINCREMENT, so none is reused.
 - **Restoring**: Dashboard -> Content -> "Deleted accounts".

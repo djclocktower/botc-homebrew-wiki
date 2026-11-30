@@ -159,6 +159,7 @@ function pushHistory() {
   lastSnapshot = s;
   updateHistoryButtons();
   scheduleAutosave();
+  if (history.stack.length > 1) cloudDirty(); // the first step is the load itself, not an edit
 }
 function restoreSnapshot(s) {
   options = normalizeOptions(JSON.parse(s));
@@ -171,6 +172,8 @@ function undo() {
   history.idx--;
   restoreSnapshot(history.stack[history.idx]);
   updateHistoryButtons();
+  scheduleAutosave();
+  cloudDirty();
   toast('Undone');
 }
 function redo() {
@@ -179,6 +182,8 @@ function redo() {
   history.idx++;
   restoreSnapshot(history.stack[history.idx]);
   updateHistoryButtons();
+  scheduleAutosave();
+  cloudDirty();
   toast('Redone');
 }
 function updateHistoryButtons() {
@@ -528,6 +533,7 @@ function keyFor(json, slug) {
 }
 
 function loadJson(json, label, slug, keepDesign) {
+  if (!keepDesign) cloudLeave();
   const prev = { rawJson, sourceLabel, scriptKey, bootlegger: options.bootlegger };
   rawJson = json;
   sourceLabel = label || '';
@@ -595,6 +601,7 @@ let wikiLoadSeq = 0;
 async function loadWikiScript(slug, keepDesign, type) {
   const t = type === 'collection' ? 'collection' : 'script';
   const seq = ++wikiLoadSeq; // a slower answer for a script picked earlier is dropped
+  if (!keepDesign) cloudLeave();
   note('Loading ' + t + '…');
   try {
     const q = '?type=' + t + '&slug=' + encodeURIComponent(slug);
@@ -698,7 +705,7 @@ function scheduleAutosave() {
   autosaveTimer = setTimeout(autosave, 900);
 }
 // an edit made just before leaving (a reload, switching apps on a phone) is kept
-const flushAutosave = () => { if (autosavePending) { clearTimeout(autosaveTimer); autosave(); } };
+const flushAutosave = () => { if (autosavePending) { clearTimeout(autosaveTimer); autosave(); } cloudPush(true); };
 window.addEventListener('pagehide', flushAutosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
 function designObject(includeScript) {
@@ -739,6 +746,185 @@ function clearAutosave() {
   try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* ignore */ }
 }
 
+/* ── designs on the account (/api/my-designs) ──
+   Logged in, the design being worked on is also kept on the account, one a
+   script, so it opens on any device. The browser's autosave is still what
+   the page works from. See "Designs on the account" in CLAUDE.md. */
+const CLOUD_KEY = 'botc_fancy_cloud'; // {owner, at: {key: the account's stamp this browser last had}, dirty: key, open: a copy's key}
+const CLOUD_KEY_MAX = 120; // the Worker's MY_DESIGN_KEY_MAX
+const cloud = { on: false, list: [], timer: 0, chain: Promise.resolve(), full: false, skip: '' };
+function cloudState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CLOUD_KEY));
+    if (s && typeof s === 'object' && s.at && typeof s.at === 'object') return s;
+  } catch { /* a fresh one below */ }
+  return { owner: '', at: {}, dirty: '', open: '' };
+}
+function cloudWrite(st) { try { localStorage.setItem(CLOUD_KEY, JSON.stringify(st)); } catch { /* storage unavailable */ } }
+/* where the open design lives on the account: under its script, or under
+   the copy that was opened from the list */
+function cloudKey(st) {
+  const main = scriptKey.slice(0, CLOUD_KEY_MAX);
+  const open = String((st || cloudState()).open || '');
+  return open && open.slice(0, open.lastIndexOf('~')) === main.slice(0, CLOUD_KEY_MAX - 8) ? open : main;
+}
+/* Another script is about to be loaded: the design being left goes to the
+   account first, and a copy that was open is no longer the one being edited. */
+function cloudLeave() {
+  cloudPush();
+  const st = cloudState();
+  if (st.open) { st.open = ''; cloudWrite(st); }
+}
+function designName() {
+  return String((options.titleOverride || '').trim() || (parsed && parsed.meta && parsed.meta.name) || 'Untitled');
+}
+function cloudDirty() {
+  if (rawJson == null) return;
+  const st = cloudState(), key = cloudKey(st);
+  if (st.dirty !== key) { st.dirty = key; cloudWrite(st); }
+  if (!cloud.on) return;
+  clearTimeout(cloud.timer);
+  cloud.timer = setTimeout(cloudPush, 15000);
+}
+/* Send the open design if it has changed. The design is read NOW (the page
+   may be about to load another); sends go one at a time, each on the stamp
+   the one before it was given. */
+function cloudPush(leaving) {
+  clearTimeout(cloud.timer);
+  if (!cloud.on || cloud.full || rawJson == null) return cloud.chain;
+  const st = cloudState(), key = cloudKey(st);
+  if (st.dirty !== key || cloud.skip === key) return cloud.chain;
+  const entry = cloud.list.find((d) => d.key === key);
+  const name = key === scriptKey.slice(0, CLOUD_KEY_MAX) || !entry ? designName() : entry.name;
+  const design = JSON.stringify(designObject(true));
+  st.dirty = '';
+  cloudWrite(st);
+  cloud.chain = cloud.chain.then(async () => {
+    const body = JSON.stringify({ key, name, base: cloudState().at[key] || '' }).slice(0, -1) + ',"design":' + design + '}';
+    let r = null, j = {};
+    try {
+      // a page that is closing can only finish a small request
+      r = await fetch('/api/my-designs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: leaving === true && body.length < 20000 });
+      j = await r.json().catch(() => ({}));
+    } catch { r = null; }
+    const s2 = cloudState();
+    if (r && r.ok) {
+      s2.at[key] = j.at;
+      cloud.list = [{ key, name: j.name || name, at: j.at }].concat(cloud.list.filter((d) => d.key !== key));
+      if (j.copy) {
+        toast('Saved. The version from your other device is kept as "' + j.copy + '".');
+        cloudList();
+      }
+    } else {
+      if (!s2.dirty) s2.dirty = key; // still waiting to go
+      if (r && r.status === 401) cloud.on = false;
+      if (r && r.status === 413) { cloud.skip = key; toast('This design is too large to keep on your account. It is still kept in this browser.'); }
+      if (r && r.status === 409 && j.full) { cloud.full = true; toast(j.error); }
+    }
+    cloudWrite(s2);
+    paintCloud();
+  });
+  return cloud.chain;
+}
+async function cloudList() {
+  try {
+    const r = await fetch('/api/my-designs');
+    if (!r.ok) return null;
+    const j = await r.json();
+    cloud.list = Array.isArray(j.designs) ? j.designs : [];
+    paintCloud();
+    return j;
+  } catch { return null; }
+}
+/* Open one of the account's designs. `auto` is the page doing it by itself
+   on load, which never replaces a design somebody has started changing. */
+async function openCloudDesign(key, auto) {
+  let j = null;
+  try {
+    const r = await fetch('/api/my-designs?key=' + encodeURIComponent(key));
+    if (r.ok) j = await r.json();
+  } catch { j = null; }
+  if (!j || !j.design) { if (!auto) toast('Could not open that design.'); paintCloud(); return; }
+  if (auto && history.stack.length > 1) return;
+  const d = j.design;
+  // the page's owner has saved a design since this one was made: theirs is shown
+  if (auto && wikiSaved.key === d.key && wikiSaved.at && (d.serverAt || '') !== wikiSaved.at) return;
+  loadDesign(d);
+  const st = cloudState();
+  st.at[key] = j.at;
+  st.open = key;
+  st.dirty = '';
+  cloudWrite(st);
+  paintCloud();
+  if (auto) toast('Opened your saved design');
+}
+async function cloudDelete() {
+  const key = $('fs-cloud-sel').value;
+  const entry = cloud.list.find((d) => d.key === key);
+  if (!entry || !confirm('Delete "' + entry.name + '" from your account?')) return;
+  try {
+    const r = await fetch('/api/my-designs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remove: key }) });
+    if (!r.ok) throw new Error();
+  } catch { toast('Could not delete that design.'); return; }
+  cloud.list = cloud.list.filter((d) => d.key !== key);
+  cloud.full = false;
+  const st = cloudState();
+  delete st.at[key];
+  if (st.dirty === key) st.dirty = ''; // not sent again until it is changed again
+  cloudWrite(st);
+  paintCloud();
+  toast('Deleted');
+}
+function paintCloud() {
+  const row = $('fs-cloud');
+  if (!row) return;
+  row.hidden = !cloud.on || !cloud.list.length;
+  $('fs-save-hint').textContent = !cloud.on ? 'Autosaved in this browser.'
+    : cloud.full ? 'Your account is full. Delete a design to keep more.' : 'Kept on your account.';
+  const sel = $('fs-cloud-sel'), key = cloudKey();
+  sel.textContent = '';
+  sel.append(new Option('Open a design…', ''));
+  for (const d of cloud.list) sel.append(new Option(d.name, d.key));
+  sel.value = cloud.list.some((d) => d.key === key) ? key : '';
+  $('fs-cloud-del').disabled = !sel.value;
+}
+/* Once the page is up: read the account's designs and settle which one
+   should be open. `plain` is a visit with no script asked for; `hadLocal`
+   says this browser had an autosave to open. */
+async function cloudStart(plain, hadLocal) {
+  let me = null;
+  try { me = window.BotcData && window.BotcData.me ? await window.BotcData.me() : null; } catch { me = null; }
+  if (!me || !me.loggedIn) return;
+  const j = await cloudList();
+  if (!j) return;
+  let st = cloudState();
+  const who = 'id:' + j.owner;
+  if (st.owner && st.owner !== who) {
+    // Another account's designs in this browser. One that account holds is
+    // not shown to this one, or saved into it; a design that was only ever
+    // in the browser (made logged out) stays and joins this account.
+    const theirs = !!st.at[cloudKey(st)];
+    cloudWrite({ owner: who, at: {}, dirty: theirs ? '' : st.dirty, open: '' });
+    if (theirs) {
+      // start clean; nothing may write the old design back on the way out
+      clearTimeout(autosaveTimer);
+      autosavePending = false;
+      rawJson = null;
+      clearAutosave();
+      location.reload();
+      return;
+    }
+    st = cloudState();
+  } else if (!st.owner) { st.owner = who; cloudWrite(st); }
+  cloud.on = true;
+  paintCloud();
+  const key = cloudKey(st);
+  if (st.dirty === key) { cloudPush(); return; } // work this browser has not sent yet goes up
+  const remote = cloud.list.find((d) => d.key === key);
+  if (remote && remote.at !== (st.at[key] || '')) openCloudDesign(key, true); // saved on another device since
+  else if (!remote && plain && !hadLocal && cloud.list.length) openCloudDesign(cloud.list[0].key, true); // a new browser: the last one worked on
+}
+
 /* ── design files ── */
 function applyDesignData(d) {
   assets.clear();
@@ -747,6 +933,7 @@ function applyDesignData(d) {
   options = normalizeOptions(d.options || {});
 }
 function loadDesign(d) {
+  cloudPush(); // the design being left goes to the account first
   const before = { options, assets: [...assets] };
   applyDesignData(d);
   if (d.script) {
@@ -1359,7 +1546,24 @@ function buildPagesCard() {
     afterOptionsReplaced();
     buildFontSelects();
   });
-  makeHint(box, 'Autosaved in this browser.');
+  const wrap = document.createElement('div');
+  wrap.id = 'fs-cloud';
+  wrap.hidden = true;
+  box.append(wrap);
+  makeLabel(wrap, 'My designs');
+  const mine = makeRow(wrap);
+  mine.style.flexWrap = 'nowrap';
+  const pick = document.createElement('select');
+  pick.className = 'fs-select';
+  pick.id = 'fs-cloud-sel';
+  pick.style.flex = '1';
+  pick.style.minWidth = '0';
+  pick.setAttribute('aria-label', 'My designs');
+  pick.addEventListener('change', () => { if (pick.value) openCloudDesign(pick.value, false); });
+  mine.append(pick);
+  makeButton(mine, 'Delete', cloudDelete).id = 'fs-cloud-del';
+  makeHint(box, 'Autosaved in this browser.').id = 'fs-save-hint';
+  paintCloud();
 }
 
 /* a random colour family: one hue for the ribbon, title and back cover,
@@ -3150,6 +3354,7 @@ async function boot() {
     note('Restored your last design. Pick a script to start fresh.', 'ok');
   }
   if (rawJson == null) loadJson(SAMPLE_TROUBLE_BREWING);
+  cloudStart(!incoming && !wikiKey, !!(saved && saved.script));
 
   // the back cover's pattern is a 1.4 MB tile plus a worker pass; fetch
   // and build it once the page is idle, so the first tab switch (and the
