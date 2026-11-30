@@ -12,7 +12,10 @@
      stays on the roster as off-{id}. Same as /api/character's guard.
    - A character whose name matches one of YOUR pages updates that page
      (merge(): mechanics from the source, everything else the page's), unless
-     the person switches the row to "New page". Shown in the table before
+     the person switches the row to "New page" — but only when it is the same
+     character: the same ability, or a page filed under the set being
+     imported. A different character of the same name is a new page, with
+     "Update my page" offered and not chosen. Shown in the table before
      anything is written, never decided silently.
    - A character already on the wiki under somebody else (same name AND same
      ability) is not copied: the script points at that page. A script full of
@@ -84,6 +87,19 @@
     return out;
   }
 
+  /* /api/account's characters -> {identity: {ability, appearsIn}}, from the
+     data it sends for drafts. Published pages are read off the grid feed. */
+  function ownInfo(list) {
+    var out = {};
+    (Array.isArray(list) ? list : []).forEach(function (c) {
+      if (!c || !c.slug || !c.data) return;
+      var d = c.data;
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
+      if (d && typeof d === 'object') out[c.slug] = { ability: d.ability || '', appearsIn: d.appearsIn || '' };
+    });
+    return out;
+  }
+
   /* The wiki's own pages by name (the grid feed's rows), for spotting a
      character that is already here and for naming a jinx's other end. */
   function wikiIndex(list) {
@@ -99,8 +115,24 @@
      existing | new; `include` is the tick in the table; `target` the page an
      update lands on, or the page an existing character points at. `wiki` is
      wikiIndex() of the published pages. */
-  function plan(bundle, own, wiki) {
+  function plan(bundle, own, wiki, ownMeta) {
     var used = {};
+    var setKey = key((bundle.meta || {}).name);
+    var bySlug = {};
+    Object.keys(wiki || {}).forEach(function (k) {
+      (wiki[k] || []).forEach(function (c) { if (c && c.slug) bySlug[c.slug] = c; });
+    });
+    // Is this page of yours the same character as the source's entry? A name
+    // alone is not enough: an Outsider called Gremlin in one set and a
+    // friend's Gremlin in another are two characters, and updating the first
+    // with the second overwrote it. Same ability, or filed under the set being
+    // imported, is a re-import; a page nothing is known about counts as one.
+    function sameChar(slug, e) {
+      var info = (ownMeta && ownMeta[slug]) || bySlug[slug];
+      if (!info) return true;
+      if (abilityKey(info.ability) === abilityKey(e.ability)) return true;
+      return !!setKey && key(info.appearsIn) === setKey;
+    }
     return (bundle.characters || []).filter(function (e) {
       return key(e.id) !== CREDITS_ID;
     }).map(function (e) {
@@ -109,9 +141,14 @@
       if (e.bare || match === 'exact') { row.kind = 'official'; return row; }
       if (!String(e.ability || '').trim()) { row.include = false; row.note = 'no ability'; }
       if (match === 'named') row.note = 'shares an official name';
-      var mine = (own && own[key(e.name)]) || [];
-      for (var i = 0; i < mine.length; i++) {
-        if (!used[mine[i]]) { row.kind = 'update'; row.target = mine[i]; used[mine[i]] = 1; break; }
+      var mine = ((own && own[key(e.name)]) || []).filter(function (s) { return !used[s]; });
+      var alike = mine.filter(function (s) { return sameChar(s, e); });
+      if (alike.length) {
+        row.kind = 'update'; row.target = alike[0]; used[alike[0]] = 1;
+      } else if (mine.length) {
+        // Offered, never chosen: the row stays a new page unless switched.
+        row.base = 'update'; row.target = mine[0];
+        row.note = (row.note ? row.note + '; ' : '') + 'you have a different ' + e.name;
       }
       if (row.kind === 'new' && wiki && row.include) {
         var ab = abilityKey(e.ability);
@@ -119,7 +156,7 @@
           return !used[c.slug] && abilityKey(c.ability) === ab;
         });
         if (same.length) {
-          row.kind = 'existing'; row.target = same[0].slug; used[same[0].slug] = 1;
+          row.kind = 'existing'; row.base = ''; row.target = same[0].slug; used[same[0].slug] = 1;
           row.note = 'already on the wiki' + (same[0].creator ? ' by ' + same[0].creator : '');
         }
       }
@@ -483,7 +520,7 @@
 
   var api = {
     TEAMS: TEAMS, MECHANICS: MECHANICS, IF_PRESENT: IF_PRESENT, FILL_EMPTY: FILL_EMPTY,
-    key: key, abilityKey: abilityKey, ownIndex: ownIndex, wikiIndex: wikiIndex, plan: plan,
+    key: key, abilityKey: abilityKey, ownIndex: ownIndex, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
     character: character, merge: merge,
     artPlan: artPlan, rosterSlug: rosterSlug, roster: roster, jinxes: jinxes,
     nightOrder: nightOrder, metaNight: metaNight, setPage: setPage, mergeSetPage: mergeSetPage,
