@@ -16,7 +16,7 @@ const post = (id, body) => ({
   headers: { Cookie: 'botc_session=user-' + id, 'Content-Type': 'application/json' },
   body: JSON.stringify(body)
 });
-const HEAD_SCRIPT = '<script>try{if(localStorage.getItem("botc_theme")==="dark"&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>';
+const HEAD_SCRIPT = '<script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>';
 
 // name -> value, from one block of the generated table
 function block(css, selector) {
@@ -110,7 +110,7 @@ test('a page with colours of its own is never darkened', async t => {
   }
 });
 
-test('the browser helper follows the stored choice and leaves own-colours pages alone', async () => {
+test('the browser helper: signed in only, in step with the account, never on own-colours pages', async () => {
   const vm = await import('node:vm');
   const attrs = new Map(), store = new Map(), events = [];
   const html = {
@@ -118,14 +118,18 @@ test('the browser helper follows the stored choice and leaves own-colours pages 
     hasAttribute: k => attrs.has(k), getAttribute: k => attrs.get(k) ?? null
   };
   const window = { addEventListener() {} };
+  const document = { documentElement: html, baseURI: 'https://x/', dispatchEvent: e => events.push(e.detail.dark), querySelectorAll: () => [], cookie: 'botc_li=1' };
+  let meAnswer = { loggedIn: true, dark: true };
   const context = vm.createContext({
-    window, document: { documentElement: html, baseURI: 'https://x/', dispatchEvent: e => events.push(e.detail.dark), querySelectorAll: () => [], cookie: '' },
+    window, document,
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
-    URL, Map, Promise, location: { origin: 'https://x' }, fetch: async () => ({ ok: false }), requestAnimationFrame() {}
+    URL, Map, Promise, Date, JSON, location: { origin: 'https://x', protocol: 'https:' },
+    fetch: async () => ({ ok: true, json: async () => meAnswer }), requestAnimationFrame() {}
   });
   vm.runInContext(await read('assets/data.js'), context);
-  const T = window.BotcData.theme;
+  const B = window.BotcData, T = B.theme;
   assert.equal(T.choice(), 'light');
   assert.equal(T.set('dark'), true);
   assert.equal(attrs.get('data-theme'), 'dark');
@@ -136,5 +140,64 @@ test('the browser helper follows the stored choice and leaves own-colours pages 
   assert.equal(T.ownColours(false), true);
   assert.equal(T.set('light'), false);
   assert.equal(store.has('botc_theme'), false);
-  assert.deepEqual(events, [true, false, true, false]);
+
+  // The account says dark: a browser that had nothing stored picks it up.
+  await B.me({ fresh: true });
+  assert.equal(store.get('botc_theme'), 'dark');
+  assert.equal(attrs.get('data-theme'), 'dark');
+  // ...and follows it back off when it was switched off on another device.
+  meAnswer = { loggedIn: true, dark: false };
+  await B.me({ fresh: true });
+  assert.equal(store.has('botc_theme'), false);
+  assert.equal(attrs.has('data-theme'), false);
+  // An older answer with no `dark` in it changes nothing.
+  T.set('dark');
+  meAnswer = { loggedIn: true };
+  await B.me({ fresh: true });
+  assert.equal(attrs.get('data-theme'), 'dark');
+
+  // Signed out there is no dark mode, whatever this browser remembers.
+  meAnswer = { loggedIn: false };
+  await B.me({ fresh: true });
+  assert.equal(attrs.has('data-theme'), false);
+  assert.equal(T.choice(), 'light');
+  assert.doesNotMatch(document.cookie, /botc_li=1/);
+});
+
+test('dark mode is an account setting: saved, private, and kept by other profile saves', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  for (const id of [1, 2]) {
+    f.db.prepare("INSERT INTO users(id,username,password_hash) VALUES(?,?,'')").run(id, 'user-' + id);
+    f.state.sessions.set('sess:user-' + id, { userId: id, username: 'user-' + id });
+  }
+  const me = async id => (await f.request('/api/me', { headers: { Cookie: 'botc_session=user-' + id } })).json();
+  assert.equal((await me(1)).dark, false);
+  // Signed out: refused.
+  let r = await f.request('/api/account/dark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"on":true}' });
+  assert.ok(r.status === 401 || r.status === 403, 'status ' + r.status);
+  r = await f.request('/api/account/dark', post(1, { on: true }));
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await r.json()).dark, true);
+  assert.equal((await me(1)).dark, true);
+  assert.equal((await me(2)).dark, false, 'one account only');
+  // Saving the profile or the creator-page theme does not drop it.
+  r = await f.request('/api/account/profile', post(1, { displayName: 'One', bio: '', links: {}, pinned: [] }));
+  assert.equal(r.status, 200, await r.clone().text());
+  r = await f.request('/api/account/theme', post(1, { theme: { font: 'cinzel' } }));
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await me(1)).dark, true);
+  // Nothing public says who uses dark mode.
+  const pub = await (await f.request('/api/user?u=user-1')).text();
+  assert.doesNotMatch(pub, /"dark"/);
+  // Only a real `true` switches it on.
+  r = await f.request('/api/account/dark', post(1, { on: 'yes' }));
+  assert.equal((await r.json()).dark, false);
+  assert.equal((await me(1)).dark, false);
+});
+
+test('the switch is on the account page and nowhere else', async () => {
+  assert.match(await read('account.html'), /id="s-dark"/);
+  assert.doesNotMatch(await read('assets/site.js'), /theme-toggle|nav-theme/);
+  assert.doesNotMatch(await read('assets/header-redesign.css'), /theme-toggle|nav-theme/);
 });

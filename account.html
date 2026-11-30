@@ -2,7 +2,7 @@
 <html lang="en" class="redesign-on">
 <head>
 <meta charset="UTF-8">
-<script>try{if(localStorage.getItem("botc_theme")==="dark"&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
+<script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
 <script src="assets/data.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Account — BOTC HomeBrew Wiki</title>
@@ -263,6 +263,8 @@
   .settings-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
   @media (min-width: 760px) { .settings-grid { grid-template-columns: 1fr 1fr; } }
   .settings-grid section { min-width: 0; }
+  .set-check { display: flex; gap: 8px; align-items: center; font-size: .95rem; cursor: pointer; }
+  .set-check input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
   .settings-grid h4 {
     font-family: 'Dumbledor2', serif; color: var(--maroon);
     font-size: 1rem; letter-spacing: .04em; margin: 0 0 10px;
@@ -492,6 +494,12 @@
             </div>
             <button class="btn" id="save-email">Update Email</button>
             <div class="inline-msg" id="email-msg"></div>
+          </section>
+
+          <section>
+            <h4>Dark Mode</h4>
+            <label class="set-check"><input type="checkbox" id="s-dark"> Use dark mode</label>
+            <div class="inline-msg" id="dark-msg"></div>
           </section>
 
           <section>
@@ -831,6 +839,9 @@
       }
       $('del-pw-field').style.display = p.hasPassword ? '' : 'none';
       $('del-name-field').style.display = p.hasPassword ? 'none' : '';
+      $('s-dark').checked = !!p.dark;
+      // This answer is the account's; bring this browser's copy in line.
+      if (window.BotcData && BotcData.theme) BotcData.theme.set(p.dark ? 'dark' : 'light');
       $('s-display').value = p.displayName || '';
       $('s-bio').value = p.bio || '';
       $('s-email').value = p.email || '';
@@ -1465,6 +1476,23 @@
         } else {
           setInline('c-msg', 'err', res.body.error || 'Could not send. Try again.');
         }
+      });
+    });
+
+    // Dark mode: saved to the account, then mirrored here so it shows at once.
+    $('s-dark').addEventListener('change', function(){
+      var box = this, on = box.checked;
+      box.disabled = true;
+      postJSON('/api/account/dark', { on: on }).then(function(res){
+        box.disabled = false;
+        if (!res.ok) {
+          box.checked = !on;
+          setInline('dark-msg', 'err', (res.body && res.body.error) || 'Could not save that.');
+          return;
+        }
+        setInline('dark-msg', 'ok', '');
+        try { sessionStorage.removeItem('botc_me'); } catch(e){}
+        if (window.BotcData && BotcData.theme) BotcData.theme.set(on ? 'dark' : 'light');
       });
     });
 

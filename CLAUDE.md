@@ -1639,13 +1639,23 @@ on somebody's custom address, `/api/slug-check` counts them as taken, and
 
 ## Dark mode (the colour table)
 
-A reader can switch the wiki to a dark theme: the moon button in the top bar
-(1200px and wider) or the "Dark mode" row at the end of the hamburger menu,
-both drawn by site.js. The choice is per browser (`localStorage botc_theme`,
-`'dark'` or nothing) and **light is the default**; nothing follows the
-device's setting. The owner asked for the wiki's own look in purple, textures
-kept, not a flat dark skin (2026-11).
+A signed-in reader can switch the wiki to a dark theme. **The one switch is
+the "Dark Mode" tick on the account page** (the owner's call, 2026-11: a moon
+button in the top bar and a row in the hamburger menu were built and taken
+out again; do not put a switch anywhere else without asking). It is an
+account setting, **light is the default**, nothing follows the device's
+setting, and signed out the wiki is always light. The owner asked for the
+wiki's own look in purple, textures kept, not a flat dark skin.
 
+- **Where the choice lives:** `users.profile_json.dark` (private; kept by
+  `packProfileExtra()`, never sent by `/api/user`). `POST /api/account/dark
+  {on}` saves it; `/api/me` and `/api/account` hand it back as `dark`. A page
+  cannot wait for `/api/me` before its first paint, so the choice is mirrored
+  in the browser (`localStorage botc_theme`, `'dark'` or nothing): data.js's
+  `fetchMe()` brings the mirror in line with the account (`syncTheme()`),
+  which is how it reaches a second device (one light page there, then dark).
+  The head line and `BotcData.theme.choice()` also require the `botc_li`
+  login hint, so logging out turns it off with no switch needed.
 - **Every colour on the wiki is a CSS variable.** `color: #6b5d49` is written
   `color: var(--fg-6b5d49)`: the name is the ROLE the colour plays (`fg` text,
   `bg` surface, `bd` border, `sh` light shadow) and its light value. One
@@ -1683,10 +1693,11 @@ kept, not a flat dark skin (2026-11).
   block at the END of styles.css. Write dark-only rules there, with literal
   colours.
 - **No flash:** one inline line in every page's `<head>` (and `EARLY_THEME`
-  in `pageShell()`) sets `<html data-theme="dark">` before first paint. A
-  test checks every page has the identical line. `BotcData.theme` (data.js:
-  `choice`, `set`, `apply`, `ownColours`) is the same rule for anything that
-  changes it later; it fires `botc-theme` on `document`, which the editors'
+  in `pageShell()`) sets `<html data-theme="dark">` before first paint, from
+  the mirror and the login hint. A test checks every page has the identical
+  line, so a new page needs it too. `BotcData.theme` (data.js: `choice`,
+  `set` for the mirror, `apply`, `ownColours`) is the same rule for anything
+  that changes it later; it fires `botc-theme` on `document`, which the editors'
   preview frames (char-preview.js, page-preview.js) follow.
 - **A page with colours of its own is never darkened.** `themeAttrs()` adds
   `own-colours` when a theme sets any `THEME_COLORS` key, `panelAlpha` or

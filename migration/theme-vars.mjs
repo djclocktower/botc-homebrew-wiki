@@ -236,6 +236,9 @@ const DARK = {
   'parch-frame': '#70487f', 'ex-frame': '#6c4579', 'rule': '#7b4f8b', 'card-edge': '#5c3a68',
   // headings and accents (the maroon ink)
   'maroon': '#dcb4ee',
+  // a danger button (Delete My Account) stays red: it reads as maroon to
+  // darkOf() and would have gone purple like an ordinary button
+  'bg-8a2626': '#8a2626',
 };
 
 // ── reading CSS ──────────────────────────────────────────────────────────
