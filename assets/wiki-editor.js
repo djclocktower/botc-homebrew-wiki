@@ -297,8 +297,8 @@
   }
 
   /* ── [[Character Name]] links in the preview ──
-     Same two registries the Worker sets for the published page (see
-     setWikiTextRegistries), so the preview and the page agree: the official
+     Same two registries the Worker sets for the published page, so the
+     preview and the page agree: the official
      roster first, then this wiki's characters. Without the roster the preview
      sent [[Nightwatchman]] to a homebrew Nightwatchman while the published
      page sent it to the official wiki. */
