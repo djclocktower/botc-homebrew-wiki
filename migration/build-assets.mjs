@@ -67,6 +67,14 @@ for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
     archive[name] = gzipSync(body, { level: 9 }).toString('base64');
   }
 }
+// The top bar is written once, in migration/topbar.html. A page asks for it
+// with a line reading <!--topbar--> (links relative to the page) or
+// <!--topbar /--> (links from the site root, for a page served at any address).
+const topbarPath = 'migration/topbar.html';
+let topbar = '';
+try { topbar = (await read(topbarPath)).trimEnd(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+const topbarAtRoot = topbar.replace(/\b(href|src)="(?![/#]|[a-z]+:)/g, '$1="/');
+const withTopbar = html => html.replace(/^[ \t]*<!--topbar( \/)?-->/m, (all, atRoot) => atRoot ? topbarAtRoot : topbar);
 const sources = [];
 for (const directory of ['', 'worker']) {
   for (const file of (await readdir(resolve(root, directory))).sort()) {
@@ -94,8 +102,8 @@ for (const file of Object.keys(assets)) if (lookups.has(file)) runtime[file] = a
 
 // The official data the Worker reads at runtime (roster, night order, base
 // jinxes) is baked into cached /c/ and /s/ pages too, so a refresh of it must
-// roll BUILD_ID like a code change does.
-for (const path of ['assets/roles.json', 'assets/night-order.json', 'assets/official-jinxes.json']) {
+// roll BUILD_ID like a code change does. So must the top bar every page takes.
+for (const path of ['assets/roles.json', 'assets/night-order.json', 'assets/official-jinxes.json', topbarPath]) {
   try { sources.push(path + '\n' + await read(path)); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
@@ -134,7 +142,7 @@ for (const file of await readdir(root)) {
   let output = body;
   // Keep the encoding declaration within the first 1024 bytes. The manifest
   // is larger than that and must follow it, before any inline consumers.
-  if (/\.html$/.test(file)) output = replacePaths(body.toString()).replace(/<meta\s+charset=[^>]+>/i, '$&\n' + bootstrap);
+  if (/\.html$/.test(file)) output = replacePaths(withTopbar(body.toString())).replace(/<meta\s+charset=[^>]+>/i, '$&\n' + bootstrap);
   if (file === '_headers') output = replacePaths(body.toString());
   await writeFile(resolve(out, file), output);
 }

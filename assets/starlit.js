@@ -652,14 +652,6 @@
     });
   }
   function byName(a, b) { return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id; }
-  function readDataURL(file) {
-    return new Promise(function (resolve, reject) {
-      var r = new FileReader();
-      r.onload = function () { resolve(String(r.result)); };
-      r.onerror = function () { reject(new Error('That file could not be read.')); };
-      r.readAsDataURL(file);
-    });
-  }
 
   function drawTeam() {
     $('sg-team').hidden = !gallery.canUpload || PICK;

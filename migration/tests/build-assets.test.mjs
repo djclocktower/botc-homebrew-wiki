@@ -98,3 +98,35 @@ test('build minifies the immutable copies, ships unreadable files as written and
   await write('migration/asset-archive.json', JSON.stringify(kept));
   assert.throws(() => build('--check'), /Immutable asset collision/);
 });
+
+test('build puts the one top bar into every page that asks for it, and a change to it rolls the build', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'botc-build-')); t.after(() => rm(root, { recursive: true, force: true }));
+  for (const dir of ['assets', 'worker', 'migration', 'characters']) await mkdir(join(root, dir));
+  const write = (path, data) => writeFile(join(root, path), data);
+  const read = path => readFile(join(root, path), 'utf8');
+  await write('worker/worker.js', 'export default {};');
+  await write('characters/old.html', 'x');
+  await write('migration/topbar.html', '  <header><a href="/">Home</a><a href="scripts">Scripts</a><img src="assets/logo/mark.webp"></header>\n');
+  await write('index.html', '<meta charset="UTF-8">\n<body>\n  <!--topbar-->\n</body>');
+  await write('404.html', '<meta charset="UTF-8">\n<body>\n  <!--topbar /-->\n</body>');
+  await write('plain.html', '<meta charset="UTF-8">\n<body></body>');
+  const script = fileURLToPath(new URL('../build-assets.mjs', import.meta.url));
+  const build = (...args) => execFileSync(process.execPath, [script, ...args], { env: { ...process.env, BOTC_BUILD_ROOT: root }, stdio: 'pipe' });
+  build();
+  assert.match(await read('.build/public/index.html'), /<body>\n  <header><a href="\/">Home<\/a><a href="scripts">Scripts<\/a><img src="assets\/logo\/mark\.webp"><\/header>\n<\/body>/);
+  assert.match(await read('.build/public/404.html'), /<a href="\/">Home<\/a><a href="\/scripts">Scripts<\/a><img src="\/assets\/logo\/mark\.webp">/);
+  assert.ok(!(await read('.build/public/plain.html')).includes('header'));
+  await assert.rejects(read('.build/public/migration/topbar.html'), { code: 'ENOENT' });
+  build('--check');
+  await write('migration/topbar.html', '  <header>changed</header>\n');
+  assert.throws(() => build('--check'), /manifest is stale/);
+});
+
+test('every page takes the top bar from the one file', async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const { readdir } = await import('node:fs/promises');
+  for (const file of (await readdir(root)).filter(f => f.endsWith('.html'))) {
+    const html = await readFile(join(root, file), 'utf8');
+    assert.ok(!html.includes('class="topbar"'), file + ' carries its own copy of the top bar');
+  }
+});
