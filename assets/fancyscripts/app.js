@@ -1973,7 +1973,16 @@ function buildExportCard() {
   beginCard();
   makeSelect(box, 'PDF', [['print', 'Sharp text, through the print window'], ['image', 'Pictures, downloads straight away']],
     bindPath('exportOpts.pdfMode'));
-  makeSelect(box, 'PDF page size', Object.entries(PAGE_FORMATS).map(([k, v]) => [k, v.label]), bindPath('exportOpts.pageSize'));
+  const paper = bindPath('exportOpts.pageSize');
+  makeSelect(box, 'PDF page size', Object.entries(PAGE_FORMATS).map(([k, v]) => [k, v.label]), {
+    get: paper.get,
+    set: (v) => {
+      paper.set(v);
+      // a paper takes the page shape that fills it, or the sheet is centred with paper showing round it
+      const f = PAGE_FORMATS[v], shape = v !== 'trim' && f && PAGE_SHAPES.find(([r]) => Math.abs(r - f.h / f.w) < 0.005);
+      if (shape) { options.pageRatio = shape[0]; syncControls(); }
+    },
+  });
   const row = makeRow(box, 'fs-colors');
   makeColor(row, 'Paper around the sheet', bindPath('exportOpts.marginColor'));
   makeSelect(box, 'Print resolution', [['2', '2× (2484 px wide)'], ['3', '3× (3726 px wide, print)'], ['4', '4× (4968 px, large files)']],
@@ -3071,8 +3080,10 @@ async function exportPrint() {
     const node = await withPageNode(list[i], async (n) => { await flattenClippedText(n); frozenCanvases(n); n.remove(); return n; });
     // zoom, not a transform: a transform leaves the full-size box in the
     // layout, and the print window then shrinks every page to fit it
+    // and the zoom scales the node's own left and top, so they are given before it
+    const z = (k * 4) / 3;
     Object.assign(node.style, {
-      position: 'absolute', left: x + 'pt', top: y + 'pt', margin: '0', zoom: String((k * 4) / 3),
+      position: 'absolute', left: x / z + 'pt', top: y / z + 'pt', margin: '0', zoom: String(z),
     });
     const leaf = document.createElement('div');
     leaf.className = 'fs-print-page';

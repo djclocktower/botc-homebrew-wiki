@@ -5167,7 +5167,11 @@ width. **Letter** (`LETTER_RATIO`, 11 / 8.5) is the one shape shorter than
 3:4 and the shortest `setPageRatio()` allows; the owner asked for an 8.5 x 11
 export (2026-12). A shape that is a paper size names it as its third entry,
 and picking it sets "PDF page size" to that paper, so the PNG, the JPEG and
-the PDF are all a full 8.5 x 11 page. Three rules make it work:
+the PDF are all a full 8.5 x 11 page. It works the other way too: picking a
+paper in "PDF page size" (Letter, A4, A3) sets the page shape that fills it.
+The owner picked Letter paper, got the 3:4 sheet centred with white at the
+sides, and read it as a fault. A 3:4 sheet on a paper is still possible:
+pick the paper, then the shape. Three rules make it work:
 
 - **The em stays the same size and the page grows more of them.**
   `setPageRatio()` in script.js moves the LIVE bindings `SHEET_H` and

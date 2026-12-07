@@ -143,7 +143,7 @@ export let PAGE_EM = 100;
    Letter is the one shape shorter than 3:4, and the shortest allowed. */
 export const LETTER_RATIO = 11 / 8.5;
 export const PAGE_SHAPES = [
-  [4 / 3, '3:4 (official)'], [LETTER_RATIO, 'Letter (8.5 x 11 in)', 'letter'], [Math.SQRT2, 'A4'], [1.5, '2:3'], [16 / 9, '9:16'], [2, '1:2'],
+  [4 / 3, '3:4 (official)'], [LETTER_RATIO, 'Letter (8.5 x 11 in)', 'letter'], [Math.SQRT2, 'A4', 'a4'], [1.5, '2:3'], [16 / 9, '9:16'], [2, '1:2'],
 ];
 export function setPageRatio(r) {
   r = Math.min(2.2, Math.max(LETTER_RATIO, Number(r) || SHEET.ratio));
