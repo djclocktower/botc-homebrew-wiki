@@ -262,24 +262,4 @@
     growAll();
     if (window.openAdvancedIfFilled) window.openAdvancedIfFilled();
   });
-
-  /* ============================================================
-     7. Preview plaque: "updates as you type" with a pulse on refresh
-     ============================================================ */
-  var label = document.querySelector('.preview-label');
-  if (label) {
-    label.innerHTML =
-      '<span>Live Preview</span>' +
-      '<span class="pv-note"><span class="pv-dot" id="pv-dot"></span>updates as you type</span>';
-    var dot = label.querySelector('#pv-dot');
-    var t;
-    card.addEventListener('input', function () {
-      clearTimeout(t);
-      t = setTimeout(function () {
-        dot.classList.remove('flash');
-        void dot.offsetWidth;
-        dot.classList.add('flash');
-      }, 260); // roughly matches the page's preview debounce
-    });
-  }
 })();

@@ -105,7 +105,7 @@
             '<button type="button" class="pp-dev on" data-dev="desktop" aria-pressed="true">Desktop</button>' +
             '<button type="button" class="pp-dev" data-dev="phone" aria-pressed="false">Phone</button>' +
           '</div>' +
-          '<button type="button" class="pp-move" aria-pressed="false">✥ Move things</button>' +
+          '<button type="button" class="pp-move" aria-pressed="false">Move things</button>' +
         '</div>' +
         '<div class="pp-movebar" hidden>' +
           '<span class="pp-picked-name">Drag anything on the page. Tap a part to pick it; arrow keys nudge it.</span>' +

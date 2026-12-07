@@ -57,7 +57,7 @@
     opacity: .65;
   }
   .login-tab.active {
-    background: linear-gradient(180deg, var(--bg-7a2d2f), var(--bg-5b1f21));
+    background: var(--bg-5b1f21);
     color: var(--fg-f4ead2);
     opacity: 1;
   }
@@ -96,14 +96,14 @@
     font-size: 1.15rem;
     letter-spacing: .05em;
     color: var(--fg-f4ead2);
-    background: linear-gradient(180deg, var(--bg-7a2d2f), var(--bg-5b1f21));
+    background: var(--bg-5b1f21);
     border: 1px solid var(--bd-4a1719);
     border-radius: 6px;
     padding: 12px;
     cursor: pointer;
     margin-top: 8px;
   }
-  .login-btn:hover { background: linear-gradient(180deg, var(--bg-8a3537), var(--bg-6b2527)); }
+  .login-btn:hover { background: var(--bg-6b2527); }
   .login-btn:disabled { opacity: .6; cursor: default; }
   .discord-btn {
     width: 100%;
@@ -203,7 +203,7 @@
         <a class="login-btn" href="account" style="display:block;text-align:center;text-decoration:none;margin-bottom:12px">My Account</a>
         <a class="login-btn" id="dashboard-link" href="dashboard" style="display:none;text-align:center;text-decoration:none;margin-bottom:12px">Admin Dashboard</a>
         <button class="login-btn" id="seed-btn" type="button" style="display:none;margin-bottom:12px">Seed Database (first-time setup)</button>
-        <button class="login-btn" id="logout-btn" type="button" style="background:linear-gradient(180deg,var(--bg-555),var(--bg-333));border-color:var(--bd-222)">Log Out</button>
+        <button class="login-btn" id="logout-btn" type="button" style="background:var(--bg-333);border-color:var(--bd-222)">Log Out</button>
         <p class="login-status" id="seed-result" style="margin-top:14px;font-size:.9rem"></p>
       </div>
 

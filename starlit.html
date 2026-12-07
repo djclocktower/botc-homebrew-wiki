@@ -69,15 +69,15 @@
 .sg-btn {
   font-family: 'Roboto', sans-serif; font-weight: 600; letter-spacing: .03em; font-size: .88rem;
   cursor: pointer; border: none; padding: 9px 14px; color: var(--fg-f3ead4);
-  background: linear-gradient(180deg, var(--bg-8a3526), var(--maroon-bg));
+  background: var(--maroon-bg);
   display: inline-flex; align-items: center; gap: 7px; text-decoration: none;
 }
 .sg-btn:hover { filter: brightness(1.1); }
 .sg-btn:disabled { opacity: .45; cursor: default; filter: none; }
 .sg-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
-.sg-btn-blue { background: linear-gradient(180deg, var(--bg-2f6fb8), var(--bg-1d4a80)); }
-.sg-btn-green { background: linear-gradient(180deg, var(--bg-2f7d3e), var(--bg-1c5429)); }
-.sg-btn-quiet { background: linear-gradient(180deg, var(--bg-6b573d), var(--bg-4a3c2a)); }
+.sg-btn-blue { background: var(--bg-1d4a80); }
+.sg-btn-green { background: var(--bg-1c5429); }
+.sg-btn-quiet { background: var(--bg-4a3c2a); }
 .sg-count { font-family: 'Roboto', sans-serif; font-size: .82rem; letter-spacing: .04em; color: var(--fg-ece1c8-a70); margin: 0 0 14px; }
 
 /* The grid. */
@@ -133,7 +133,7 @@
 @media (max-width: 760px) { .sg-d-layout { grid-template-columns: minmax(0, 1fr); } }
 .sg-stage {
   position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle at 50% 40%, var(--bg-4a2548), var(--bg-1a0820) 75%); border: 2px solid var(--parch-frame);
+  background: var(--bg-1a0820); border: 2px solid var(--parch-frame);
 }
 .sg-stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .sg-stage-hint { font-size: .8rem; color: var(--fg-000-a60); margin: 6px 0 0; }
@@ -223,7 +223,7 @@
 .sg-paste .sg-btn { flex-shrink: 0; padding: 6px 12px; }
 .sg-f-layers { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; align-items: start; }
 @media (max-width: 480px) { .sg-f-layers { grid-template-columns: minmax(0, 1fr); } }
-.sg-f-preview { width: 150px; height: 150px; display: block; background: radial-gradient(circle at 50% 40%, var(--bg-4a2548), var(--bg-1a0820) 75%); border: 2px solid var(--parch-frame); }
+.sg-f-preview { width: 150px; height: 150px; display: block; background: var(--bg-1a0820); border: 2px solid var(--parch-frame); }
 
 /* The team panel under the grid. */
 .sg-team h3, #sg-dl-team h3 { font-family: 'Dumbledor2', serif; font-size: 1.1rem; letter-spacing: .04em; color: var(--maroon); margin: 18px 0 8px; }

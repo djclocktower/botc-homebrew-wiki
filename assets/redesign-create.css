@@ -95,7 +95,7 @@ html.create-redesign legend {
 /* import box: parchment "utility" tone instead of the out-of-palette blue */
 html.create-redesign fieldset.import {
   border: 1px dashed var(--parch-frame);
-  background: linear-gradient(180deg, var(--bg-f0e8d5-a85), var(--bg-f0e8d5-a55));
+  background: var(--bg-f0e8d5-a55);
 }
 html.create-redesign fieldset.import legend { color: var(--maroon); }
 html.create-redesign fieldset.import .btn-blue {
@@ -164,21 +164,6 @@ html.create-redesign .preview-label {
   font-family: 'Dumbledor2', serif; color: var(--maroon);
   font-size: 1.05rem; letter-spacing: .04em; opacity: 1;
 }
-html.create-redesign .preview-label .pv-note {
-  margin-left: auto; display: flex; align-items: center; gap: 7px;
-  font-family: 'Roboto',sans-serif; font-size: .68rem; font-weight: 600;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--fg-7a6a52);
-}
-html.create-redesign .pv-dot {
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--bg-b3902f); box-shadow: 0 0 0 0 var(--sh-b3902f-a55);
-}
-html.create-redesign .pv-dot.flash { animation: pvflash .7s ease-out; }
-@keyframes pvflash {
-  0%   { box-shadow: 0 0 0 0 var(--sh-b3902f-a65); background: var(--bg-d4af3f); }
-  100% { box-shadow: 0 0 0 9px rgba(179,144,47,0); background: var(--bg-b3902f); }
-}
-
 html.create-redesign #preview {
   height: calc(100vh - 74px - 62px); min-height: 420px;
   border: 3px solid var(--parch-frame); border-top: none; border-radius: 0 0 10px 10px;
@@ -194,10 +179,6 @@ html.create-redesign #preview {
   html.create-redesign #preview { height: 70vh; min-height: 0; }
   html.create-redesign .rsec-sub,
   html.create-redesign details.advanced > summary .adv-sub { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html.create-redesign .pv-dot.flash { animation: none; }
 }
 
 /* ============================================================
