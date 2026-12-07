@@ -1516,7 +1516,12 @@ function buildPagesCard() {
       PAGE_SHAPES.forEach(([v], i) => { if (Math.abs(v - r) < Math.abs(PAGE_SHAPES[best][0] - r)) best = i; });
       return String(best);
     },
-    set: (v) => { options.pageRatio = PAGE_SHAPES[Number(v)][0]; },
+    set: (v) => {
+      const shape = PAGE_SHAPES[Number(v)];
+      options.pageRatio = shape[0];
+      // a shape that is a paper size fills that paper in the PDF
+      if (shape[2]) { options.exportOpts.pageSize = shape[2]; syncControls(); }
+    },
   });
   makeToggle(box, 'Back cover', { get: () => options.exportOpts.pages.back, set: (v) => { options.exportOpts.pages.back = v; options.includeBackCover = v; } });
 
@@ -1970,7 +1975,7 @@ function buildExportCard() {
     bindPath('exportOpts.pdfMode'));
   makeSelect(box, 'PDF page size', Object.entries(PAGE_FORMATS).map(([k, v]) => [k, v.label]), bindPath('exportOpts.pageSize'));
   const row = makeRow(box, 'fs-colors');
-  makeColor(row, 'Paper around the sheet (A4 / Letter)', bindPath('exportOpts.marginColor'));
+  makeColor(row, 'Paper around the sheet', bindPath('exportOpts.marginColor'));
   makeSelect(box, 'Print resolution', [['2', '2× (2484 px wide)'], ['3', '3× (3726 px wide, print)'], ['4', '4× (4968 px, large files)']],
     { get: () => String(options.exportOpts.printScale), set: (v) => { options.exportOpts.printScale = Number(v); } });
   makeSelect(box, 'Share image size', [['1', '1× (1242 px)'], ['1.5', '1.5× (1863 px)'], ['2', '2× (2484 px)']],

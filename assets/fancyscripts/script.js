@@ -131,18 +131,22 @@ export const FIT = {
    595.57 × 794.05 pt) and the em unit in px. */
 export const SHEET_W = 1242;
 export const U = (SHEET_W * SHEET.ratio) / 100; // 16.56px, whatever the page shape
-/* The page can be made longer (options.pageRatio, height / width). The em
+/* The page can be made longer (options.pageRatio, height / width), or a
+   little shorter for US Letter. The em
    stays the same size, so a longer page has more em, PAGE_EM of them, and
    everything measured from the foot moves down with it (foot()). These are
    live bindings: setPageRatio() changes them for every importer, and
    app.js calls it before each layout. */
 export let SHEET_H = Math.round(SHEET_W * SHEET.ratio); // 1656 at 3:4
 export let PAGE_EM = 100;
+/* [height / width, label, the PDF paper it fills (a PAGE_FORMATS key)].
+   Letter is the one shape shorter than 3:4, and the shortest allowed. */
+export const LETTER_RATIO = 11 / 8.5;
 export const PAGE_SHAPES = [
-  [4 / 3, '3:4 (official)'], [Math.SQRT2, 'A4'], [1.5, '2:3'], [16 / 9, '9:16'], [2, '1:2'],
+  [4 / 3, '3:4 (official)'], [LETTER_RATIO, 'Letter (8.5 x 11 in)', 'letter'], [Math.SQRT2, 'A4'], [1.5, '2:3'], [16 / 9, '9:16'], [2, '1:2'],
 ];
 export function setPageRatio(r) {
-  r = Math.min(2.2, Math.max(SHEET.ratio, Number(r) || SHEET.ratio));
+  r = Math.min(2.2, Math.max(LETTER_RATIO, Number(r) || SHEET.ratio));
   SHEET_H = Math.round(SHEET_W * r);
   PAGE_EM = SHEET_H / U;
 }
@@ -159,7 +163,7 @@ export const TRIM_H_PT = 794.05;
 export const PAGE_FORMATS = {
   trim: { label: 'Sheet size', w: TRIM_W_PT, h: TRIM_H_PT },
   a4: { label: 'A4', w: 595.28, h: 841.89 },
-  letter: { label: 'US Letter', w: 612, h: 792 },
+  letter: { label: 'Letter (8.5 x 11 in)', w: 612, h: 792 },
   a3: { label: 'A3', w: 841.89, h: 1190.55 },
 };
 

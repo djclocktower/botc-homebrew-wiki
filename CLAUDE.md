@@ -1289,6 +1289,8 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        preview pinned beside them (above them on a narrow
                        screen, and only on Adjust and Custom Art there).
                        Generating opens the Print tab, where the sheets land.
+                       Paper is A4, Letter (8.5 x 11 in) or Custom; the
+                       choice is remembered (botc_token_paper).
                        The panel lists the 181 official characters beside
                        the wiki's (marked Official): a light row until it is
                        added, when addSlug() makes its record with
@@ -5159,9 +5161,13 @@ A script too long for 3:4 is what **Page shape** is for (below).
 ### Page shape (`options.pageRatio`)
 
 Every page (the sheets, the night and jinx pages, the back) can be made
-longer: the Pages card's **Page shape** offers 3:4 (the default), A4, 2:3,
-9:16 and 1:2 (`PAGE_SHAPES`), stored as height / width and never shorter
-than 3:4. Three rules make it work:
+longer: the Pages card's **Page shape** offers 3:4 (the default), Letter
+(8.5 x 11 in), A4, 2:3, 9:16 and 1:2 (`PAGE_SHAPES`), stored as height /
+width. **Letter** (`LETTER_RATIO`, 11 / 8.5) is the one shape shorter than
+3:4 and the shortest `setPageRatio()` allows; the owner asked for an 8.5 x 11
+export (2026-12). A shape that is a paper size names it as its third entry,
+and picking it sets "PDF page size" to that paper, so the PNG, the JPEG and
+the PDF are all a full 8.5 x 11 page. Three rules make it work:
 
 - **The em stays the same size and the page grows more of them.**
   `setPageRatio()` in script.js moves the LIVE bindings `SHEET_H` and
@@ -5175,7 +5181,8 @@ than 3:4. Three rules make it work:
 - **The page art is not stretched where it has a shape.**
   `bandedArt()` in elements.js draws the parchment's top 22% and its bottom
   26% (frame, garland) at their own size, and stretches only the plain band
-  between. At 3:4 it is one image, exactly as before. The ribbon is
+  between (squeezes it, on Letter). At 3:4 it is one image, exactly as
+  before. The ribbon is
   `object-fit: cover` and the night pages' clean parchment and the vignette
   simply stretch. The back cover's canvas is built at the page's own shape
   (`srcH()`, in its cache key).

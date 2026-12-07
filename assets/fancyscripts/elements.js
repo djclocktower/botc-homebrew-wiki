@@ -77,9 +77,10 @@ export function pageFrame(w, h, unit, className) {
   return sheet;
 }
 
-/* Page art on a page longer than 3:4 (options.pageRatio). The art's top and
+/* Page art on a page longer than 3:4, or shorter (Letter): options.pageRatio.
+   The art's top and
    its foot keep their own size, at the top and the foot of the page, and
-   only the band between them (plain parchment) is stretched, so the frame
+   only the band between them (plain parchment) is stretched or squeezed, so the frame
    and the garland are never drawn taller than they are. `top` / `height`
    are where the image sits on the 3:4 page, in % of that page's height;
    `style` carries the rest (left, width, filter). At 3:4 it is the one
@@ -87,7 +88,7 @@ export function pageFrame(w, h, unit, className) {
 function bandedArt(src, top, height, style) {
   const H0 = SHEET_W * SHEET.ratio;
   const D = SHEET_H - H0;
-  if (D < 1) return [img(src, { position: 'absolute', ...style, top: top + '%', height: height + '%', objectFit: 'fill' })];
+  if (Math.abs(D) < 1) return [img(src, { position: 'absolute', ...style, top: top + '%', height: height + '%', objectFit: 'fill' })];
   const t0 = (top / 100) * H0, h0 = (height / 100) * H0;
   const A = 0.22 * H0, B = 0.74 * H0, s = (B + D - A) / (B - A);
   const band = (winTop, winH, imgTop, imgH) => el('div', {

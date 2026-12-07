@@ -198,7 +198,10 @@ check('stickers: three layers, bottom to top', S.STICKER_LAYERS.map((l) => l[0])
   check('page shape: the foot moves down by the extra', S.footEm(95), 145);
   check('page shape: a garland oval stays on the foot', Math.round((S.garlandOval(bmr, 88, 1, 0).top - at34.top) * 100) / 100, 50);
   S.setPageRatio(1);
-  check('page shape: never shorter than 3:4', [S.SHEET_H, S.footEm(95)], [1656, 95]);
+  check('page shape: never shorter than Letter', [S.SHEET_H, Math.round(S.footEm(95) * 10) / 10], [1607, 92]);
+  check('page shape: Letter fills US Letter paper', Math.abs(S.SHEET_H / S.SHEET_W - S.PAGE_FORMATS.letter.h / S.PAGE_FORMATS.letter.w) < 0.001, true);
+  S.setPageRatio(4 / 3);
+  check('page shape: 3:4 is the reference page', [S.SHEET_H, S.footEm(95)], [1656, 95]);
   check('page shape: old multi-sheet settings are dropped', ['paginate', 'minFit', 'repeatHeader'].map((k) => k in S.normalizeOptions({ paginate: true, minFit: 0.5, repeatHeader: true })), [false, false, false]);
 }
 

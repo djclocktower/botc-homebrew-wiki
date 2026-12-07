@@ -1668,7 +1668,7 @@
           : noteText;
         opts.paper_w_mm = clamp(wmm);
         opts.paper_h_mm = clamp(hmm);
-        try { localStorage.setItem(PAPER_KEY, JSON.stringify({ w: wmm, h: hmm, unit: unit.value, custom: opts.paper === 'Custom' })); } catch (e) {}
+        try { localStorage.setItem(PAPER_KEY, JSON.stringify({ w: wmm, h: hmm, unit: unit.value, custom: opts.paper === 'Custom', paper: opts.paper })); } catch (e) {}
       }
       function sync() { row.hidden = opts.paper !== 'Custom'; }
       var tm = null;
@@ -1678,8 +1678,10 @@
       $('opt-paper').querySelectorAll('button').forEach(function (btn) {
         btn.addEventListener('click', function () { sync(); apply(); });
       });
-      if (saved.custom) {
-        var c = $('opt-paper').querySelector('button[data-v="Custom"]');
+      // the paper picked last time (an older save only says whether it was Custom)
+      var last = saved.custom ? 'Custom' : saved.paper === 'Letter' ? 'Letter' : '';
+      if (last) {
+        var c = $('opt-paper').querySelector('button[data-v="' + last + '"]');
         if (c) c.click();
       }
       apply(); sync();
