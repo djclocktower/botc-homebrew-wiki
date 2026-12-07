@@ -239,15 +239,11 @@
     <div id="tool" style="display:none">
       <h2 class="te-h2">Text Editor</h2>
       <p class="te-sub">
-        Every piece of wording the site itself writes — page copy, buttons, labels,
-        notices, the banners the server prints. Change one here and it changes
-        everywhere it appears, straight away, with no deploy. What people wrote in
-        the editors — characters, scripts, collections, wiki pages, news, comments —
-        is <em>not</em> listed: that is their text, and it is edited on its own page.
+        Every piece of wording the site itself writes. A change shows everywhere it appears straight away. Anything people wrote (characters, scripts, collections, wiki pages, news, comments) is not listed.
       </p>
 
       <div id="scanning" class="te-progress">
-        Reading the site’s files…
+        Loading the site’s wording…
         <div class="te-bar"><span id="scan-bar"></span></div>
         <div id="scan-note" style="font-size:.8rem;opacity:.75;margin-top:6px"></div>
       </div>
@@ -256,11 +252,7 @@
         <section class="panel" aria-label="Live editing">
           <h3>Edit as you browse</h3>
           <p style="font-size:.9rem;margin:0 0 10px;opacity:.85">
-            Turn this on and the wiki looks and works exactly as it always does —
-            except that any wording the site wrote itself lights up as you pass
-            over it, and a double-click (double-tap on a phone) opens a box to
-            rewrite it on the spot. Nobody else sees any of this, and text that
-            belongs to whoever wrote the page is never offered.
+            Browse the wiki as normal and double-click (double-tap on a phone) any site wording to rewrite it. Only you see this.
           </p>
           <div class="te-row">
             <button class="btn" id="live-toggle" type="button">Turn on live editing</button>
@@ -293,7 +285,7 @@
 
           <div class="te-row">
             <span class="te-label">Narrow it down</span>
-            <select class="te-select" id="source" aria-label="Source file"><option value="">Every page and script</option></select>
+            <select class="te-select" id="source" aria-label="Source file"><option value="">Everywhere</option></select>
             <div id="kindchips" style="display:flex;flex-wrap:wrap;gap:8px"></div>
             <button class="chip" id="only-edited" type="button">Edited only</button>
             <button class="chip" id="only-prose" type="button">Sentences only</button>
@@ -500,9 +492,7 @@
             '<button class="btn" data-act="save" type="button">Save</button>' +
             (ov ? '<button class="btn ghost" data-act="revert" type="button">Undo</button>' : '') +
             '<span class="hint">' +
-              (placeholder
-                ? 'Keep the {…} exactly as it is — the site fills it in.'
-                : 'Saved straight away; the wording changes everywhere it appears.') +
+              (placeholder ? 'Keep the {…} exactly as it is — the site fills it in.' : '') +
             '</span>' +
             '<span class="say"></span>' +
           '</div>' +
@@ -600,7 +590,7 @@
       catalog.forEach(function (e) { e.files.forEach(function (f) { seen[f] = (seen[f] || 0) + 1; }); });
       var names = Object.keys(seen).sort();
       var sel = $('source');
-      sel.innerHTML = '<option value="">Every page and script</option>' +
+      sel.innerHTML = '<option value="">Everywhere</option>' +
         names.map(function (f) {
           return '<option value="' + esc(f) + '">' + esc(f) + ' (' + seen[f] + ')</option>';
         }).join('');

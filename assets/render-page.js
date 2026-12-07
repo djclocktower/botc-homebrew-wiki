@@ -1313,7 +1313,6 @@
     names.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); });
     return '<div class="card sv-credits" id="sec-credits">' +
       '<h2 class="info-h">Character Credits</h2>' +
-      '<p class="sv-credits-sub">Creators with characters on this page</p>' +
       '<ul class="sv-credits-list">' + names.map(function (n) {
         var mf = dep('creatorMarkHTML'), mk = mf ? mf(n) : '';
         return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +

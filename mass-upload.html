@@ -37,7 +37,7 @@
     border:none; border-radius:7px; padding:9px 16px; font-size:.9rem; }
   .btn-blue { background:var(--bg-2f6fb8); color:var(--fg-fff); }
   .btn-ghost { background:var(--bg-e8e0cc); color:var(--fg-5b4632); border:1px solid var(--bd-cdbfa0); }
-  .btn-pub { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); color:var(--fg-eafaee); font-size:1rem; padding:12px 22px; }
+  .btn-pub { background:var(--bg-1c5429); color:var(--fg-eafaee); font-size:1rem; padding:12px 22px; }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .mu-check { display:flex; align-items:flex-start; gap:9px; margin:8px 0; font-size:.92rem; line-height:1.35; cursor:pointer; }
   .mu-check input { margin-top:3px; flex:none; width:17px; height:17px; }
@@ -123,14 +123,14 @@
   <div class="mu-wrap">
     <!-- 1. the source -->
     <div class="formcard">
-      <h2>The source</h2>
-      <p class="sub">Bring a whole script onto the wiki: every character with its art, almanac text and jinxes, plus a script or collection page if you want one. Nothing is written until you press Import.</p>
+      <h2>Source</h2>
+      <p class="sub">Bring a whole script or collection onto the wiki: every character with its art, almanac text and jinxes, plus a script or collection page if you want one.</p>
       <div class="fld">
         <label for="bs-url">Bloodstar link <span class="hint">(the almanac, script.json or project folder)</span></label>
         <input type="url" id="bs-url" placeholder="https://bloodstar.clocktica.com/p/Author/Project/almanac.html" autocomplete="off">
       </div>
       <button type="button" class="btn btn-blue" id="read-url">Read project</button>
-      <div class="or">or a script JSON</div>
+      <div class="or">or a JSON</div>
       <div class="fld" style="margin-bottom:8px"><input type="file" id="jsonfile" accept=".json,application/json"></div>
       <div class="fld" style="margin-bottom:8px"><textarea id="jsonpaste" class="no-autosize" placeholder="&hellip;or paste the JSON here"></textarea></div>
       <button type="button" class="btn btn-blue" id="read-json">Read JSON</button>
@@ -350,7 +350,7 @@
         if (!rows.length) throw new Error('No characters found in that.');
         tags = {}; setDone = '';
         showFound();
-        say('status', 'ok', 'Read ' + rows.length + ' character' + (rows.length === 1 ? '' : 's') + '. Check the options below, then press Import.');
+        say('status', 'ok', 'Read ' + rows.length + ' character' + (rows.length === 1 ? '' : 's') + '.');
         $('plan').hidden = false;
         $('plan').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }).catch(function (e) {

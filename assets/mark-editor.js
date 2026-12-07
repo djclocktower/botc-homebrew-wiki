@@ -42,7 +42,6 @@
             '<label for="me-glyph">Symbol</label>' +
             '<div class="mark-ed-row"><input id="me-glyph" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Paste or pick a symbol">' +
             '<span class="mark-ed-avail" id="me-avail"></span></div>' +
-            '<p class="mark-ed-hint">One symbol, yours alone. It is plain text, so it goes everywhere your name does: the wiki, exported scripts, the official script tool, Discord.</p>' +
             '<div class="mark-ed-palette" id="me-palette"></div>' +
           '</div>' +
           '<label class="mark-ed-check"><input type="checkbox" id="me-show" checked> Show my mark next to my name around the wiki</label>' +
@@ -95,8 +94,8 @@
       var m = state.mark, s = $('me-status');
       if (m) s.textContent = 'This mark is yours. Nobody else can take it while you have it.';
       else if (state.legacy.length) s.textContent = 'Your pages already carry ' + state.legacy.map(function (l) { return l.g; }).join(' ') +
-        ' from the original creator icons list. Save it to make it your own, or pick a new symbol, which frees the old one.';
-      else s.textContent = 'You have no mark yet. Pick a symbol nobody else has, and it is yours.';
+        '. Save it to keep it, or pick a new symbol to give it up.';
+      else s.textContent = 'No mark yet.';
       $('me-giveup').hidden = !m;
     }
 

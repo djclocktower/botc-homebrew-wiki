@@ -341,7 +341,7 @@ html.redesign-on .nav-dropdown-search input:focus {
 /* Hero: five identical parchment buttons = no hierarchy. Make the
    primary journey (Browse All Characters) the filled maroon CTA. */
 html.redesign-on .landing-ctas a:first-child {
-  background: linear-gradient(180deg, #8a3526, #5B1F21);
+  background: #5B1F21;
   color: #f3ead4;
   border: 2px solid var(--maroon);
   box-shadow: 0 6px 16px rgba(40,12,30,.4);

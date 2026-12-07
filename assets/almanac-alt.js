@@ -46,7 +46,7 @@
       '<div class="fld ck"><input type="checkbox" id="almAltOn">' +
       '<label for="almAltOn" style="margin:0">This character has an Alternate Almanac</label></div>' +
       '<div id="almAltFields" hidden>' +
-      '<p class="sub" style="margin:0 0 10px">Readers switch between the two versions at the top of the page. ' +
+      '<p class="sub" style="margin:0 0 10px">' +
       'Leave a box empty to use the main version&rsquo;s text. The JSON export, tokens and cards always use the main version.</p>';
     TEXT.forEach(function (f) {
       var id = cap(f[0]);

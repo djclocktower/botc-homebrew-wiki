@@ -353,14 +353,13 @@
           '<span style="background:' + escH(t.panel || 'var(--bg-f0e8d5)') + ';color:' + escH(t.accent || 'var(--fg-5b1f21)') + '">Aa</span>' +
           escH(presets[k].label) + '</button>';
       }).join('') + '</div>' +
-      '<p class="thx-sub">One click sets the fonts, colours and boxes. Change anything afterwards. Your images and custom CSS are kept.</p></div>';
+      '<p class="thx-sub">Your images and custom CSS are kept.</p></div>';
 
     h += '<div class="thx-block"><div class="thx-lab">Live sample</div>' +
       '<div class="thx-sample-frame"><div class="thx-sample ucss" id="thx-sample"><div class="thx-sample-in">' + sampleHTML(kind) + '</div></div></div></div>';
 
-    h += '<details class="thx-sec thx-sec-st" open><summary>Stickers &amp; images<span>GIFs and pictures placed anywhere on your page</span></summary><div class="thx-sec-body">' +
-      '<p class="thx-sub" style="margin-top:0">Add a GIF, PNG, JPEG or WebP and put it anywhere: drag it around in the live sample above or in the live preview, or use the sliders. ' +
-      'Stickers can sit in front of your page or behind its boxes, stay on screen while the page scrolls, spin, bob and more.</p>' +
+    h += '<details class="thx-sec thx-sec-st" open><summary>Stickers &amp; images</summary><div class="thx-sec-body">' +
+      '<p class="thx-sub" style="margin-top:0">GIF, PNG, JPEG or WebP. Drag a sticker in the live sample or the live preview, or use its sliders.</p>' +
       '<div class="thx-st-add">' +
         '<input type="file" id="thx-st-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>' +
         '<button type="button" class="thx-snip" id="thx-st-upload">+ Upload an image</button>' +
@@ -405,37 +404,36 @@
       return '<div class="thx-row"><label for="thx-' + k + '">' + escH(label) + '</label><input type="text" id="thx-' + k + '" data-gfont="' + k + '" list="thx-gfonts" placeholder="e.g. ' + escH(eg) + '" maxlength="50"></div>';
     }
 
-    h += sec('Fonts', 'Body text font and any Google Font', 
+    h += sec('Fonts', '', 
       fontRow('bodyFont', 'Body text font') +
       gfontRow('gFont', 'Google Font for headings', 'Creepster') +
       gfontRow('gBodyFont', 'Google Font for body text', 'Lora') +
       '<datalist id="thx-gfonts">' + POPULAR_FONTS.map(function (f) { return '<option value="' + escH(f) + '">'; }).join('') + '</datalist>' +
-      '<p class="thx-sub">Type the exact name of any font on <a href="https://fonts.google.com" target="_blank" rel="noopener">fonts.google.com</a>. It replaces the font picked above it.</p>');
+      '<p class="thx-sub">Type the exact name of a font from <a href="https://fonts.google.com" target="_blank" rel="noopener">fonts.google.com</a>.</p>');
     if (kind !== 'page' && kind !== 'news') {
-      h += sec('Character boxes', 'The box each character sits in: colour, font, border, shadow',
+      h += sec('Character boxes', '',
         ['cardBg'].map(colorRow).join('') + numRow('cardAlpha') +
         ['cardName', 'cardText', 'cardAccent'].map(colorRow).join('') +
         fontRow('cardFont', 'Character name font') + gfontRow('gCardFont', 'Google Font for names', 'Cinzel Decorative') +
         colorRow('cardBorder') + numRow('cardBorderW') + numRow('cardRadius') +
         choiceRow('cardShadow') + choiceRow('cardHover') + numRow('cardIcon'));
-      h += sec('Team headings', 'The Townsfolk / Outsider / Minion / Demon titles',
+      h += sec('Team headings', '',
         fontRow('teamFont', 'Heading font') + gfontRow('gTeamFont', 'Google Font for headings', 'Metal Mania') +
         ['teamColor', 'teamBg', 'teamGlow'].map(colorRow).join('') +
         numRow('teamSize') + choiceRow('teamAlign') + choiceRow('teamCase'));
     }
-    h += sec('Dividers', 'The lines under headings and between sections',
+    h += sec('Dividers', '',
       choiceRow('ruleStyle') + colorRow('ruleColor') + numRow('ruleW'));
-    h += sec('More colours', 'Background colour, gradient, borders, glow',
-      ['heading', 'bgColor', 'bgColor2', 'border', 'glow'].map(colorRow).join('') + numRow('bgAngle') +
-      '<p class="thx-sub">Pick a second colour to turn the background into a gradient.</p>');
-    h += sec('Background image', 'How the uploaded background sits',
+    h += sec('More colours', '',
+      ['heading', 'bgColor', 'bgColor2', 'border', 'glow'].map(colorRow).join('') + numRow('bgAngle'));
+    h += sec('Background image', '',
       choiceRow('bgFit') + choiceRow('bgPos') + numRow('bgDim') + numRow('bgBlur'));
-    h += sec('Boxes', 'See-through, rounded, bordered, shadowed',
+    h += sec('Boxes', '',
       numRow('panelAlpha') + numRow('radius') + numRow('borderW') + choiceRow('shadow'));
-    h += sec('Text', 'Size, heading letters, paragraphs',
+    h += sec('Text', '',
       numRow('textScale') + choiceRow('headCase') + choiceRow('align') +
       colorRow('bgText') + choiceRow('textEdge') + colorRow('edgeColor'));
-    var lay = '<p class="thx-sub" style="margin-top:0">How big things are and where they sit. Phones keep a one-column page whatever you pick here.</p>';
+    var lay = '<p class="thx-sub" style="margin-top:0">Phones keep a one-column page whatever you pick here.</p>';
     if (kind !== 'page' && kind !== 'news') {
       lay += '<div class="thx-lab">Character boxes</div>' +
         numRow('cardW') + numRow('cardCols') + numRow('cardGap') + numRow('cardPad') +
@@ -446,14 +444,14 @@
     if (kind === 'script' || kind === 'page') lay += choiceRow('infoPos') + numRow('infoW');
     if ((PR().THEME_SECTIONS || {})[kind]) {
       lay += numRow('secGap') + '<div class="thx-lab">Order of the sections</div>' +
-        '<p class="thx-sub">Move a section up or down the page. Sections your page does not have are skipped.</p>' +
+        '<p class="thx-sub">Sections your page does not have are skipped.</p>' +
         '<ol class="thx-order" id="thx-order"></ol>' +
         '<button type="button" class="thx-reset" data-reset="order">Back to the usual order</button>';
     }
     lay += '<div class="thx-foot"><button type="button" class="thx-reset" id="thx-reset-layout">Reset the whole layout</button></div>';
-    h += sec('Layout', 'Make boxes wider, change columns, move sections around', lay);
-    h += sec('Custom CSS', 'Advanced: write your own styles',
-      '<p class="thx-sub">Anything CSS can do, on your page only. <code>body</code> means your page area; the site\'s top bar, footer and comments stay as they are. Images can come from any <code>https://</code> link. Changes show in the sample above.</p>' +
+    h += sec('Layout', '', lay);
+    h += sec('Custom CSS', '',
+      '<p class="thx-sub">On your page only. <code>body</code> means your page area; the top bar, footer and comments are not affected. Images must be <code>https://</code> links.</p>' +
       '<textarea id="thx-css" class="thx-css" spellcheck="false" maxlength="' + (PR().THEME_CSS_MAX || 30000) + '" placeholder="h1 {\n  color: gold;\n  text-shadow: 0 0 10px orange;\n}"></textarea>' +
       '<div class="thx-css-meta"><span id="thx-css-count"></span></div>' +
       '<ul class="thx-warn" id="thx-css-warn" hidden></ul>' +
@@ -669,7 +667,7 @@
   }
   function uploadSticker(file) {
     var base = stBase();
-    if (!base) { stMsg('bad', 'Save this page once (a draft is fine), then you can upload images. Image links work now.'); return; }
+    if (!base) { stMsg('bad', 'Save this page once (a draft is fine) to upload images. Image links work now.'); return; }
     var ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[file.type];
     if (!ext) { stMsg('bad', 'Stickers can be PNG, JPEG, GIF or WebP.'); return; }
     var maxMB = more.opts.stickerMaxMB || 8;
@@ -747,7 +745,7 @@
       if (!b || !el.contains(b)) return;
       if (b.id === 'thx-st-upload') {
         // A page that has not been saved has no image slot yet.
-        if (!stBase()) stMsg('bad', 'Save this page once (a draft is fine), then you can upload images. Image links work now.');
+        if (!stBase()) stMsg('bad', 'Save this page once (a draft is fine) to upload images. Image links work now.');
         else $('thx-st-file').click();
         return;
       }

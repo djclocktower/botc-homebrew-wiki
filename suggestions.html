@@ -101,8 +101,8 @@
     function renderInbox(rows) {
       $('sg-title').textContent = 'Suggested Edits';
       $('sg-page').textContent = rows.length
-        ? 'Changes others suggested for your pages. Nothing goes live until you approve it.'
-        : 'Suggested changes to your pages will wait here.';
+        ? 'Nothing goes live until you approve it.'
+        : '';
       $('card').style.display = '';
       $('empty').style.display = rows.length ? 'none' : '';
       $('list').innerHTML = rows.map(function (r) {
@@ -137,7 +137,7 @@
     function renderPage() {
       $('sg-title').textContent = 'Suggestions for ' + (data.name || SLUG);
       $('sg-page').innerHTML = data.canReview
-        ? 'Proposed by other people. Nothing is live until you approve it. <a href="' + esc(pageHref(TYPE, SLUG)) + '">View the page →</a>'
+        ? 'Nothing is live until you approve it. <a href="' + esc(pageHref(TYPE, SLUG)) + '">View the page →</a>'
         : 'Your suggestions for this page. <a href="' + esc(pageHref(TYPE, SLUG)) + '">View the page →</a>';
       $('sg-link').style.display = '';
       $('sg-link').href = pageHref(TYPE, SLUG);

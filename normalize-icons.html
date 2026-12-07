@@ -23,14 +23,14 @@
     box-shadow: 0 16px 36px -18px rgba(0,0,0,.55), inset 0 0 0 3px var(--sh-fff-a28), inset 0 0 0 4px var(--parch-frame); margin-bottom: 20px; }
   .panel h3 { font-family: 'Dumbledor2', serif; font-size: 1.15rem; color: var(--maroon); letter-spacing: .05em; margin: 0 0 12px; }
   .btn { font-family: 'Dumbledor2', serif; font-size: 1.02rem; letter-spacing: .04em; color: var(--fg-f4ead2); border-radius: 6px;
-    padding: 11px 20px; cursor: pointer; border: 1px solid var(--bd-4a1719); background: linear-gradient(180deg,var(--bg-7a2d2f),var(--bg-5b1f21)); }
-  .btn:hover { background: linear-gradient(180deg,var(--bg-8a3537),var(--bg-6b2527)); }
+    padding: 11px 20px; cursor: pointer; border: 1px solid var(--bd-4a1719); background: var(--bg-5b1f21); }
+  .btn:hover { background: var(--bg-6b2527); }
   .btn:disabled { opacity: .55; cursor: default; }
   .btn-ghost { background: none; color: var(--maroon); border: 1px solid var(--bd-7a2d2f-a50); }
   .btn-ghost:hover { background: var(--bg-7a2d2f-a08); }
   .btn-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
   .progress-track { height: 14px; background: var(--bg-000-a12); border-radius: 999px; overflow: hidden; margin: 18px 0 8px; }
-  .progress-fill { height: 100%; width: 0; background: linear-gradient(90deg,var(--bg-7a2d2f),var(--bg-b8852a)); border-radius: 999px; transition: width .2s ease; }
+  .progress-fill { height: 100%; width: 0; background: var(--bg-7a2d2f); border-radius: 999px; transition: width .2s ease; }
   .counts { display: flex; gap: 18px; flex-wrap: wrap; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; margin-bottom: 6px; }
   .counts b { color: var(--maroon); }
   .log { list-style: none; margin: 12px 0 0; padding: 0; max-height: 320px; overflow-y: auto;
@@ -91,28 +91,18 @@
     <div id="tool" style="display:none">
       <h2 class="norm-h2">Standardize character icons</h2>
       <p class="norm-sub">
-        Re-fits every published character's art onto the standard <strong>591&times;591</strong> frame:
-        it trims the empty transparent space around each figure, then scales and centers it so every icon
-        appears at the size the official icons do &mdash; on the wiki, and in the official script tool,
-        which prints a script's icons at whatever size the file's own margin gives them. Art already on
-        the standard is skipped, so a re-run only touches what has changed. <strong>Icons somebody placed
-        by hand are left alone</strong> &mdash; art already on the 591 frame at a size or position the wiki's
-        automatic fitting never produced (Adjust by hand, Icon Forge) counts as a choice, not a mistake.
-        The original art is replaced with the standardized version in storage; the site updates as soon
-        as the run finishes.
+        Makes every character icon the same size as the official ones. Icons already the right size are skipped. <strong>Icons somebody placed by hand are left alone.</strong> The old art is replaced.
       </p>
 
       <div class="warn">
-        <strong>Before you start:</strong> make sure the wiki is <em>unlocked</em> (a lock blocks uploads).
-        This changes art for every character at once. It's safe to re-run, and you can cancel at any time.
-        Nightly backups keep 30&nbsp;days of history if you ever need to compare.
+        <strong>Before you start:</strong> unlock the wiki. This changes art for every character.
       </div>
 
       <section class="panel">
         <h3>Run</h3>
         <label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;cursor:pointer">
           <input type="checkbox" id="resetPlaced" style="width:17px;height:17px;margin:2px 0 0;flex:none">
-          <span>Also reset icons placed by hand to the standard <span class="norm-sub" style="display:block;margin:2px 0 0">Off, every icon a person sized or positioned themselves keeps that. On, everything is re-fitted, which undoes those choices.</span></span>
+          <span>Also reset icons placed by hand to the standard <span class="norm-sub" style="display:block;margin:2px 0 0">Undoes sizes and positions set by hand.</span></span>
         </label>
         <div class="btn-row">
           <button class="btn" id="start" type="button">Standardize all icons</button>

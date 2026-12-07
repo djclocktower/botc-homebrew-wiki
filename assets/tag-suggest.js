@@ -17,7 +17,7 @@
   // A strip on top of the tag box, so it reads as part of the picker.
   var ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>';
-  var LABEL = 'Suggest tags from the ability', HELP = 'Picks tags for you to check.';
+  var LABEL = 'Suggest tags from the ability', HELP = '';
   row.innerHTML = '<button type="button" class="tag-suggest-btn">' + ICON + '<span>' + LABEL + '</span></button> <span class="tag-suggest-note">' + HELP + '</span>';
   picker.parentNode.insertBefore(row, picker);
   var btn = row.querySelector('button'), note = row.querySelector('.tag-suggest-note'), label = btn.querySelector('span');

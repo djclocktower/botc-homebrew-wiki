@@ -121,8 +121,7 @@
 
     function render() {
       $('hist-title').textContent = 'History of ' + (data.name || SLUG);
-      $('hist-page').innerHTML = 'Every change to this ' + esc(TYPE_LABEL[TYPE] || 'page') +
-        ' since it was published. <a href="' + esc(pageHref()) + '">View the page →</a>';
+      $('hist-page').innerHTML = '<a href="' + esc(pageHref()) + '">View the page →</a>';
       $('hist-link').href = pageHref();
       if (data.publicEdit) {
         var pe = data.publicEdit;
@@ -148,8 +147,7 @@
       // an ancestor of.
       html += '<li class="hist-row hist-row-now">' +
         '<div class="hist-when">' + esc(when(data.updatedAt)) + '</div>' +
-        '<div class="hist-body"><span class="hist-badge">current</span> ' +
-        'the version on the page now</div></li>';
+        '<div class="hist-body"><span class="hist-badge">current</span></div></li>';
       (data.entries || []).forEach(function (e) {
         html += '<li class="hist-row" data-id="' + e.id + '">' +
           '<div class="hist-when">' + esc(when(e.ts)) + '</div>' +

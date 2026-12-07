@@ -27,9 +27,9 @@
 @media (max-width:560px){ .sb-fld-row { grid-template-columns:1fr; } }
 .sb-check { display:flex; align-items:center; gap:8px; font-size:.9rem; color:var(--fg-241a12); margin:6px 0 12px; cursor:pointer; }
 .sb-check input { width:17px; height:17px; }
-.sb-btn-publish { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); }
-.sb-btn-draft { background:linear-gradient(180deg,var(--bg-7a5c18),var(--bg-5a4310)); }
-.sb-btn-delete { background:linear-gradient(180deg,var(--bg-8a3526),var(--bg-5b1f21)); }
+.sb-btn-publish { background:var(--bg-1c5429); }
+.sb-btn-draft { background:var(--bg-5a4310); }
+.sb-btn-delete { background:var(--bg-5b1f21); }
 .pub-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
 .pub-status-pill { display:none; font-family:'Roboto',sans-serif; font-size:.72rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:3px 10px; border-radius:999px; }
 .pub-status-pill.draft { display:inline-block; background:var(--bg-9a6e14-a14); color:var(--fg-7a5c18); border:1px solid var(--bd-9a6e14-a40); }
@@ -113,7 +113,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <main class="pub-main">
     <div class="home-hero" style="padding-bottom:14px">
       <h1 id="page-title">Write a News Article</h1>
-      <p>News articles get their own page, appear on the homepage and on <a href="news" style="color:var(--fg-ffe9ad)">/news</a>, and readers can comment on them.</p>
     </div>
 
     <div id="gate" style="display:none">
@@ -126,7 +125,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     <div id="editor" style="display:none">
       <div class="sb-details">
         <h2>Article</h2>
-        <p class="sub">The URL is built from the title the first time you save, then frozen so links keep working.</p>
+        <p class="sub">The URL is set from the title when you first save and does not change.</p>
 
         <div class="sb-fld">
           <label for="n-title">Title <span class="req">*</span></label>
@@ -146,7 +145,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         </div>
 
         <div class="sb-fld">
-          <label for="n-summary">Summary <span class="opt">(optional — shown on cards; auto-generated if blank)</span></label>
+          <label for="n-summary">Summary <span class="opt">(shown on cards; made from the text if blank)</span></label>
           <textarea id="n-summary" rows="2" maxlength="300"></textarea>
         </div>
 
@@ -176,13 +175,13 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </div>
 
       <details class="sb-details" id="n-images-sec">
-        <summary>Images <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional — upload the hero image, plus any images you want to drop into the article.</span></summary>
+        <summary>Images <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld">
             <label for="n-hero-file">Hero image upload</label>
             <input type="file" id="n-hero-file" accept="image/*">
             <img id="n-hero-prev" class="sb-header-prev" alt="hero preview">
-            <div id="n-hero-note" class="sub" style="margin-top:6px">Save the article once first — uploads are filed under its name.</div>
+            <div id="n-hero-note" class="sub" style="margin-top:6px">Save the article once first, then upload.</div>
           </div>
           <div class="sb-fld">
             <label for="n-image-add">Images for the article body</label>
@@ -193,7 +192,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </details>
 
       <details class="sb-details" id="n-side-sec">
-        <summary>Side boxes <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional — a fact box and custom boxes alongside the article text.</span></summary>
+        <summary>Side boxes <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld-row">
             <div class="sb-fld">
@@ -219,7 +218,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </details>
 
       <details class="sb-details" id="n-appearance">
-        <summary>Article appearance <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Quick styles, fonts (any Google Font), colours, gradients, see-through boxes, layout, and your own custom CSS.</span></summary>
+        <summary>Article appearance <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld">
             <label for="n-bg">Page background <span class="opt">(large image, shown behind the article)</span></label>
@@ -233,7 +232,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             <select id="th-font"></select>
           </div>
           <div class="sb-fld">
-            <label>Colors <span class="opt">(leave unset to keep the wiki look)</span></label>
+            <label>Colors</label>
             <div class="th-row"><label for="th-accent">Accent / headings</label><span class="th-state" id="th-accent-state">not set</span><input type="color" id="th-accent" data-k="accent" value="#5b1f21"><button type="button" class="th-clear" data-k="accent">reset</button></div>
             <div class="th-row"><label for="th-panel">Panel tint</label><span class="th-state" id="th-panel-state">not set</span><input type="color" id="th-panel" data-k="panel" value="#f0e8d5"><button type="button" class="th-clear" data-k="panel">reset</button></div>
             <div class="th-row"><label for="th-text">Text</label><span class="th-state" id="th-text-state">not set</span><input type="color" id="th-text" data-k="text" value="#000000"><button type="button" class="th-clear" data-k="text">reset</button></div>
@@ -254,7 +253,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
       <div class="sb-details" style="margin-top:22px">
         <h2>All Articles</h2>
-        <p class="sub">Click one to edit it.</p>
         <ul class="article-list" id="n-list"><li class="article-row"><span class="meta">Loading…</span></li></ul>
       </div>
     </div>
@@ -405,7 +403,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     $('n-image-add').addEventListener('change', function(e){
       var f = e.target.files[0]; if (!f) return;
       if (!editingSlug) {
-        say('err', 'Save the article once (Save as Draft is fine) before uploading body images — they are filed under its name.');
+        say('err', 'Save the article once (Save as Draft is fine) before uploading body images.');
         e.target.value = '';
         return;
       }
@@ -480,7 +478,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         say('ok', d.status === 'published'
           ? 'Saved. <a href="news/' + encodeURIComponent(d.slug) + '">View the article →</a>'
           : (wasPublished
-              ? 'Taken off the site. It is a draft again — only admins can see it, and Publish puts it back.'
+              ? 'Taken off the site. It is a draft again.'
               : 'Saved as a draft. Only admins can see it.'));
         loadList();
       }).catch(function(err){ say('err', esc(err.message || 'Could not reach the server. Try again.')); })

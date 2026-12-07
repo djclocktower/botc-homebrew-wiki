@@ -105,14 +105,14 @@
             '<button type="button" class="pp-dev on" data-dev="desktop" aria-pressed="true">Desktop</button>' +
             '<button type="button" class="pp-dev" data-dev="phone" aria-pressed="false">Phone</button>' +
           '</div>' +
-          '<button type="button" class="pp-move" aria-pressed="false">✥ Move things</button>' +
+          '<button type="button" class="pp-move" aria-pressed="false">Move things</button>' +
         '</div>' +
         '<div class="pp-movebar" hidden>' +
           '<span class="pp-picked-name">Drag anything on the page. Tap a part to pick it; arrow keys nudge it.</span>' +
           '<button type="button" class="pp-btn pp-back-one" hidden>Put it back</button>' +
           '<button type="button" class="pp-btn pp-back-all">Put everything back</button>' +
         '</div>' +
-        '<p class="pp-phone-note" hidden>Phones always get the tidy one-column page, so moved parts sit where the page puts them here. Switch to Desktop to move things.</p>' +
+        '<p class="pp-phone-note" hidden>Phones always show one column. Switch to Desktop to move things.</p>' +
         '<div class="pp-view"><iframe class="pp-frame" title="Live preview of the page"></iframe></div>' +
       '</div>';
     var view = host.querySelector('.pp-view');

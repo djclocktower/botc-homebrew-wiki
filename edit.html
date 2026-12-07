@@ -78,7 +78,7 @@
   .btn-ghost{background:var(--bg-ece3d2);color:var(--fg-5b4632)}
   .btn-ghost:hover{background:var(--bg-e0d5bf)}
   .btn-del{background:var(--bg-e7d3d3);color:var(--fg-9a0d12)}
-  .btn-save{background:linear-gradient(180deg,var(--bg-2f6fb8),var(--bg-1a4a82));color:var(--fg-eaf0fc);font-size:1rem;padding:12px 22px}
+  .btn-save{background:var(--bg-1a4a82);color:var(--fg-eaf0fc);font-size:1rem;padding:12px 22px}
   .btn-save:hover{filter:brightness(1.08)}
   .btn:disabled{opacity:.5;cursor:not-allowed}
   .artthumb{margin-top:8px;max-width:130px;max-height:130px;border:1px solid var(--bd-cdbfa0);
@@ -195,7 +195,7 @@
         </div>
       </div>
       <div class="fld">
-        <label for="ability">Ability line * <span class="hint">(also the JSON ability)</span></label>
+        <label for="ability">Ability line *</label>
         <textarea id="ability"></textarea>
         <a class="gf-check-link" id="gf-check" href="grimforge" target="_blank" rel="noopener">Check with Grimforge <span class="ico ico-external" aria-hidden="true"></span></a>
         <span id="ability-count">0 characters</span>
@@ -258,7 +258,7 @@
       </div>
       <div class="row2">
         <div class="fld">
-          <label for="quote">Flavour quote <span class="hint">(JSON flavor)</span></label>
+          <label for="quote">Flavour quote</label>
           <input type="text" id="quote">
         </div>
         <div class="fld">
@@ -268,7 +268,7 @@
         </div>
       </div>
       <div class="fld">
-        <label>Tags <span class="hint">(click to select)</span></label>
+        <label>Tags</label>
         <div class="tag-picker" id="tag-picker"></div>
         <input type="hidden" id="tags">
       </div>
@@ -313,7 +313,6 @@
         <div id="artStdWrap" style="display:none;margin-top:6px">
           <button type="button" class="btn btn-sm" id="artStd"><span class="ico ico-resize" aria-hidden="true"></span> Resize icon</button>
           <button type="button" class="btn btn-sm" id="artAdjust"><span class="ico ico-edit" aria-hidden="true"></span> Adjust by hand</button>
-          <div class="sub" style="margin-top:4px">Your art is fitted to the standard 591&times;591 frame. Resize restores that fit; Adjust lets you move and size it by hand.</div>
         </div>
         <div class="sub" style="margin-top:6px">
           <button type="button" class="btn btn-sm" data-starlit-into="art">Browse the Galleries</button>
@@ -382,7 +381,7 @@
 
       <fieldset>
         <legend>Special properties</legend>
-        <p class="sub" style="margin:0 0 10px">The behaviour flags the official script tools read — whether the character can be drawn from the bag, what the app shows the Storyteller, and so on. Most characters need none. The Drunk and the Phantom, for instance, both carry <code>ability / bag-disabled</code>. Imported characters keep whatever they arrived with.</p>
+        <p class="sub" style="margin:0 0 10px">Assign a special property for the official app. Most characters need none. The Drunk, for instance, carries <code>ability / bag-disabled</code>.</p>
         <div id="specials"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addspecial">+ Add special property</button>
       </fieldset>
@@ -440,7 +439,7 @@
 
       <fieldset id="related-fld">
         <legend>Related Pages</legend>
-        <p class="sub" style="margin:0 0 10px">Links to pages this character relates to: characters, wiki pages, scripts, collections or any website. They show after the Summary.</p>
+        <p class="sub" style="margin:0 0 10px">They show after the Summary.</p>
         <div id="relatedBy" style="display:none"></div>
         <div id="relatedrows"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addrelated">+ Add related page</button>
@@ -448,7 +447,7 @@
 
       <fieldset>
         <legend>Custom Sidebar Boxes</legend>
-        <p class="sub" style="margin:0 0 10px">Titled boxes for the character's sidebar. A blank line starts a new paragraph.</p>
+        <p class="sub" style="margin:0 0 10px">A blank line starts a new paragraph.</p>
         <div id="customboxes"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addbox">+ Add box</button>
       </fieldset>
@@ -493,7 +492,6 @@
 
       <fieldset>
         <legend>Page buttons</legend>
-        <p class="sub" style="margin:0 0 10px">The two small buttons in the corner of the information box on the character page.</p>
         <div class="fld ck">
           <input type="checkbox" id="hideSnapshot">
           <label for="hideSnapshot" style="margin:0">Hide the Snapshot button (the Copy link button goes back to its full label)</label>
@@ -506,13 +504,13 @@
 
       <fieldset>
         <legend>Custom JSON (optional)</legend>
-        <p class="sub" style="margin:0 0 10px">Replaces the automatic JSON on the character page. Leave blank to keep it.</p>
+        <p class="sub" style="margin:0 0 10px">Replaces the automatic JSON on the character page.</p>
         <div class="fld" style="margin-bottom:0"><textarea id="customJson" placeholder="[ { &quot;id&quot;: &quot;_meta&quot;, &hellip; } ]"></textarea></div>
       </fieldset>
 
       <button type="button" class="btn btn-save" id="save">Save Changes</button>
-      <button type="button" class="btn btn-ghost" id="save-publish" style="display:none" title="Save your changes and make this page public">Save &amp; Publish</button>
-      <button type="button" class="btn btn-ghost" id="snapshot" title="One picture of the whole almanac entry, to share or print">Snapshot</button>
+      <button type="button" class="btn btn-ghost" id="save-publish" style="display:none">Save &amp; Publish</button>
+      <button type="button" class="btn btn-ghost" id="snapshot">Snapshot</button>
       <button type="button" class="btn btn-del" id="delete-char" style="display:none" title="Remove this character from the site (an admin can restore it)">Delete Character</button>
       <div id="status"></div>
     </div>
@@ -1061,8 +1059,8 @@
     function syncTokenHint(){
       var hint = $('tokenHint');
       if (tokenDataURL) hint.textContent = 'New token image ready. It uploads when you save.';
-      else if (!tokenRemoved && originalEntry && originalEntry.token) hint.textContent = 'Saved token: ' + originalEntry.token;
-      else hint.textContent = 'No token yet — tick the box above and a default one is drawn from this page automatically. Fine-tune it in the Token Tool, or upload a finished image below.';
+      else if (!tokenRemoved && originalEntry && originalEntry.token) hint.textContent = '';
+      else hint.textContent = 'No token. Tick the box above and a default one is drawn automatically, or upload your own token below.';
     }
     $('tokenFile').addEventListener('change', function(e){
       var file = e.target.files[0]; if(!file) return;
@@ -1785,7 +1783,6 @@
       if (specialUI) specialUI.set(window.sanitizeSpecial ? window.sanitizeSpecial(entry.special) : []);
 
       var artURL = SITE_ROOT + 'assets/' + entry.art;
-      $('arturl').textContent = 'Current: ' + entry.art;
       loadImageToCanvas(artURL, true).then(function(url){
         artDataURL = url; artChanged = false;
         var th=$('artthumb'); th.src=url; th.style.display='block';
@@ -2123,7 +2120,7 @@
         if (currentStatus === 'draft') {
           setStatus('ok','<span class="ico ico-check" aria-hidden="true"></span> Draft saved (not public).' + movedNote + ' <a href="'+url+'" target="_blank">Preview &rarr;</a> or manage it from <a href="account">your account</a>.');
         } else {
-          setStatus('ok','<span class="ico ico-check" aria-hidden="true"></span> Saved! Live now.' + movedNote + ' <a href="'+url+'" target="_blank">View character &rarr;</a>');
+          setStatus('ok','<span class="ico ico-check" aria-hidden="true"></span> Saved.' + movedNote + ' <a href="'+url+'" target="_blank">View character &rarr;</a>');
         }
         $('save').disabled = false;
         $('save-publish').disabled = false;
