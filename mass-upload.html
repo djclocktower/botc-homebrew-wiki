@@ -123,14 +123,14 @@
   <div class="mu-wrap">
     <!-- 1. the source -->
     <div class="formcard">
-      <h2>The source</h2>
-      <p class="sub">Bring a whole script onto the wiki: every character with its art, almanac text and jinxes, plus a script or collection page if you want one. Nothing is written until you press Import.</p>
+      <h2>Source</h2>
+      <p class="sub">Bring a whole script or collection onto the wiki: every character with its art, almanac text and jinxes, plus a script or collection page if you want one.</p>
       <div class="fld">
         <label for="bs-url">Bloodstar link <span class="hint">(the almanac, script.json or project folder)</span></label>
         <input type="url" id="bs-url" placeholder="https://bloodstar.clocktica.com/p/Author/Project/almanac.html" autocomplete="off">
       </div>
       <button type="button" class="btn btn-blue" id="read-url">Read project</button>
-      <div class="or">or a script JSON</div>
+      <div class="or">or a JSON</div>
       <div class="fld" style="margin-bottom:8px"><input type="file" id="jsonfile" accept=".json,application/json"></div>
       <div class="fld" style="margin-bottom:8px"><textarea id="jsonpaste" class="no-autosize" placeholder="&hellip;or paste the JSON here"></textarea></div>
       <button type="button" class="btn btn-blue" id="read-json">Read JSON</button>
@@ -350,7 +350,7 @@
         if (!rows.length) throw new Error('No characters found in that.');
         tags = {}; setDone = '';
         showFound();
-        say('status', 'ok', 'Read ' + rows.length + ' character' + (rows.length === 1 ? '' : 's') + '. Check the options below, then press Import.');
+        say('status', 'ok', 'Read ' + rows.length + ' character' + (rows.length === 1 ? '' : 's') + '.');
         $('plan').hidden = false;
         $('plan').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }).catch(function (e) {

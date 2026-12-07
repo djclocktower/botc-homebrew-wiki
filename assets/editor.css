@@ -200,11 +200,6 @@ html.textedit-on .te-live-editing {
   font-size: .82rem;
   color: var(--fg-f2e6cc);
 }
-.te-live-bar .te-live-dot {
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--bg-d8b24a); box-shadow: 0 0 0 3px var(--sh-d8b24a-a25);
-  flex: 0 0 auto;
-}
 .te-live-bar .te-live-title { font-weight: 700; letter-spacing: .04em; }
 .te-live-bar .te-live-note { opacity: .72; }
 .te-live-bar .te-live-link { color: var(--fg-e8c98a); text-decoration: underline; }

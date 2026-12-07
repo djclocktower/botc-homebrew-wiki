@@ -618,8 +618,7 @@
   function drawAll(q) {
     if (!q) {
       countEl.hidden = true;
-      out.innerHTML = emptyHTML('Search characters, scripts, collections, creators, users, wiki pages and news. ' +
-        'Pick a tab above to browse everything of one kind.');
+      out.innerHTML = '';
       return;
     }
     var mixed = res.mixed;

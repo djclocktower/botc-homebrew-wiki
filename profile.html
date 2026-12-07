@@ -627,7 +627,7 @@
       // unpublished page for a live one.
       var nDrafts = drafts.characters.length + drafts.scripts.length + drafts.collections.length;
       if (nDrafts) {
-        var inner = '<p class="draft-note">Only their owner can see these.</p>';
+        var inner = '';
         if (drafts.characters.length) {
           inner += '<div>' + PR.renderRosterCards(drafts.characters, '/') + '</div>';
         }

@@ -364,7 +364,7 @@
         .then(function(res){
           if (res.ok && res.body.ok) {
             try { sessionStorage.removeItem('botc_me'); } catch(e){}
-            setMsg('success', 'Logged in! Redirecting…');
+            setMsg('success', 'Logged in. Redirecting…');
             setTimeout(function(){ location.href = safeNext(); }, 700);
           } else {
             setMsg('error', res.body.error || 'Login failed.');
@@ -390,7 +390,7 @@
         .then(function(res){
           if (res.ok && res.body.ok) {
             try { sessionStorage.removeItem('botc_me'); } catch(e){}
-            setMsg('success', 'Account created! Redirecting…');
+            setMsg('success', 'Account created. Redirecting…');
             setTimeout(function(){ location.href = 'account?welcome=1'; }, 700);
           } else {
             setMsg('error', res.body.error || 'Signup failed.');

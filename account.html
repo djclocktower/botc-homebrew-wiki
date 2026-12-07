@@ -43,7 +43,6 @@
   .th-row input[type=color] { width:44px; height:28px; padding:0 2px; border:1px solid var(--bd-cdbfa0); background:var(--bg-fffdf8); cursor:pointer; }
   .th-clear { font-size:.75rem; background:none; border:1px solid var(--bd-cdbfa0); color:var(--fg-6b5d49); padding:2px 8px; cursor:pointer; }
   .th-state { font-size:.75rem; color:var(--fg-6b5d49); min-width:64px; text-align:right; }
-  .pa-intro { margin:0 0 14px; font-size:.92rem; }
   .pa-dirty { font-size:.82rem; color:var(--fg-8a5a00); font-weight:600; }
   .panel {
     background-color: var(--parch);
@@ -315,7 +314,6 @@
 
   <main class="dash-wrap">
     <h2 class="dash-h2">My Account</h2>
-    <p class="dash-sub">Your pages, drafts, edits, and settings.</p>
 
     <div id="top-note" class="top-note" style="display:none"></div>
 
@@ -350,16 +348,16 @@
       <!-- creator mark (assets/mark-editor.js) -->
       <div class="panel" id="mark">
         <h3>Your Creator Mark</h3>
-        <p class="acct-body" style="font-size:.88rem;opacity:.85;margin:0 0 12px">A symbol that is yours alone, shown beside your name on your pages, comments and creator page, and listed on <a href="creators" style="color:var(--maroon);font-weight:700">Creators</a>. Script makers can put it after your characters' names too.</p>
+        <p class="acct-body" style="font-size:.88rem;opacity:.85;margin:0 0 12px">Your own symbol, shown beside your name on your pages, comments and creator page, and listed on <a href="creators" style="color:var(--maroon);font-weight:700">Creators</a>.</p>
         <div id="mark-editor"></div>
       </div>
 
       <!-- drafts -->
       <div class="panel">
         <h3>Your Drafts <span class="count-pill" id="n-drafts">0</span></h3>
-        <p class="acct-body" style="font-size:.85rem;opacity:.75;margin:0 0 10px">Drafts are hidden from the public wiki until you publish them. Only you (and admins) can view or edit them. <a href="drafts" style="color:var(--maroon);font-weight:700">See them as cards &rarr;</a></p>
+        <p class="acct-body" style="font-size:.85rem;opacity:.75;margin:0 0 10px">Only you can see your drafts. <a href="drafts" style="color:var(--maroon);font-weight:700">See them as cards &rarr;</a></p>
         <table class="row-list" id="drafts-table"></table>
-        <div class="empty-note" id="drafts-empty" style="display:none">No drafts. Choose <em>Save as Draft</em> in the editor to keep a page private.</div>
+        <div class="empty-note" id="drafts-empty" style="display:none">No drafts.</div>
       </div>
 
       <!-- pages other people made you an editor of (approved editing) -->
@@ -375,7 +373,7 @@
       <div class="panel" id="fav-panel" style="display:none">
         <h3>Your Favorites <span class="count-pill" id="n-fav">0</span></h3>
         <p class="acct-body" style="font-size:.85rem;opacity:.75;margin:0 0 10px">
-          Pages you saved with the heart button. <a href="favorites" style="color:var(--maroon);font-weight:700">See them as cards &rarr;</a>
+          <a href="favorites" style="color:var(--maroon);font-weight:700">See them as cards &rarr;</a>
         </p>
         <table class="row-list" id="fav-table"></table>
       </div>
@@ -428,7 +426,7 @@
             </div>
             <div class="set-field">
               <label for="s-bio">Bio</label>
-              <textarea id="s-bio" maxlength="500" placeholder="A little about you (optional)"></textarea>
+              <textarea id="s-bio" maxlength="500"></textarea>
             </div>
             <!-- Links + pinned pages show on your public creator page
                  (/u/{username}); both save with the button below. -->
@@ -547,7 +545,6 @@
            on its own through /api/account/theme. -->
       <div class="panel" id="appearance">
         <h3>Profile Appearance</h3>
-        <p class="pa-intro">How your <a id="pa-link" href="#">creator page</a> looks to everyone who visits it. Pick a quick style, fine-tune anything you like, or go all the way with your own CSS.</p>
         <div class="set-field">
           <label>Page background image</label>
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -581,7 +578,7 @@
       <div class="panel" id="contact">
         <h3>Contact the Admins</h3>
         <p class="acct-body" style="font-size:.9rem;opacity:.85;margin:0 0 12px">
-          Spotted a bug? Have a suggestion or a question? Send a message straight to the wiki admins — they'll see it on their dashboard. Replies show up here.
+          Spotted a bug? Have a suggestion or a question? Send a message straight to the wiki admins!
         </p>
         <div class="settings-grid">
           <section>
@@ -596,7 +593,7 @@
             </div>
             <div class="set-field">
               <label for="c-body">Message</label>
-              <textarea id="c-body" maxlength="2000" placeholder="Tell us what's up. The more detail the better."></textarea>
+              <textarea id="c-body" maxlength="2000"></textarea>
             </div>
             <!-- A screenshot settles most of what reaches this inbox. -->
             <div id="c-attach"></div>
@@ -670,8 +667,8 @@
     (function(){
       var p = new URLSearchParams(location.search);
       var note = null, cls = 'ok';
-      if (p.get('welcome') === '1') note = 'Welcome! Your account is ready.';
-      else if (p.get('verified') === '1') note = 'Email verified. Thank you!';
+      if (p.get('welcome') === '1') note = 'Your account is ready.';
+      else if (p.get('verified') === '1') note = 'Email verified.';
       else if (p.get('verified') === '0') { note = 'That verification link is invalid or expired. You can resend one below.'; cls = 'err'; }
       else if (p.get('linked') === '1') note = 'Discord account linked.';
       else if (p.get('error')) { note = p.get('error'); cls = 'err'; }
@@ -777,7 +774,7 @@
     function renderProfile(p) {
       PROFILE = p;
       var pageHref = '/u/' + encodeURIComponent(p.username);
-      $('pa-link').href = pageHref; $('pa-view').href = pageHref;
+      $('pa-view').href = pageHref;
       if (!paPrimed) {
         paPrimed = true;
         paTheme = p.theme || {};
@@ -1470,7 +1467,7 @@
         if (res.ok && res.body.ok) {
           $('c-body').value = '';
           if (cAttach) cAttach.clear();
-          setInline('c-msg', 'ok', res.body.message || 'Message sent!');
+          setInline('c-msg', 'ok', res.body.message || 'Message sent.');
           loadMyMessages();
         } else {
           setInline('c-msg', 'err', res.body.error || 'Could not send. Try again.');

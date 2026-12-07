@@ -432,7 +432,6 @@
     <!-- the dashboard itself -->
     <div id="dash" style="display:none">
       <h2 class="dash-h2">Admin Dashboard</h2>
-      <p class="dash-sub" id="dash-greeting">Overview of recent activity across the wiki.</p>
 
       <p class="dash-backup-warning" id="backup-warning" hidden></p>
       <nav class="dash-tabs" id="dash-tabs" role="tablist" aria-label="Dashboard sections">
@@ -461,7 +460,7 @@
           Bug reports, suggestions, and messages sent from the “Contact the Admins” form on account pages, plus broken-link reports from the 404 page (those can come from people with no account, so they may have nobody to reply to).
         </p>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.85rem;margin:0 0 10px;opacity:.75">
-          Each one is a conversation every admin can read and answer, newest activity first. “Needs a reply” means the member spoke last. Replying writes into the thread and notifies them; it does not start a private DM.
+          Each one is a conversation every admin can read and answer, newest activity first. “Needs a reply” means the member spoke last.
         </p>
         <label style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.85rem;display:inline-flex;align-items:center;gap:6px;margin-bottom:8px">
           <input type="checkbox" id="msg-show-all"> show resolved too
@@ -501,9 +500,7 @@
       <section class="panel">
         <h3>New accounts <span class="count-pill" id="nu-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Signing up is open and needs no email confirmation, so the accounts worth keeping an eye on
-          are simply the new ones. This is that list, with how much each has posted — a spam run shows
-          up here as one obvious row instead of a hundred scattered pages.
+          Recent sign-ups and how much each has posted. A spam run shows up as one obvious row.
         </p>
         <label style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.85rem;display:inline-flex;align-items:center;gap:6px;margin-bottom:8px">
           Joined in the last
@@ -561,7 +558,6 @@
       <section class="panel">
         <h3>Recent sign-ups <span class="count-pill" id="signup-count"></span></h3>
         <ul class="feed" id="feed-signups"></ul>
-        <p class="note">Public registration isn't enabled yet, so this currently lists existing accounts. It's ready for when creator accounts launch.</p>
       </section>
       </div>
 
@@ -569,7 +565,7 @@
       <section class="panel">
         <h3>Unowned pages <span class="count-pill" id="unowned-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 12px;opacity:.85">
-          Seeded pages have no owner account, so nobody can edit them on the site. Assign one to a user (by username) to hand it over. Leave the box empty and click <em>Clear</em> to remove an owner.
+          Only admins can edit a page with no owner. Assign one to a user (by username) to hand it over. Leave the box empty and click <em>Clear</em> to remove an owner.
         </p>
         <div id="unowned-list"></div>
       </section>
@@ -628,7 +624,7 @@
       <section class="panel" id="rollback-panel">
         <h3>Page history &amp; rollback</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 12px;opacity:.85">
-          Every time a page is saved, the version it replaced is kept (up to 50 per page). Pick a page to see its history and roll it back to an earlier version. The current version is saved first, so a rollback can itself be undone. The slug is the last part of the page's URL — e.g. <code>fisherman</code> for <code>/c/fisherman</code> — or use the <em>history</em> links in the activity log below.
+          Every time a page is saved, the version it replaced is kept (up to 50 per page). Pick a page to see its history and roll it back to an earlier version. The current version is saved first, so a rollback can itself be undone.
         </p>
         <div class="act-filters">
           <select id="rb-type">
@@ -662,7 +658,7 @@
       <section class="panel">
         <h3>Curata</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Curata marks a page as one of the wiki's best. Curata pages carry a badge, are weighted about five times higher in the Featured Character slot, the Random Character button and the homepage collection/script strips, and readers can filter for them. Works on characters, scripts and collections. Use Bulk actions above to do a whole batch at once.
+          Curata marks a page as one of the wiki's best. Curata pages get a badge, come up more often in Random Character and the homepage strips, and readers can filter for them. Works on characters, scripts and collections. Use Bulk actions above to do a whole batch at once.
         </p>
         <div class="act-filters">
           <select id="curata-type">
@@ -679,7 +675,7 @@
       <section class="panel">
         <h3>Bulk actions</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Load a list of pages, tick the ones you want, then apply one action to all of them — reassign an owner, publish/unpublish, grant or remove Curata, move to trash, restore, or add/remove a tag (characters only). The second dropdown narrows the list to pages with no icon, unfinished (Partial) pages, existing Curata pages, or pages with no owner.
+          Load a list of pages, tick the ones you want, then apply one action to all of them.
         </p>
         <div class="act-filters">
           <select id="bulk-type">
@@ -762,10 +758,7 @@
       <section class="panel">
         <h3>Text editor</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Every piece of wording the site writes itself — page copy, buttons, labels, the notices above a page. Search it, filter it down to the em dashes or the curly quotes, sort it by length, and rewrite any of it. Changes go live everywhere straight away. Nobody's characters, scripts or comments are listed there.
-        </p>
-        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.85rem;margin:0 0 10px;opacity:.75">
-          It also has a live mode: switch it on and browse the wiki exactly as normal, double-clicking (double-tapping on a phone) any wording you want to change.
+          Every piece of wording the site writes itself. Changes show everywhere straight away. Nobody's characters, scripts or comments are listed there.
         </p>
         <div class="act-filters">
           <a class="small-btn" href="text-editor" style="text-decoration:none;display:inline-block">Open the text editor</a>
@@ -773,9 +766,6 @@
       </section>
       <section class="panel">
         <h3>News <span class="count-pill" id="news-count"></span></h3>
-        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Articles written by admins. Published ones get their own page, show on the homepage and on <a href="news" style="color:inherit;text-decoration:underline">/news</a>, and readers can comment on them.
-        </p>
         <div class="act-filters">
           <a class="small-btn" href="publish-news" style="text-decoration:none">Write an article</a>
           <button type="button" class="small-btn alt" id="news-load">Refresh list</button>
@@ -788,7 +778,7 @@
       <section class="panel">
         <h3>Discord sign-in</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Checks that the "Continue with Discord" button still works, without anyone having to try it. Discord sign-in depends on two settings that live outside the wiki — the app credentials in Cloudflare and the callback URL in the Discord Developer Portal — and if either goes missing the button simply stops working with nothing to see from this end. Run this after any change to either, or whenever someone says they can't log in.
+          Checks that the "Continue with Discord" button still works, without anyone having to try it. Run this after changing the Discord settings, or when someone says they can't log in.
         </p>
         <button type="button" class="small-btn" id="dc-check">Check Discord sign-in</button>
         <div id="dc-result"></div>
@@ -819,7 +809,7 @@
       <section class="panel">
         <h3>Backups <span class="count-pill" id="bk-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Nightly snapshots of the whole database (kept 30 days). Download any table as JSON, or restore a single page from a chosen night — the current version is saved to page history first, and even purged pages can be brought back this way.
+          Nightly backups, kept 30 days. Download any table, or restore a single page from a chosen night. The current version is saved to page history first. Purged pages can be brought back this way.
         </p>
         <p class="note" id="bk-last" hidden></p>
         <button type="button" class="small-btn" id="bk-load">Load backups</button>
@@ -856,7 +846,7 @@
           <button type="button" class="rep-quick pv-range" data-days="90">90 days</button>
         </div>
         <div id="pv-list"></div>
-        <p class="note">Counting starts from when this feature deployed. Common bots and crawlers are filtered out; daily counts are kept for 180 days.</p>
+        <p class="note">Bots and crawlers are not counted. Daily counts are kept for 180 days.</p>
       </section>
       <section class="panel">
         <h3>Admin report</h3>
@@ -947,7 +937,6 @@
         <div style="margin-top:12px">
           <button type="button" class="small-btn alt" id="act-more" style="display:none">Load more</button>
         </div>
-        <p class="note">Activity is recorded from now on. Past edits made before this dashboard existed won't appear here.</p>
       </section>
       <div class="panel-grid">
         <!-- RECENTLY EDITED -->
@@ -965,23 +954,18 @@
       </div>
 
       <div class="dash-tab-panel" id="tab-maint" role="tabpanel" aria-labelledby="dashtab-maint" hidden>
-        <p class="dash-tab-note">Finished migrations and one-off utilities. Nothing here is part of day-to-day moderation — it is kept because these jobs are occasionally still needed, not because they are routine.</p>
+        <p class="dash-tab-note">One-off tools. Not part of daily moderation.</p>
       <section class="panel">
         <h3>Maintenance tools</h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 12px">
           <a href="normalize-icons" style="color:var(--good-name,var(--fg-2c5b9a));font-weight:600">Standardize character icons &rarr;</a>
-          &mdash; re-fit every character's art to the 591&times;591 frame so icon sizes are consistent site-wide.
+          &mdash; make every character icon the same size.
         </p>
       </section>
       <section class="panel">
         <h3>Card thumbnails <span class="count-pill" id="thumb-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Every card, search result and roster row draws a small WebP copy of the character's icon (about 8&nbsp;KB) instead of the full 591px art (150&nbsp;KB and up),
-          and a character's own page and the homepage's Featured card draw a full-size WebP copy (about 37&nbsp;KB instead of the PNG's 166&nbsp;KB). Script and collection banners and logos have three WebP sizes.
-          The editors make them whenever an image is uploaded; images that arrived before that, or through the server-side Bloodstar copy, have none yet and still load the big picture.
-          Banner sizes made before October 2026 were sometimes <em>enlarged</em> past the original (bigger files, no sharper) and are listed so they are remade.
-          A thumbnail that was stored but came out <em>blank</em> is listed too &mdash; it is a picture with nothing in it, so the card shows an empty tile even though the character&rsquo;s own page looks right.
-          <strong>Scan</strong> lists them; <strong>Make them</strong> builds and uploads each thumbnail from this browser, one at a time. Re-runnable and safe: a character with no thumbnail just keeps showing the original.
+          Makes the small copies of icons and banners that let pages load fast. <strong>Scan</strong> lists what is missing; <strong>Make them</strong> builds each one from this browser. Keep this tab open until it finishes.
         </p>
         <button type="button" class="small-btn" id="thumb-scan">Scan</button>
         <button type="button" class="small-btn alt" id="thumb-run" style="display:none">Make them</button>
@@ -991,7 +975,7 @@
       <section class="panel">
         <h3>Gather a creator into a collection <span class="count-pill" id="cc-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Puts every character credited to one creator into a collection, writing them into its <em>include</em> list (a back catalogue has no shared “Appears in” to match on). Creates the collection if it doesn’t exist. Safe to re-run — it merges rather than replaces. Scan first.
+          Puts every character credited to one creator into a collection. Creates the collection if it doesn’t exist; adds to it if it does. Scan first.
         </p>
         <div class="act-filters">
           <input type="text" id="cc-creator" placeholder="creator name" value="christoph-ehm">
@@ -1005,7 +989,7 @@
       <section class="panel">
         <h3>Rules pages → wiki pages <span class="count-pill" id="c2p-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          States, Conditions, Calls, Alignments and Properties were imported as Fabled characters, but they are reference text, not people you can put on a script. This rewrites each one as a <strong>wiki page</strong> under a parent collection and retires the character it came from. Retiring is a <em>soft</em> delete — Deleted Content can put any of them back, and the last version is in revisions. Scan first: the preview shows the exact text each page will get.
+          States, Conditions, Calls, Alignments and Properties were imported as Fabled characters, but they are reference text, not people you can put on a script. This rewrites each one as a <strong>wiki page</strong> under a parent collection and retires the character it came from. Retired characters can be restored from Deleted Content. Scan first: the preview shows the exact text each page will get.
         </p>
         <div class="act-filters">
           <input type="text" id="c2p-from" placeholder="“Appears in” value" value="Homebrew Concepts">
@@ -1019,7 +1003,7 @@
       <section class="panel">
         <h3>Curata by owner <span class="count-pill" id="sto-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Gives <strong>Curata</strong> to every character an account owns, in one press instead of 200 tick-boxes in Bulk actions. Curata also lifts a page out of <em>Partial</em>, so it stops admin-written pages being hidden for want of a tag. Safe to re-run — pages that already have it are skipped. Scan first.
+          Gives <strong>Curata</strong> to every character an account owns. Curata also lifts a page out of <em>Partial</em>. Pages that already have it are skipped. Scan first.
         </p>
         <div class="act-filters">
           <input type="text" id="sto-user" placeholder="username" value="admin">
@@ -1032,7 +1016,7 @@
       <section class="panel">
         <h3>Open tag editing <span class="count-pill" id="tgo-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Lets anyone with an account add <strong>tags</strong> to the untagged characters an account owns. Tags are the one gap a stranger can fill correctly without knowing the character, and <em>tags only</em> is the narrowest sharing there is: the save keeps the stored page and takes only the tags. Skips pages that already have tags, and pages whose owner already chose a sharing mode. Safe to re-run. Scan first.
+          Lets anyone with an account add <strong>tags</strong> to the untagged characters an account owns. Skips pages that already have tags, and pages whose owner already chose a sharing mode. Safe to re-run. Scan first.
         </p>
         <div class="act-filters">
           <input type="text" id="tgo-user" placeholder="username" value="admin">
@@ -1087,7 +1071,7 @@
       <section class="panel">
         <h3>Check tags <span class="count-pill" id="tck-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          One character at a time: the tags the AI suggests and the tags on the page are ticked. Untick the wrong ones, tick any it missed, then <strong>Save</strong>. The page itself is not changed. What you save becomes the answer key: the test "Test on the pages checked by hand" runs on, and the examples the AI is shown first.
+          One character at a time: the tags the AI suggests and the tags on the page are ticked. Untick the wrong ones, tick any it missed, then <strong>Save</strong>. The page itself is not changed. Your answers are used to score and improve the suggestions.
         </p>
         <div class="act-filters">
           <button type="button" class="small-btn" id="tck-next">Next character</button>
@@ -1105,7 +1089,7 @@
       <section class="panel">
         <h3>Nested character URLs <span class="count-pill" id="nest-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          Files every character under the set it belongs to &mdash; <strong>/c/odyssey/witcher</strong> instead of <strong>/c/witcher-odyssey</strong> &mdash; using its collection first, then its script, then the set named in &ldquo;Appears in&rdquo;, then its author. Nobody keeps a bare first-come URL, so the first Priest stops owning <strong>/c/priest</strong>. Every old link 301s to the new one forever.
+          Files every character under the set it belongs to &mdash; <strong>/c/odyssey/witcher</strong> instead of <strong>/c/witcher-odyssey</strong> &mdash; using its collection first, then its script, then the set named in &ldquo;Appears in&rdquo;, then its author. Every old link keeps working.
           <strong>Scan first:</strong> it shows what each page would become, and where each address came from, without touching anything. Re-runnable &mdash; a second pass after registering a collection only moves the pages that collection just claimed.
         </p>
         <button type="button" class="small-btn" id="nest-scan">Scan</button>
@@ -1116,7 +1100,7 @@
       <section class="panel">
         <h3>Incomplete published pages <span class="count-pill" id="noicon-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          A character now needs a <strong>name, an icon, an ability and tags</strong> before it can be published — the editor saves it as a draft and says what is missing. This finds pages that went live <em>before</em> that bar existed. <strong>Scan first:</strong> it tells you how many, and what they are short of, before anything moves. Moving them to drafts hides them from the site until their owner fills the gap; nothing is deleted, and re-publishing is one click from Bulk actions. Fabled rules pages (States, Conditions, Calls) are exempt and never appear here.
+          Published characters that are missing a name, an icon or an ability. <strong>Scan first:</strong> it shows how many, and what each is short of. Moving them to drafts hides them from the site until their owner fills the gap; nothing is deleted.
         </p>
         <button type="button" class="small-btn" id="noicon-scan">Scan</button>
         <button type="button" class="small-btn alt" id="noicon-fix" style="display:none">Move all to drafts</button>
@@ -1126,7 +1110,7 @@
       <section class="panel">
         <h3>Official characters on the wiki <span class="count-pill" id="offc-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          This wiki is for homebrew, and a page that <em>is</em> an official character duplicates one the official wiki already has, hosts art that is not ours, and takes the name from anyone writing a real homebrew character of it. The editors now refuse to make another; this finds the ones made before that. <strong>Scan first.</strong> Retiring one keeps it on every script that uses it &mdash; the roster is repointed at the official character, so the name still shows and links to the official wiki &mdash; and the page itself is <strong>soft-deleted</strong>, so it sits in Deleted pages below and can be restored. Nothing is purged and no art is removed. Characters that only <em>share</em> a name are listed separately and never touched.
+          Finds pages that are copies of official characters (same name and ability). <strong>Scan first.</strong> Retiring one keeps it on every script that uses it &mdash; the roster is repointed at the official character, so the name still shows and links to the official wiki &mdash; and the page itself is <strong>soft-deleted</strong>, so it sits in Deleted pages below and can be restored. Nothing is purged and no art is removed. Characters that only <em>share</em> a name are listed separately and never touched.
         </p>
         <button type="button" class="small-btn" id="offc-scan">Scan</button>
         <button type="button" class="small-btn alt" id="offc-fix" style="display:none">Retire them</button>
@@ -1339,8 +1323,8 @@
        handlers already show d.error and re-enable on a failed answer, so
        this one change covers all of them. */
     function failBody(r){
-      return { error: r ? 'The server answered ' + r.status + ' instead of a result. Try again in a moment.'
-                        : 'Could not reach the server. Check the connection and try again.' };
+      return { error: r ? 'Something went wrong. Try again in a moment.'
+                        : 'Could not connect. Check the connection and try again.' };
     }
     function getJSON(path){
       return fetch(path, { credentials: 'same-origin' }).then(function(r){
@@ -2005,7 +1989,7 @@
       });
     });
     $('c2p-go').addEventListener('click', function(){
-      if (!confirm('Convert these to wiki pages and retire the characters?\n\nThe characters are soft-deleted, so Deleted Content can restore any of them.')) return;
+      if (!confirm('Convert these to wiki pages and retire the characters?\n\nDeleted Content can restore any of the characters.')) return;
       var btn = this; btn.disabled = true;
       postJSON('/api/admin/concepts-to-pages', {
         from: $('c2p-from').value.trim(), parent: $('c2p-parent').value.trim(), dryRun: false
@@ -2220,7 +2204,7 @@
     function runAutotag(untagged) {
       var btns = [$('atg-score'), $('atg-untagged')];
       btns.forEach(function(b){ b.disabled = true; });
-      $('atg-list').innerHTML = '<p class="note">Asking the model about each page… this takes a little while.</p>';
+      $('atg-list').innerHTML = '<p class="note">Checking each page… this takes a little while.</p>';
       fetch('/api/admin/autotag-eval', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, untagged: untagged, checked: $('atg-checked').checked || undefined }) })
         .then(function(r){ return r.json(); })
@@ -2257,7 +2241,7 @@
     function compareAutotag() {
       var btns = [$('atg-score'), $('atg-untagged'), $('atg-compare')];
       btns.forEach(function(b){ b.disabled = true; });
-      $('atg-list').innerHTML = '<p class="note">Running the same pages three ways… thinking is slow, so this can take a few minutes.</p>';
+      $('atg-list').innerHTML = '<p class="note">Running the same pages three ways… this can take a few minutes.</p>';
       fetch('/api/admin/autotag-eval', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, compare: true, checked: $('atg-checked').checked || undefined }) })
         .then(function(r){ return r.json(); })
@@ -2468,10 +2452,9 @@
         if (!d || !d.ok) { $('thumb-list').innerHTML = '<p class="note">' + esc((d && d.error) || 'Scan failed.') + '</p>'; return; }
         thumbItems = d.items || [];
         $('thumb-count').textContent = d.missing;
-        var html = '<p class="note">' + d.withArt + ' character icons and page images; ' + d.missing + ' still need a small or full-size copy' +
-          (d.missing ? ' (' + d.r2Thumbs + ' made so far, ' + d.committed + ' committed with the repo' +
-            (d.blank ? '; ' + d.blank + ' of them stored one that came out blank' : '') + ').'
-            : '. Every image has a small version.') + '</p>';
+        var html = '<p class="note">' + d.withArt + ' character icons and page images; ' + d.missing + ' still need a smaller copy' +
+          (d.missing ? (d.blank ? ' (' + d.blank + ' came out blank).' : '.')
+            : '. Every image has one.') + '</p>';
         if (thumbItems.length) {
           html += '<ul class="note" style="max-height:220px;overflow:auto;margin:6px 0 0;padding-left:18px">' +
             thumbItems.slice(0, 200).map(function(it){
@@ -2516,7 +2499,7 @@
     $('nest-run').addEventListener('click', function(){
       var n = ($('nest-count').textContent || '').replace(/\D+/g, '') || 'every';
       if (!confirm('Give ' + n + ' character page' + (n === '1' ? '' : 's') +
-                   ' a nested URL?\n\nEvery old address keeps working: /c/{old} 301s to the new one forever. Art, comments, view history and script rosters are not touched.')) return;
+                   ' a nested URL?\n\nEvery old address keeps working. Art, comments, view history and script rosters are not touched.')) return;
       var btn = this; btn.disabled = true;
       postJSON('/api/admin/nest-urls', { dryRun: false }).then(function(res){
         btn.disabled = false;
@@ -2968,9 +2951,6 @@
         // sentence is hard to read and harder to copy on a phone.
         bits.push('<p class="note">The Discord Developer Portal → your application → OAuth2 → Redirects must contain this exact URL:</p>');
         bits.push('<p class="note"><code style="word-break:break-all;user-select:all">' + esc(d.redirectUri || '') + '</code></p>');
-        // Every hostname the site answers on is sent through that one origin
-        // before sign-in starts, so only that one URL is ever registered.
-        bits.push('<p class="note">Sign-in always runs on <strong>' + esc(d.canonicalOrigin) + '</strong>, whichever address a reader arrives on — so this stays a single entry even if the site gains another address.</p>');
         box.innerHTML = bits.join('');
       }).catch(function(){
         btn.disabled = false;
@@ -3036,7 +3016,7 @@
     /* ---- orphaned images ---- */
     $('orph-scan').addEventListener('click', function(){
       var btn = this; btn.disabled = true;
-      $('orph-list').innerHTML = '<p class="note">Scanning storage — this can take a few seconds…</p>';
+      $('orph-list').innerHTML = '<p class="note">Scanning… this can take a few seconds.</p>';
       getJSON('/api/admin/orphans').then(function(d){
         btn.disabled = false;
         var box = $('orph-list');
@@ -3125,7 +3105,7 @@
        It writes over today's files, so a run that already worked loses
        nothing. */
     $('bk-run').addEventListener('click', function(){
-      if (!confirm('Back up the whole database now?\n\nThis takes up to a minute and replaces today\'s backup files.')) return;
+      if (!confirm('Back up the wiki now?\n\nThis takes up to a minute and replaces today\'s backup files.')) return;
       var btn = this; btn.disabled = true;
       setToast('bk-run-toast', true, 'Backing up…');
       postJSON('/api/backup', {}).then(function(res){

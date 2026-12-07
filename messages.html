@@ -256,7 +256,6 @@
 
   <main class="dash-wrap">
     <h2 class="dash-h2">Messages</h2>
-    <p class="dash-sub">Private messages with other wiki members.</p>
 
     <div id="gate" class="panel" style="display:none">
       <p>You need an account to send and receive messages.
@@ -286,7 +285,7 @@
 
       <!-- thread -->
       <div class="panel" id="thread-pane">
-        <div id="thread-placeholder" class="empty-note">Pick a conversation on the left, or start a new one.</div>
+        <div id="thread-placeholder" class="empty-note">Pick a conversation, or start a new one.</div>
         <div id="thread" style="display:none">
           <div class="thread-head">
             <button class="mini-btn back-btn" id="back-btn" type="button">← Back</button>
@@ -486,7 +485,7 @@
 
       $('thread-msgs').innerHTML = msgs.length
         ? threadHtml(msgs)
-        : '<div class="empty-note" style="text-align:center">No messages yet. Say hello!</div>';
+        : '<div class="empty-note" style="text-align:center">No messages yet.</div>';
 
       $('thread-placeholder').style.display = 'none';
       $('thread').style.display = 'block';

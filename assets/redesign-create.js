@@ -79,7 +79,7 @@
        they were folded away behind a summary that never auto-opened for them
        either — `openAdvancedIfFilled` skips file inputs, so a character that
        already HAD alt art still showed a shut panel. */
-    { key: 'basics',   title: 'Basics',   sub: 'name, team, ability, quote and art',
+    { key: 'basics',   title: 'Basics',   
       /* tokenArt is the first id inside the Printable token slot, which sits
          with the art it belongs to — folded into Advanced Options it would
          repeat the alternate-art mistake this comment block describes. */
@@ -88,14 +88,14 @@
        Advanced Options with the jinxes — the wrong place for the control
        that decides what the page's Related section shows. It is page
        content, so it files under Page. */
-    { key: 'the-page', title: 'Page',     sub: 'what readers see on the wiki page',
+    { key: 'the-page', title: 'Page',     
       ids: ['lede', 'bullets', 'howto', 'callout', 'examples', 'tips',
             'bluffing-fld', 'bluffing', 'fighting-fld', 'fighting', 'appears',
             'related-fld'] },
     /* `curata-fld` is edit.html only, and only drawn for a page that has the
        Curata mark. It sits with the tags because that is where the wreath is
        drawn on the page itself — the end of the /c/ page's Tags row. */
-    { key: 'tags',     title: 'Tags',     sub: 'how readers find it',
+    { key: 'tags',     title: 'Tags',     
       ids: ['tag-picker', 'tags', 'curata-fld', 'mega-fld'] },
     /* Sharing is a section of its own rather than another fieldset swept into
        Advanced Options. Buried under a summary reading "credits, jinxes,
@@ -103,7 +103,7 @@
        else may touch the page was effectively unfindable, and the page's own
        history had nowhere to be linked from at all. `hist-fld` is edit.html
        only: a page being created has no history yet. */
-    { key: 'sharing',  title: 'Sharing',  sub: 'who else may edit, and every change so far',
+    { key: 'sharing',  title: 'Sharing',  
       ids: ['publicEdit', 'hist-fld'] }
   ];
   var ADVANCED_FIELD_IDS = ['pronunciation', 'ipa', 'respelling',
@@ -168,8 +168,7 @@
     wrap.id = 'sec-' + g.key;
     wrap.innerHTML =
       '<div class="rsec-head"><h3 class="rsec-title">' + g.title + '</h3>' +
-      '<span class="rsec-rule"></span>' +
-      '<span class="rsec-sub">' + g.sub + '</span></div>';
+      '<span class="rsec-rule"></span></div>';
     card.appendChild(wrap);
     buckets[g.key].forEach(function (n) { wrap.appendChild(n); });
   });

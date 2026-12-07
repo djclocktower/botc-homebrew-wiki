@@ -365,14 +365,13 @@
   --bg-b0801e-a22:rgba(176,128,30,.22); --bg-b4a078-a50:rgba(180,160,120,.5); --bg-b8952a:#b8952a;
   --bg-bda89a-a10:rgba(189,168,154,.1); --bg-c8a24a:#c8a24a; --bg-c9bda3:#c9bda3;
   --bg-cba046-a30:rgba(203,160,70,.3); --bg-cdb488:#cdb488; --bg-d6c496:#d6c496;
-  --bg-d6c496-a20:rgba(214,196,150,.2); --bg-d8b24a:#d8b24a; --bg-d8b6ff:#d8b6ff; --bg-d8c9a4:#d8c9a4;
-  --bg-ded3bd:#ded3bd; --bg-dff0e2:#dff0e2; --bg-e0d5bf:#e0d5bf; --bg-e7d3d3:#e7d3d3; --bg-e8c98a:#e8c98a;
-  --bg-e8dfc8:#e8dfc8; --bg-e8e0cc:#e8e0cc; --bg-e9e2d0:#e9e2d0; --bg-e9eefb:#e9eefb;
-  --bg-ece1c8-a07:rgba(236,225,200,.07); --bg-ece1c8-a09:rgba(236,225,200,.09);
-  --bg-ece1c8-a10:rgba(236,225,200,.1); --bg-ece1c8-a12:rgba(236,225,200,.12);
-  --bg-ece1c8-a20:rgba(236,225,200,.2); --bg-ece3d2:#ece3d2; --bg-efe2c2:#efe2c2; --bg-efe6cf:#efe6cf;
-  --bg-efe6d0:#efe6d0; --bg-efe7d3:#efe7d3; --bg-f0caca:#f0caca; --bg-f0e8d5:#f0e8d5;
-  --bg-f0e8d5-a06:rgba(240,232,213,.06); --bg-f0e8d5-a13:rgba(240,232,213,.13);
+  --bg-d6c496-a20:rgba(214,196,150,.2); --bg-d8b6ff:#d8b6ff; --bg-d8c9a4:#d8c9a4; --bg-ded3bd:#ded3bd;
+  --bg-dff0e2:#dff0e2; --bg-e0d5bf:#e0d5bf; --bg-e7d3d3:#e7d3d3; --bg-e8c98a:#e8c98a; --bg-e8dfc8:#e8dfc8;
+  --bg-e8e0cc:#e8e0cc; --bg-e9e2d0:#e9e2d0; --bg-e9eefb:#e9eefb; --bg-ece1c8-a07:rgba(236,225,200,.07);
+  --bg-ece1c8-a09:rgba(236,225,200,.09); --bg-ece1c8-a10:rgba(236,225,200,.1);
+  --bg-ece1c8-a12:rgba(236,225,200,.12); --bg-ece1c8-a20:rgba(236,225,200,.2); --bg-ece3d2:#ece3d2;
+  --bg-efe2c2:#efe2c2; --bg-efe6cf:#efe6cf; --bg-efe6d0:#efe6d0; --bg-efe7d3:#efe7d3; --bg-f0caca:#f0caca;
+  --bg-f0e8d5:#f0e8d5; --bg-f0e8d5-a06:rgba(240,232,213,.06); --bg-f0e8d5-a13:rgba(240,232,213,.13);
   --bg-f0e8d5-a14:rgba(240,232,213,.14); --bg-f0e8d5-a18:rgba(240,232,213,.18);
   --bg-f0e8d5-a45:rgba(240,232,213,.45); --bg-f0e8d5-a55:rgba(240,232,213,.55); --bg-f2f6fc:#f2f6fc;
   --bg-f3ead4:#f3ead4; --bg-f3ead4-a05:rgba(243,234,212,.05); --bg-f3efe5-a08:rgba(243,239,229,.08);
@@ -426,9 +425,9 @@
   --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd; --fg-f3ead4:#f3ead4; --fg-f4ead2:#f4ead2; --fg-f6ead2:#f6ead2;
   --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f6efe2:#f6efe2; --fg-f7ecd0:#f7ecd0; --fg-ff9d9d:#ff9d9d;
   --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad; --fg-fff:#fff; --sh-b79c6f-a75:rgba(183,156,111,.75);
-  --sh-d8b24a-a25:rgba(216,178,74,.25); --sh-f3ead4-a35:rgba(243,234,212,.35);
-  --sh-fff-a20:rgba(255,255,255,.2); --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3);
-  --sh-fff-a35:rgba(255,255,255,.35); --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
+  --sh-f3ead4-a35:rgba(243,234,212,.35); --sh-fff-a20:rgba(255,255,255,.2);
+  --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3); --sh-fff-a35:rgba(255,255,255,.35);
+  --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -518,9 +517,9 @@
   --bg-b0801e-a18:rgba(193,141,33,.18); --bg-b0801e-a22:rgba(193,141,33,.22);
   --bg-b4a078-a50:rgba(212,174,224,.11); --bg-b8952a:#4d3e13; --bg-bda89a-a10:rgba(212,174,224,.022);
   --bg-c8a24a:#4e3d18; --bg-c9bda3:#4d2359; --bg-cba046-a30:rgba(186,143,52,.15); --bg-cdb488:#51245e;
-  --bg-d6c496:#492254; --bg-d6c496-a20:rgba(212,174,224,.044); --bg-d8b24a:#3b2f0f; --bg-d8b6ff:#411b6c;
-  --bg-d8c9a4:#462151; --bg-ded3bd:#40204a; --bg-dff0e2:#371f3f; --bg-e0d5bf:#3f2049; --bg-e7d3d3:#3e1f48;
-  --bg-e8c98a:#3e2e0f; --bg-e8dfc8:#3b1e43; --bg-e8e0cc:#3a1f43; --bg-e9e2d0:#391e41; --bg-e9eefb:#392041;
+  --bg-d6c496:#492254; --bg-d6c496-a20:rgba(212,174,224,.044); --bg-d8b6ff:#411b6c; --bg-d8c9a4:#462151;
+  --bg-ded3bd:#40204a; --bg-dff0e2:#371f3f; --bg-e0d5bf:#3f2049; --bg-e7d3d3:#3e1f48; --bg-e8c98a:#3e2e0f;
+  --bg-e8dfc8:#3b1e43; --bg-e8e0cc:#3a1f43; --bg-e9e2d0:#391e41; --bg-e9eefb:#392041;
   --bg-ece1c8-a07:rgba(212,174,224,.015); --bg-ece1c8-a09:rgba(212,174,224,.02);
   --bg-ece1c8-a10:rgba(212,174,224,.022); --bg-ece1c8-a12:rgba(212,174,224,.026);
   --bg-ece1c8-a20:rgba(212,174,224,.044); --bg-ece3d2:#381d40; --bg-efe2c2:#391e41; --bg-efe6cf:#371e3f;
@@ -2404,11 +2403,6 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
   filter: drop-shadow(0 4px 10px rgba(0,0,0,.45));
 }
 @media (max-width: 640px) { .hero-skull { height: 3.1em; } }
-.landing-intro {
-  font-size: clamp(1rem, 1.6vw, 1.12rem);
-  color: var(--fg-ece1c8-a85); line-height: 1.55;
-  max-width: 900px; margin: 0 auto 1.4em;
-}
 .landing-stats {
   display: inline-block;
   /* Roboto, like every label that used to ask for Oswald. Oswald never loaded
@@ -3350,7 +3344,6 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 
 /* Credits card */
 .sv-credits { margin-bottom: 16px; }
-.sv-credits-sub { font-size: .82rem; color: var(--ink); opacity: .7; margin: 0 0 8px; }
 .sv-credits-list { list-style: none; margin: 0; padding: 0; }
 .sv-credits-list li { position: static; padding: 4px 0; border-bottom: 1px solid var(--bd-b4a078-a25); font-size: .95rem; }
 .sv-credits-list li::before { display: none; }
@@ -4416,7 +4409,7 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .sv-tagline, .script-desc, .script-meta-line,
 .sv-boot-list li,
 .sv-night-reminder, .sv-night-empty,
-.sv-credits-sub, .script-missing,
+.script-missing,
 /* And a character page's almanac, which had it just as badly: the ability,
    the flavour line, the summary bullets, the how-to-run paragraphs, the
    examples, the tips. Scoped to the parchment because that IS the almanac —

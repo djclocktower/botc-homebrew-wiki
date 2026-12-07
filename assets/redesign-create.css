@@ -32,10 +32,6 @@ html.create-redesign .rsec-rule {
   flex: 1; height: 0; border-top: 1px solid var(--parch-frame);
   opacity: .55; transform: translateY(-2px);
 }
-html.create-redesign .rsec-sub {
-  font-family: 'EB Garamond', serif; font-style: italic;
-  font-size: .84rem; color: var(--fg-726348); white-space: nowrap;
-}
 
 /* ---------- hints: small italic line under the label text ---------- */
 html.create-redesign .fld .hint {
@@ -177,7 +173,6 @@ html.create-redesign #preview {
      sit in two ~150px columns on a phone. Restore the intent here. */
   html.create-redesign .row2 { grid-template-columns: 1fr; }
   html.create-redesign #preview { height: 70vh; min-height: 0; }
-  html.create-redesign .rsec-sub,
   html.create-redesign details.advanced > summary .adv-sub { display: none; }
 }
 

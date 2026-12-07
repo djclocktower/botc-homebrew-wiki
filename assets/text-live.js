@@ -313,9 +313,8 @@
     bar = document.createElement('div');
     bar.className = 'te-live-bar te-live-ui';
     bar.innerHTML =
-      '<span class="te-live-dot" aria-hidden="true"></span>' +
       '<span class="te-live-title">Text editing</span>' +
-      '<span class="te-live-note" id="te-live-note">reading the site…</span>' +
+      '<span class="te-live-note" id="te-live-note">loading…</span>' +
       '<button class="te-live-undo" type="button" hidden>Undo</button>' +
       '<a class="te-live-link" href="/text-editor">All text</a>' +
       '<button class="te-live-off" type="button">Turn off</button>';
@@ -330,7 +329,7 @@
   }
 
   function idleNote() {
-    if (index) note(index.all.length + ' strings · double-click any wording');
+    if (index) note('double-click any wording');
   }
 
   /* ---- the editor ------------------------------------------------- */
@@ -393,7 +392,6 @@
       '</div>' +
       '<div class="te-live-fields">' + rows + '</div>' +
       '<p class="te-live-hint">' +
-        (fields.length > 1 ? 'Links and buttons are separate pieces, so each keeps working. ' : '') +
         'Empty a box to remove that wording. Ctrl+Enter saves.' +
       '</p>' +
       '<div class="te-live-acts">' +
@@ -698,9 +696,9 @@
     if (!active) return Promise.resolve();
     return loadScanner().then(function (TS) {
       if (!TS) { note('could not read the site’s files'); return; }
-      note('reading the site…');
+      note('loading…');
       return TS.scan({
-        onProgress: function (done, total) { note('reading the site… ' + done + '/' + total); }
+        onProgress: function (done, total) { note('loading… ' + done + '/' + total); }
       }).then(function (res) {
         TS.saveCatalog(res.entries);
         if (!setIndex(res.entries)) return;

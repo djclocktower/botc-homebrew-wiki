@@ -112,7 +112,7 @@
           '<button type="button" class="pp-btn pp-back-one" hidden>Put it back</button>' +
           '<button type="button" class="pp-btn pp-back-all">Put everything back</button>' +
         '</div>' +
-        '<p class="pp-phone-note" hidden>Phones always get the tidy one-column page, so moved parts sit where the page puts them here. Switch to Desktop to move things.</p>' +
+        '<p class="pp-phone-note" hidden>Phones always show one column. Switch to Desktop to move things.</p>' +
         '<div class="pp-view"><iframe class="pp-frame" title="Live preview of the page"></iframe></div>' +
       '</div>';
     var view = host.querySelector('.pp-view');

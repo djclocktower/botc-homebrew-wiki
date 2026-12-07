@@ -91,28 +91,18 @@
     <div id="tool" style="display:none">
       <h2 class="norm-h2">Standardize character icons</h2>
       <p class="norm-sub">
-        Re-fits every published character's art onto the standard <strong>591&times;591</strong> frame:
-        it trims the empty transparent space around each figure, then scales and centers it so every icon
-        appears at the size the official icons do &mdash; on the wiki, and in the official script tool,
-        which prints a script's icons at whatever size the file's own margin gives them. Art already on
-        the standard is skipped, so a re-run only touches what has changed. <strong>Icons somebody placed
-        by hand are left alone</strong> &mdash; art already on the 591 frame at a size or position the wiki's
-        automatic fitting never produced (Adjust by hand, Icon Forge) counts as a choice, not a mistake.
-        The original art is replaced with the standardized version in storage; the site updates as soon
-        as the run finishes.
+        Makes every character icon the same size as the official ones. Icons already the right size are skipped. <strong>Icons somebody placed by hand are left alone.</strong> The old art is replaced.
       </p>
 
       <div class="warn">
-        <strong>Before you start:</strong> make sure the wiki is <em>unlocked</em> (a lock blocks uploads).
-        This changes art for every character at once. It's safe to re-run, and you can cancel at any time.
-        Nightly backups keep 30&nbsp;days of history if you ever need to compare.
+        <strong>Before you start:</strong> unlock the wiki. This changes art for every character.
       </div>
 
       <section class="panel">
         <h3>Run</h3>
         <label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;cursor:pointer">
           <input type="checkbox" id="resetPlaced" style="width:17px;height:17px;margin:2px 0 0;flex:none">
-          <span>Also reset icons placed by hand to the standard <span class="norm-sub" style="display:block;margin:2px 0 0">Off, every icon a person sized or positioned themselves keeps that. On, everything is re-fitted, which undoes those choices.</span></span>
+          <span>Also reset icons placed by hand to the standard <span class="norm-sub" style="display:block;margin:2px 0 0">Undoes sizes and positions set by hand.</span></span>
         </label>
         <div class="btn-row">
           <button class="btn" id="start" type="button">Standardize all icons</button>
