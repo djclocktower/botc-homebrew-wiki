@@ -92,3 +92,10 @@ crons = ["0 6 * * *"]
 # ---- Workers AI (tag suggestions, worker/autotag.js) ----
 [ai]
 binding = "AI"
+
+# ---- Worker logs ----
+# Keeps what the Worker prints (every crash is logged with its address and
+# error) so an outage can be looked up afterwards: Cloudflare dashboard ->
+# Workers -> botc-homebrew-wiki -> Logs. Without this nothing is kept.
+[observability]
+enabled = true
