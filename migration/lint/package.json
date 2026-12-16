@@ -1,0 +1,12 @@
+{
+  "name": "botc-wiki-lint",
+  "private": true,
+  "description": "Dev-only checks. Lives here, not at the repo root, so the deploy never installs it.",
+  "type": "module",
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0",
+    "typescript": "5.9.3"
+  }
+}

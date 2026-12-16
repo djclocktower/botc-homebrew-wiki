@@ -2484,7 +2484,6 @@ function galleryOf(v) {
   const id = String(v == null || v === '' ? 'starlit' : v);
   return Object.prototype.hasOwnProperty.call(GALLERIES, id) ? GALLERIES[id] : null;
 }
-const GALLERY_PREFIXES = Object.values(GALLERIES).map(g => g.prefix);
 // The textures every gallery shipped with: committed files, never deleted.
 const GALLERY_SEED_TEX = 'starlit/tex/';
 const STARLIT_IMAGE_BYTES = 4 * 1024 * 1024;   // a layer or a texture, before base64
@@ -4292,7 +4291,6 @@ function creditHas(value, names) {
    /api/page. `data IS NOT NULL` first keeps a NULL blob out of instr()
    rather than letting it make the whole clause NULL. */
 const CREDIT_UNLINKED_SQL = `(data IS NOT NULL AND instr(data, '"creditUnlinked":true') > 0)`;
-const CREDIT_LINKED_SQL = `(NOT ${CREDIT_UNLINKED_SQL})`;
 const CREDIT_DISOWNED_COUNT = `SUM(CASE WHEN ${CREDIT_UNLINKED_SQL} THEN 1 ELSE 0 END)`;
 
 /* The version of the "who owns this name" rule, salted into every edge-cache
@@ -4527,6 +4525,15 @@ async function bumpView(env, request, type, slug) {
 }
 
 // ---- ownership: may this session edit this row? ----
+/** @typedef {import('./types').Session} Session */
+/** @typedef {import('./types').PageRow} PageRow */
+/** @typedef {import('./types').PageData} PageData */
+/** @typedef {import('./types').ContentType} ContentType */
+/** @typedef {import('./types').PublicEdit} PublicEdit */
+/** @typedef {import('./types').EditMode} EditMode */
+/** @typedef {import('./types').EditPermission} EditPermission */
+
+/** @param {Session | null | undefined} sess @param {PageRow} row */
 function canEditRow(sess, row) {
   if (!sess) return false;
   if (sess.isAdmin) return true;
@@ -4573,14 +4580,17 @@ function canEditRow(sess, row) {
    owner — that is every page tagged before this rule existed.
    defaultTagsOpen() is the whole rule; editPermission() and the editor read
    it, nothing is stored for it. */
+/** @type {Record<string, 1>} */
 const PUBLIC_EDIT_MODES = { all: 1, 'all-but-ability': 1, tags: 1, suggest: 1, approved: 1 };
 const PUBLIC_EDIT_CLOSED = 'closed';
 // Modes that only mean something on a character (the other two page types
 // have no ability and no tags). On a script or collection they read as closed.
+/** @type {Record<string, 1>} */
 const CHARACTER_ONLY_MODES = { tags: 1, 'all-but-ability': 1 };
+/** @param {PageData | null | undefined} d @returns {EditMode} */
 function publicEditMode(d) {
   const v = d && d.publicEdit;
-  return (typeof v === 'string' && PUBLIC_EDIT_MODES[v]) ? v : '';
+  return (typeof v === 'string' && PUBLIC_EDIT_MODES[v]) ? /** @type {EditMode} */ (v) : '';
 }
 /* What a save may store. 'closed' is the owner's explicit "Only me" and is
    kept on every type: on a character it switches the tags-open default off,
@@ -4589,14 +4599,16 @@ function publicEditMode(d) {
    stored — "not set" — never does. A character-only mode on a script or
    collection becomes its nearest equivalent rather than a word their editors
    never offered. */
+/** @param {unknown} v @param {ContentType} [type] @returns {PublicEdit} */
 function sanitizePublicEdit(v, type) {
   if (typeof v !== 'string') return '';
   const character = !type || type === 'character';
   if (v === PUBLIC_EDIT_CLOSED) return PUBLIC_EDIT_CLOSED;
   if (!PUBLIC_EDIT_MODES[v]) return '';
   if (!character && CHARACTER_ONLY_MODES[v]) return v === 'all-but-ability' ? 'all' : '';
-  return v;
+  return /** @type {PublicEdit} */ (v);
 }
+/** @param {ContentType} type @param {PageData | null | undefined} d */
 function defaultTagsOpen(type, d) {
   if (type !== 'character' || !d) return false;
   if (publicEditMode(d) || d.publicEdit === PUBLIC_EDIT_CLOSED) return false;
@@ -4606,6 +4618,7 @@ function defaultTagsOpen(type, d) {
 /* The mode in force: what the owner stored, or the default when they stored
    nothing. Ignores the draft / protected / deleted gates, which are
    editPermission()'s. */
+/** @param {ContentType} type @param {PageData | null | undefined} d @returns {EditMode} */
 function effectivePublicEdit(type, d) {
   return publicEditMode(d) || (defaultTagsOpen(type, d) ? 'tags' : '');
 }
@@ -4736,7 +4749,7 @@ async function sharedParentPages(env) {
   const rows = [];
   try {
     // Collections first: see the precedence note above.
-    for (const type of ['collection', 'script']) {
+    for (const type of /** @type {const} */ (['collection', 'script'])) {
       const { results } = await env.DB.prepare(
         `SELECT slug, owner_id, status, data FROM ${CONTENT[type].table}
          WHERE status IS NOT 'deleted' AND owner_id IS NOT NULL AND data LIKE ?`
@@ -5047,6 +5060,7 @@ function publicEditTooBig(o) {
   try { return JSON.stringify(o).length > PUBLIC_EDIT_MAX_BYTES; } catch { return true; }
 }
 
+/** @param {import('./types').Env} env @param {Session | null | undefined} sess @param {ContentType} type @param {PageRow | null | undefined} row @returns {Promise<EditPermission>} */
 async function editPermission(env, sess, type, row) {
   if (!sess || !row) return '';
   if (canEditRow(sess, row)) return 'owner';
@@ -5144,6 +5158,7 @@ async function canEditPageArt(env, sess, type, row) {
 /* 'suggest' is not write access: it is permission to PROPOSE a version
    (POST /api/suggest). Every save handler asks this before writing, so a mode
    that is not a writing mode can never be mistaken for one. */
+/** @param {EditPermission} perm */
 function permCanWrite(perm) {
   return perm === 'owner' || perm === 'approved' || perm === 'all' ||
     perm === 'all-but-ability' || perm === 'tags';
@@ -5985,37 +6000,6 @@ function pageAddressKey(d, fallback) {
   return c || fallback;
 }
 
-// Move one R2 object. Returns false when there was nothing there (art that
-// still lives in the committed assets/art/ folder, for instance).
-async function moveR2Object(env, fromKey, toKey) {
-  if (!env.ART) return false;
-  const obj = await env.ART.get(fromKey).catch(() => null);
-  if (!obj) return false;
-  const body = await obj.arrayBuffer();
-  await env.ART.put(toKey, body, {
-    httpMetadata: obj.httpMetadata,
-    customMetadata: obj.customMetadata
-  });
-  await env.ART.delete(fromKey).catch(() => { /* the copy is what matters */ });
-  return true;
-}
-
-// Rewrite art paths that carry the old slug: 'art/old.png',
-// 'art/old-alt.png', 'art/old-alt2.png', 'art/old-token.png' and the absolute
-// image URLs built from them. Anchored on the character's own slug so
-// 'art/oldest.png' is never touched.
-function retargetArtPaths(obj, from, to) {
-  const re = new RegExp('art/' + from + '(?=[-.])', 'g');
-  for (const k of ['art', 'image', 'artAlt', 'imageAlt', 'artAlt2', 'imageAlt2', 'token', 'tokenImage']) {
-    if (typeof obj[k] === 'string') obj[k] = obj[k].replace(re, 'art/' + to);
-  }
-  // The Alternate Almanac's own icon.
-  const alm = obj.almanacAlt;
-  if (alm && typeof alm === 'object') {
-    for (const k of ['art', 'image']) if (typeof alm[k] === 'string') alm[k] = alm[k].replace(re, 'art/' + to);
-  }
-}
-
 // ===================== CHARACTER ADDRESSES =====================
 //
 // A character has an IDENTITY and an ADDRESS, and they are two different
@@ -6027,10 +6011,8 @@ function retargetArtPaths(obj, from, to) {
 // Everything that points AT a character points at the identity — comments,
 // page_views, revisions, activity_log, script rosters, collection
 // include/exclude, profile pins, the art objects in R2. So renaming a page is
-// an address change and nothing else, which is why renameCharacter() below is
-// a few lines instead of the twelve-target migration it used to be, and why a
-// new feature can store a character reference without registering itself
-// anywhere.
+// an address change and nothing else, and a new feature can store a character
+// reference without registering itself anywhere.
 //
 // The two namespaces cannot collide, because an address always carries a slash
 // and an identity never does. /c/{one-segment} is therefore always an identity
@@ -6374,163 +6356,6 @@ async function resolveCharacterPath(env, key) {
   }
   if (!row) return null;
   return { row, canonical: charAddress(row) };
-}
-
-// Move a character from one slug to another, taking everything that points at
-// it along: comments, view counts, revisions, the activity log, admin page
-// protection, its art in R2, and the slug lists inside scripts, collections
-// and profile pins. Callers must have checked ownership and that `to` is free.
-// Reports whether the art actually moved — art that is not in R2 (the
-// bulk-imported pages point at committed files) keeps its old path.
-//
-// NOTE: identities do not move any more — an ordinary rename is an address
-// change (setCharAddress) and never comes through here. This is kept for the
-// one case that still moves a primary key: an admin deliberately re-keying a
-// row. Everything it does is still correct, it is simply no longer on the
-// path a creator's rename takes.
-async function renameCharacter(env, from, to) {
-  let artMoved = false;
-  await env.DB.prepare('UPDATE characters SET slug=? WHERE slug=?').bind(to, from).run();
-
-  // Per-page satellite tables. Each is optional (created on first use), and a
-  // missing one must not strand a rename that already moved the page.
-  const moves = [
-    ['UPDATE comments SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE OR REPLACE page_views SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE revisions SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE activity_log SET entity_slug=? WHERE entity_type=? AND entity_slug=?', ['character']],
-    // Readers' bookmarks are keyed on the identity, which is exactly what is
-    // moving here. OR REPLACE: an account that had somehow saved both keys
-    // keeps one row rather than tripping the primary key.
-    ['UPDATE OR REPLACE favorites SET slug=? WHERE entity_type=? AND slug=?', ['character']]
-  ];
-  for (const [sql, extra] of moves) {
-    try { await env.DB.prepare(sql).bind(to, ...extra, from).run(); }
-    catch { /* table not created yet, or column absent on an old row set */ }
-  }
-  // Admin page protection follows the page.
-  try {
-    await env.DB.prepare('UPDATE OR REPLACE settings SET key=? WHERE key=?')
-      .bind(protectKey('character', to), protectKey('character', from)).run();
-  } catch { /* not protected */ }
-
-  // Art: move the R2 objects so /assets/art/{new}.png resolves, then point
-  // the stored paths at them. Art that is not in R2 (committed files) stays
-  // where it is and keeps its old path.
-  const d = await env.DB.prepare('SELECT data FROM characters WHERE slug=?').bind(to).first().catch(() => null);
-  let entry = d ? parseData(d) : null;
-  if (entry) {
-    // The editors always write .png, but an imported page may carry another
-    // extension, so try what the row actually points at as well.
-    const keys = new Set(['art/' + from + '.png',
-      'art/' + from + '-alt.png', 'art/' + from + '-alt2.png', 'art/' + from + '-token.png',
-      'art/' + from + '-alm.png']);
-    /* Any suffixed art file, not just the two the editors write.
-       retargetArtPaths below rewrites 'art/{from}' before ANY '-' or '.',
-       so a stored path this loop failed to move was rewritten to a file
-       that had not moved: a legacy row pointing at 'art/vampire-good.png'
-       came out of a rename pointing at 'art/{new}-good.png', which does
-       not exist. Move whatever the row actually names. */
-    const alm = entry.almanacAlt && typeof entry.almanacAlt === 'object' ? entry.almanacAlt : {};
-    for (const k of ['art', 'artAlt', 'artAlt2', 'token', 'alm']) {
-      const raw = k === 'alm' ? alm.art : entry[k];
-      const v = typeof raw === 'string'
-        ? raw.replace(/^\/+/, '').replace(/^assets\//, '') : '';
-      if (v.startsWith('art/' + from + '.') || v.startsWith('art/' + from + '-')) keys.add(v);
-    }
-    for (const key of keys) {
-      if (await moveR2Object(env, key, key.replace('art/' + from, 'art/' + to))) artMoved = true;
-    }
-    entry.slug = to;
-    entry.page = 'c/' + to + '.html';
-    if (artMoved) retargetArtPaths(entry, from, to);
-    await env.DB.prepare('UPDATE characters SET data=? WHERE slug=?')
-      .bind(JSON.stringify(entry), to).run();
-  }
-
-  // Scripts list their roster by slug; collections keep manual include/exclude
-  // slug lists. Rewrite the ones that named this page, or it silently drops
-  // out of every script it was on.
-  await rewriteSlugRefs(env, from, to);
-  await rewriteProfilePins(env, from, to);
-
-  // Remember the old address. Renaming A->B->C leaves both A and B pointing
-  // at C rather than a chain, and a slug that is now a live page again can no
-  // longer be a redirect.
-  await ensureRedirectsTable(env);
-  await env.DB.prepare(
-    `INSERT INTO redirects (entity_type, from_slug, to_slug) VALUES ('character',?,?)
-     ON CONFLICT(entity_type, from_slug) DO UPDATE SET to_slug=excluded.to_slug`
-  ).bind(from, to).run();
-  await env.DB.prepare(
-    "UPDATE redirects SET to_slug=? WHERE entity_type='character' AND to_slug=?"
-  ).bind(to, from).run();
-  await env.DB.prepare(
-    "DELETE FROM redirects WHERE entity_type='character' AND from_slug=?"
-  ).bind(to).run();
-  return { artMoved };
-}
-
-// Rewrite a character slug wherever another page stores it as a reference.
-async function rewriteSlugRefs(env, from, to) {
-  const swap = list => {
-    if (!Array.isArray(list)) return { list, changed: false };
-    let changed = false;
-    const out = list.map(x => {
-      if (String(x) !== from) return x;
-      changed = true;
-      return to;
-    });
-    return { list: out, changed };
-  };
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT slug, data FROM scripts WHERE data LIKE ?"
-    ).bind('%"' + from + '"%').all();
-    for (const row of results || []) {
-      const d = parseData(row);
-      const r = swap(d.characters);
-      if (!r.changed) continue;
-      d.characters = r.list;
-      await env.DB.prepare('UPDATE scripts SET data=? WHERE slug=?')
-        .bind(JSON.stringify(d), row.slug).run();
-    }
-  } catch { /* leave scripts alone rather than fail the rename */ }
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT slug, data FROM collections WHERE data LIKE ?"
-    ).bind('%"' + from + '"%').all();
-    for (const row of results || []) {
-      const d = parseData(row);
-      let changed = false;
-      for (const k of ['include', 'exclude']) {
-        const r = swap(d[k]);
-        if (r.changed) { d[k] = r.list; changed = true; }
-      }
-      if (!changed) continue;
-      await env.DB.prepare('UPDATE collections SET data=? WHERE slug=?')
-        .bind(JSON.stringify(d), row.slug).run();
-    }
-  } catch { /* same */ }
-}
-
-// Pinned pages on a creator profile are {type, slug} pairs.
-async function rewriteProfilePins(env, from, to) {
-  try {
-    const { results } = await env.DB.prepare(
-      'SELECT id, profile_json FROM users WHERE profile_json LIKE ?'
-    ).bind('%"' + from + '"%').all();
-    for (const u of results || []) {
-      const extra = parseProfileExtra(u);
-      let changed = false;
-      for (const p of extra.pinned) {
-        if (p && p.type === 'character' && p.slug === from) { p.slug = to; changed = true; }
-      }
-      if (!changed) continue;
-      await env.DB.prepare('UPDATE users SET profile_json=? WHERE id=?')
-        .bind(packProfileExtra(extra), u.id).run();
-    }
-  } catch { /* pins are cosmetic; never fail a rename over them */ }
 }
 
 // ---- Curata inheritance ----
@@ -8896,24 +8721,6 @@ async function officialNameMap(env, origin) {
   return m;
 }
 
-// The two registries [[Character Name]] resolves through, set together
-// because the ORDER between them is the rule: an official character beats a
-// homebrew page of the same name (see setOfficialNames in render-wiki.js).
-// Setting the char links without the roster would quietly send [[Imp]] to
-// whichever homebrew Imp this wiki happens to hold, so they go in one call.
-// The /c/ route is the exception and does not need it: Render.setOfficialNames
-// forwards into the engine, and that route already calls it for the jinx box.
-//
-// Answers false when either registry is missing (links null, or the official
-// roster failed to load): the page still renders, but the caller must keep it
-// out of the shared SSR cache, or the degraded links are served for a week.
-async function setWikiTextRegistries(env, origin, links) {
-  const officialNames = await officialNameMap(env, origin).catch(() => ({}));
-  WikiRender.setCharLinks(links || {});
-  WikiRender.setOfficialNames(officialNames);
-  return !!links && Object.keys(officialNames).length > 0;
-}
-
 // Jinxes between two OFFICIAL characters (assets/official-jinxes.json). An
 // opt-in layer on /jinxes rather than part of the default picture: the
 // homebrew map reads fine without them. Cached per isolate.
@@ -9467,7 +9274,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
 
   const pagesHTML = WikiRender.renderPageLinks(wikiPages, { linkRoot: '../' });
   // The two registries [[Name]] resolves through, set together and with no
-  // suspension before the render (see setWikiTextRegistries).
+  // suspension before the render: official names first, then this wiki's.
   WikiRender.setCharLinks(links || {});
   WikiRender.setOfficialNames(officialNames);
   const boxesHTML = WikiRender.renderBoxes(d.customBoxes, { linkRoot: '../' });
@@ -12790,10 +12597,9 @@ const app = {
       if (!row) return jsonResponse({ error: 'Not found' }, { status: 404 });
       const sess = await getSession(env, request);
       const owns = canEditRow(sess, row);
-      // 'owner' | 'approved' | 'all' | 'tags' | '': what this reader may
-      // actually change, which is what the editor needs before it offers them
-      // a form.
-      const mode = owns ? 'owner' : await editPermission(env, sess, type, row);
+      // An EditPermission: what this reader may actually change, which is what
+      // the editor needs before it offers them a form.
+      const mode = owns ? 'owner' : await editPermission(env, sess, /** @type {ContentType} */ (type), row);
       const editable = !!mode;
       // Tags open because the owner chose nothing (defaultTagsOpen), not
       // because they opened them — the editor words its banner on it.
@@ -15958,7 +15764,7 @@ const app = {
            uploaded on their behalf, so the credited name must not resolve to
            the uploader's account. Owner-only for the same reason curataOptOut
            is: it decides whose work the page is said to be, and a guest
-           editing an opened page has no say in that. See CREDIT_LINKED_SQL. */
+           editing an opened page has no say in that. See CREDIT_UNLINKED_SQL. */
         setCreditUnlinked(c, stored, perm);
         if (perm === 'owner') await keepUploaderEditing(env, c, existing ? existing.owner_id : sess.userId, stored);
         c.jinxes = sanitizeJinxes(c.jinxes);

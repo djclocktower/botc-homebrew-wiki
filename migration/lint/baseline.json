@@ -1,0 +1,10 @@
+{
+  "complexity": 152,
+  "max-depth": 19,
+  "max-lines-per-function": 55,
+  "max-nested-callbacks": 72,
+  "max-params": 68,
+  "no-empty": 112,
+  "no-unused-vars": 5,
+  "types": 3514
+}

@@ -222,6 +222,10 @@ Key dynamic behavior:
 
 ```
 worker/worker.js       The Worker: data endpoints, auth, SSR, uploads, backup cron
+worker/types.d.ts      The shapes the Worker's rules are written against
+                       (page types, edit modes, permissions). Types only;
+                       nothing in it ships. Functions name them in a JSDoc
+                       line (see the edit-permission functions in worker.js).
 worker/argon2.js       Argon2id, the password hash: the one door to the vendored
                        WebAssembly in worker/vendor/argon2/ (see its README,
                        and "Account security").
@@ -308,8 +312,7 @@ assets/
                        injected Random Character / Edit / My Account rows
                        into one wrapped line with the dice on its own and an
                        empty Edit box. Set here rather than in the markup so
-                       every page gets it from one line (the topbar markup
-                       is hand-copied per page).
+                       every page gets it from one line.
   render.js            Shared character renderer + official-schema JSON builder.
                        Used by create/edit previews AND imported by the Worker
                        for SSR, so it must stay browser+module compatible with
@@ -1311,6 +1314,11 @@ messages.html         Direct messages (/messages): conversation list + thread UI
                       link (no standalone Messages tab — owner's preference).
 character.html         Legacy ?c=slug redirect → /c/{slug} (keep; old links)
 characters/*.html      3 legacy redirect stubs → /c/{slug} (keep; old links)
+migration/topbar.html  The top bar of every static page, written once. See
+                       "Frontend conventions".
+migration/lint/        The lint and type checks (ESLint + TypeScript's checker
+                       over the plain JS). Dev-only, in its own folder so the
+                       deploy never installs it. See "Verifying changes".
 migration/theme-vars.mjs  The colour table: rewrites bare colours to variables
                        and regenerates the light and dark tables in styles.css.
                        Run after adding CSS with a colour. See "Dark mode".
@@ -2175,8 +2183,7 @@ through `inlineLinks()` in render.js. A small set and no others:
   `Render.setOfficialNames()` **forwards into it**, so the `/c/` route and both
   character editors feed both engines with the call they already made, and
   `/s/`, `/collection/`, `/news/` and `/p/` fetch both in their parallel
-  read and set the pair together, with no `await` before the render
-  (`setWikiTextRegistries()` is the helper for anything else). Setting char
+  read and set the pair together, with no `await` before the render. Setting char
   links without the roster would quietly send `[[Imp]]` to a homebrew Imp.
   **Every char-link map is keyed with `WikiRender.linkKey`** (accents folded,
   any script's letters kept, never an empty key), and the name is matched on
@@ -2305,8 +2312,8 @@ character has an Alternate Almanac" in Advanced Options
   `examples`, `tips`, `bluffing`, `fighting`, and its own icon as
   `art` / `image`. The icon lives at **`art/{identity}-alm.png`**, a slot
   suffix like `-alt` / `-token` (`ART_SLOT_SUFFIX_RE` in worker.js, so
-  `uploadSlotDenied`, `artSlotClash`, `artRowSlugs` and a re-key all know
-  it; `retargetArtPaths` reaches inside `almanacAlt`). The editors upload it
+  `uploadSlotDenied`, `artSlotClash` and `artRowSlugs` all know it). The
+  editors upload it
   on save; until then the preview draws the picked file through
   `renderCharacter(d, src, root, {altArtSrc})`. `art` must be an `art/` path
   and `image` an https URL, or the sanitizer drops it. An icon of its own
@@ -2515,11 +2522,6 @@ Things worth knowing before touching any of it:
   skips the catch-all, no from both refuses, and one of each leaves it to the
   catch-all — the key is writable only while nobody else's file is in it.
   `artRowStamp()` / `touchArtRow()` likewise try the exact identity first.
-- **A rename moves whatever the row actually names**, not just the two keys
-  the editors write (`v.startsWith('art/' + from + '-')`). `retargetArtPaths`
-  rewrites `art/{from}` before any `-` or `.`, so a legacy row pointing at
-  `art/vampire-good.png` used to come out of a rename pointing at a file that
-  had never moved.
 - **The emblem draws each version's DISPLAY copy** (`display`, a WebP of
   the same picture — see "Caching", part 3), never `src`; `src` and `url`
   keep the PNG. The printable token has no display copy and draws its PNG.
@@ -2685,8 +2687,7 @@ is worth having (the Token Tool prints it) whether or not the page shows it.
   `/tokens?edit={identity}` — create has no identity yet. `tokenArt` is
   explicit in edit's save (Object.assign would keep the loaded value forever);
   `-token` is in `uploadSlotDenied()`'s suffix strip so the slot inherits the
-  character's own permission check, and in `retargetArtPaths()` so an admin
-  re-key moves it.
+  character's own permission check.
 - **Ticking the box draws a default token by itself** — nobody has to visit
   the Token Tool just to have one; the Tool is the opt-in for fine-tuning.
   `assets/token-auto.js` owns it: a lazy second copy of the same engine
@@ -2843,8 +2844,8 @@ batch that fails to write is counted in `failed`, not swallowed.
   `ghost-alt` uses as its main art. Both slug-check (taken, and skipped by the
   ladder) and the save (409) refuse it, so no two pages ever draw one file and
   `uploadSlotDenied()` never has to guess between two owners.
-- `renameCharacter()` still exists for the one case that moves a primary key (an
-  admin re-keying a row). An ordinary rename never goes through it.
+- Nothing moves a character's primary key any more: the re-key code
+  (`renameCharacter()` and its helpers) had no caller and was removed (2026-12).
 
 ## Creator identity (which names belong to which account)
 
@@ -2955,7 +2956,7 @@ others writes a different credit, which is what the credit string is for.
   JS, same rule). Miss one and the name half-resolves.
 - **`/api/user` tests twice and both are needed**: the NAME test takes the
   whole credit off the uploader's profile (the siblings nobody ticked), and
-  the per-row `CREDIT_LINKED_SQL` still catches a ticked **draft**, whose
+  the per-row test (`CREDIT_UNLINKED_SQL AS dis`) still catches a ticked **draft**, whose
   credit is not disowned because drafts prove nothing either way.
 - **`CREDIT_RULE_V` is salted into the three edge-cache keys that carry an
   answer to "who owns this name"** — `cachedCreatorAccount`, the anonymous
@@ -3139,9 +3140,8 @@ saved characters PLUS those rosters, resolved server-side.
   `resolveCharacterPath()` / `getEntityRow()` / `findCollectionRow()`, the
   same resolvers every other route uses). Nothing is stored on the page and
   nothing public reads the table: who saved what is that reader's business.
-  `renameCharacter()` moves the rows along with everything else keyed on the
-  identity; `/api/admin/purge` deletes them (a soft-deleted page keeps them,
-  since it can come back).
+  `/api/admin/purge` deletes them (a soft-deleted page keeps them, since it
+  can come back).
 - **`POST /api/favorite {type, slug, on}`** saves or unsaves one page.
   **Published pages only** — a draft is not a page a reader was shown — and
   a page that is not published answers exactly like one that does not exist
@@ -3805,7 +3805,7 @@ the same words twice — repaints instead of leaving the old wording behind.
 Two rules worth knowing before changing any of this:
 
 - **Scope.** A string found in a shared `assets/*.js`, or on more than one
-  page (the topbar and footer are hand-copied into every page), is edited
+  page (every built page carries the top bar and footer), is edited
   **once** and applies site-wide. A string found on exactly one page is scoped
   to that page, so a short label can be changed without touching a page that
   happens to use the same word. Matching is by substring inside a text node —
@@ -4952,9 +4952,13 @@ seeded with whole collections whose characters all arrived unowned.
   the exception (SSR). Keep `esc()`-style HTML escaping for any user data.
 - Clean URLs everywhere: internal links have no `.html` (Workers assets serve
   `/tags` for `tags.html` and redirect the `.html` form).
-- Shared topbar markup is copied per page (no template system). If you change
-  it, change it on **all** pages — use `scripts.html` as the canonical
-  example. Behavior belongs in `site.js`, not inline.
+- **The top bar is written once**, in `migration/topbar.html`. A page asks for
+  it with one line, `<!--topbar-->` (links relative to the page) or
+  `<!--topbar /-->` (links from the site root: 404.html and profile.html, which
+  are served at any address), and the build puts it in. Change the file and
+  every static page follows; `pageShell()` in worker.js has the server-rendered
+  pages' copy, so change that too. A test fails on a page with its own copy.
+  Behavior belongs in `site.js`, not inline.
 - Teams: `townsfolk, outsider, minion, demon, traveller, fabled, loric, other` —
   always in that order. **`other` is the wiki's own type** for characters of a
   homebrew type: drawn in the wiki purple (`--other`, `.other` on the team
@@ -5619,6 +5623,16 @@ keeps `content-visibility: auto`.
   responsive image replacement/permissions, viewport loading, comment retries,
   search races, export fields and immutable-build retention. It needs no service
   credentials; it does not measure a deployed browser's loading time.
+- **Lint and types**: `npm --prefix migration/lint install --no-package-lock`
+  once per checkout, then `node migration/lint/check.mjs`. It counts every
+  ESLint finding (function size, branching, nesting, parameter count, empty
+  blocks, unused or undefined names; rules in `eslint.config.mjs`) and every
+  strict TypeScript error over worker.js and what it imports, and compares the
+  totals with `baseline.json`. **A count may fall, never rise**: new code is
+  written inside the limits and typed (a JSDoc line naming a type from
+  `worker/types.d.ts`; a value that is one of several shapes gets a union
+  with a field that says which). After lowering a count, run it with
+  `--update` and commit the baseline.
 - The Cloudflare dashboard, live site, and D1 are **not reachable from the
   sandbox** in some sessions — if `botchomebrew.wiki` is unreachable, ask the
   user to verify on the live site after deploy instead of guessing.
