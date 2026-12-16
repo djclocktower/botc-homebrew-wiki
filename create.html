@@ -80,7 +80,7 @@
   .btn-blue { background:var(--bg-2f6fb8); color:var(--fg-fff); }
   .btn-blue:hover { filter:brightness(1.08); }
   .btn-del { background:var(--bg-e7d3d3); color:var(--fg-9a0d12); }
-  .btn-pub { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); color:var(--fg-eafaee); font-size:1rem; padding:12px 22px; }
+  .btn-pub { background:var(--bg-1c5429); color:var(--fg-eafaee); font-size:1rem; padding:12px 22px; }
   .btn-pub:hover { filter:brightness(1.08); }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .artthumb { margin-top:8px; max-width:130px; max-height:130px; border:1px solid var(--bd-cdbfa0);
@@ -164,12 +164,10 @@
 
     <div class="formcard">
       <h2>Create a Character</h2>
-      <p class="sub">Fill this out, then publish straight to the wiki.</p>
 
       <!-- import from JSON -->
       <fieldset class="import">
         <legend>Import from JSON (optional)</legend>
-        <p class="sub" style="margin:0 0 8px">Upload or paste a character&rsquo;s script JSON to fill in the form.</p>
         <div class="fld" style="margin-bottom:8px"><input type="file" id="jsonfile" accept=".json,application/json"></div>
         <div class="fld" style="margin-bottom:8px"><textarea id="jsonpaste" placeholder="&hellip;or paste JSON here"></textarea></div>
         <button type="button" class="btn btn-blue btn-sm" id="importjson">Import &amp; Autofill</button>
@@ -204,7 +202,7 @@
         </div>
       </div>
       <div class="fld">
-        <label for="ability">Ability line * <span class="hint">(bold line at top of Summary; also the JSON ability)</span></label>
+        <label for="ability">Ability line * <span class="hint">(bold line at top of Summary)</span></label>
         <textarea id="ability" placeholder="Each night, choose a player: &hellip;"></textarea>
         <a class="gf-check-link" id="gf-check" href="grimforge" target="_blank" rel="noopener">Check with Grimforge <span class="ico ico-external" aria-hidden="true"></span></a>
         <span id="ability-count">0 characters</span>
@@ -267,7 +265,7 @@
       </div>
       <div class="row2">
         <div class="fld">
-          <label for="quote">Flavour quote <span class="hint">(JSON flavor)</span></label>
+          <label for="quote">Flavour quote</label>
           <input type="text" id="quote">
         </div>
         <div class="fld">
@@ -277,7 +275,7 @@
         </div>
       </div>
       <div class="fld">
-        <label>Tags <span class="hint">(click to select)</span></label>
+        <label>Tags</label>
         <div class="tag-picker" id="tag-picker"></div>
         <input type="hidden" id="tags">
       </div>
@@ -322,7 +320,6 @@
         <div id="artStdWrap" style="display:none;margin-top:6px">
           <button type="button" class="btn btn-sm" id="artStd"><span class="ico ico-resize" aria-hidden="true"></span> Resize icon</button>
           <button type="button" class="btn btn-sm" id="artAdjust"><span class="ico ico-edit" aria-hidden="true"></span> Adjust by hand</button>
-          <div class="sub" style="margin-top:4px">Your art is fitted to the standard 591&times;591 frame. Resize restores that fit; Adjust lets you move and size it by hand.</div>
         </div>
         <div class="sub" style="margin-top:6px">
           <button type="button" class="btn btn-sm" data-starlit-into="art">Browse the Galleries</button>
@@ -387,7 +384,7 @@
 
       <fieldset>
         <legend>Special properties</legend>
-        <p class="sub" style="margin:0 0 10px">The behaviour flags the official script tools read — whether the character can be drawn from the bag, what the app shows the Storyteller, and so on. Most characters need none. The Drunk and the Phantom, for instance, both carry <code>ability / bag-disabled</code>. Imported characters keep whatever they arrived with.</p>
+        <p class="sub" style="margin:0 0 10px">Assign a special property for the official app. Most characters need none. The Drunk, for instance, carries <code>ability / bag-disabled</code>.</p>
         <div id="specials"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addspecial">+ Add special property</button>
       </fieldset>
@@ -446,14 +443,14 @@
 
       <fieldset id="related-fld">
         <legend>Related Pages</legend>
-        <p class="sub" style="margin:0 0 10px">Links to pages this character relates to: characters, wiki pages, scripts, collections or any website. They show after the Summary.</p>
+        <p class="sub" style="margin:0 0 10px">They show after the Summary.</p>
         <div id="relatedrows"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addrelated">+ Add related page</button>
       </fieldset>
 
       <fieldset>
         <legend>Custom Sidebar Boxes</legend>
-        <p class="sub" style="margin:0 0 10px">Titled boxes for the character's sidebar. A blank line starts a new paragraph.</p>
+        <p class="sub" style="margin:0 0 10px">A blank line starts a new paragraph.</p>
         <div id="customboxes"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="addbox">+ Add box</button>
       </fieldset>
@@ -486,7 +483,6 @@
 
       <fieldset>
         <legend>Page buttons</legend>
-        <p class="sub" style="margin:0 0 10px">The two small buttons in the corner of the information box on the character page.</p>
         <div class="fld ck">
           <input type="checkbox" id="hideSnapshot">
           <label for="hideSnapshot" style="margin:0">Hide the Snapshot button (the Copy link button goes back to its full label)</label>
@@ -499,13 +495,13 @@
 
       <fieldset>
         <legend>Custom JSON (optional)</legend>
-        <p class="sub" style="margin:0 0 10px">Replaces the automatic JSON on the character page. Leave blank to keep it.</p>
+        <p class="sub" style="margin:0 0 10px">Replaces the automatic JSON on the character page.</p>
         <div class="fld" style="margin-bottom:0"><textarea id="customJson" placeholder="[ { &quot;id&quot;: &quot;_meta&quot;, &hellip; } ]"></textarea></div>
       </fieldset>
 
       <button type="button" class="btn btn-pub" id="publish">Publish to Wiki</button>
-      <button type="button" class="btn btn-ghost" id="save-draft" title="Saved privately to your account and hidden from the wiki until you publish">Save as Draft</button>
-      <button type="button" class="btn btn-ghost" id="snapshot" title="One picture of the whole almanac entry, to share or print">Snapshot</button>
+      <button type="button" class="btn btn-ghost" id="save-draft">Save as Draft</button>
+      <button type="button" class="btn btn-ghost" id="snapshot">Snapshot</button>
       <div id="status"></div>
     </div>
 
@@ -1511,9 +1507,9 @@
           // The Worker downgrades a publish to a draft when there is no icon,
           // so trust what came back rather than what we asked for.
           if (saved && saved.status === 'draft') {
-            setStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Draft saved! Only you can see it: <a href="' + url + '" target="_blank">preview it</a> or publish later from <a href="account">your account page</a>.');
+            setStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Draft saved. Only you can see it: <a href="' + url + '" target="_blank">preview it</a> or publish later from <a href="account">your account page</a>.');
           } else {
-            setStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published! Live now at <a href="' + url + '" target="_blank">' + url + '</a>');
+            setStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published at <a href="' + url + '" target="_blank">' + url + '</a>');
           }
           // Partial-page warning / missing-icon explanation.
           if (window.showSaveNotice) window.showSaveNotice(saved, slug);

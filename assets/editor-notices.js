@@ -95,8 +95,7 @@
       '<p class="rules-modal-intro">It is live and listed, but <strong>Partial</strong> pages ' +
       'are never picked as the Featured or Random Character, and readers can choose to hide them.</p>' +
       '<p class="rules-modal-intro">Still to add:</p>' +
-      list +
-      '<p class="rules-modal-intro" style="margin-top:14px">Add them and save again.</p>',
+      list,
       'Got it');
   }
 

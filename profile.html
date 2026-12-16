@@ -74,10 +74,10 @@
   .profile-msg-btn {
     display:inline-block; padding:7px 16px;
     font-family:'TradeGothicLT','Libre Franklin',sans-serif; font-weight:700; font-size:.88rem;
-    color:var(--fg-f4ead2); background:linear-gradient(180deg,var(--bg-7a2d2f),var(--bg-5b1f21));
+    color:var(--fg-f4ead2); background:var(--bg-5b1f21);
     border:1px solid var(--bd-ece1c8-a35); border-radius:6px; text-decoration:none;
   }
-  .profile-msg-btn:hover { background:linear-gradient(180deg,var(--bg-8a3537),var(--bg-6b2527)); }
+  .profile-msg-btn:hover { background:var(--bg-6b2527); }
   .profile-msg-btn.ghost { background:none; color:var(--fg-ece1c8-a90); }
   .profile-msg-btn.ghost:hover { background:var(--bg-ece1c8-a10); }
   /* Links the creator added in their account settings. */
@@ -627,7 +627,7 @@
       // unpublished page for a live one.
       var nDrafts = drafts.characters.length + drafts.scripts.length + drafts.collections.length;
       if (nDrafts) {
-        var inner = '<p class="draft-note">Only their owner can see these.</p>';
+        var inner = '';
         if (drafts.characters.length) {
           inner += '<div>' + PR.renderRosterCards(drafts.characters, '/') + '</div>';
         }

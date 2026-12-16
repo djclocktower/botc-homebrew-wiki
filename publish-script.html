@@ -47,9 +47,9 @@
 .sb-header-prev { margin-top:8px; max-width:100%; max-height:140px; border:1px solid var(--bd-cdbfa0); display:none; }
 
 /* Publish button + blurb + status */
-.sb-btn-publish { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); }
-.sb-btn-draft { background:linear-gradient(180deg,var(--bg-7a5c18),var(--bg-5a4310)); }
-.sb-btn-delete { background:linear-gradient(180deg,var(--bg-8a3526),var(--bg-5b1f21)); }
+.sb-btn-publish { background:var(--bg-1c5429); }
+.sb-btn-draft { background:var(--bg-5a4310); }
+.sb-btn-delete { background:var(--bg-5b1f21); }
 .pub-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
 .pub-status-pill { display:none; font-family:'Roboto',sans-serif; font-size:.72rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:3px 10px; border-radius:999px; }
 .pub-status-pill.draft { display:inline-block; background:var(--bg-9a6e14-a14); color:var(--fg-7a5c18); border:1px solid var(--bd-9a6e14-a40); }
@@ -176,13 +176,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <main class="pub-main">
     <div class="home-hero" style="padding-bottom:14px">
       <h1 id="pub-page-title">Publish Your Script</h1>
-      <p>Give your script a name and an author, then publish it.</p>
     </div>
 
     <!-- Read-only summary of the script currently in the builder -->
     <div class="pub-summary">
       <h2>Your Script</h2>
-      <p class="sub">This is the script currently in your builder. <a class="sb-script-name" style="font-size:.84rem" href="script">Edit characters →</a></p>
+      <p class="sub"><a class="sb-script-name" style="font-size:.84rem" href="script">Edit characters →</a></p>
       <div id="pub-summary-body">
         <p class="pub-empty">Loading…</p>
       </div>
@@ -194,7 +193,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     <!-- Script details (feed the JSON _meta + the published page) -->
     <div class="sb-details">
       <h2>Script Details</h2>
-      <p class="sub">Shown on the published wiki page and in the exported JSON.</p>
       <div class="sb-fld">
         <label for="sb-name">Script name <span class="req">*</span></label>
         <input type="text" id="sb-name" placeholder="e.g. Phantasmal Flames">
@@ -207,7 +205,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           <span class="credit-unlink-hint">Tick this if you’re publishing someone else’s script. Their name gets its own creator page instead of linking to yours, and you can still edit this page.</span>
       </div>
       <div class="sb-fld">
-        <label for="sb-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional: one line shown under the title)</span></label>
+        <label for="sb-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(one line under the title)</span></label>
         <input type="text" id="sb-tagline" maxlength="140" placeholder="e.g. Nothing is as it seems in Ravenswood Bluff.">
       </div>
       <div class="sb-fld-row">
@@ -230,7 +228,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <textarea id="sb-desc" placeholder="A short blurb about the script."></textarea>
       </div>
       <div class="sb-fld">
-        <label for="sb-header">Header graphic <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional PNG, wide banner works best)</span></label>
+        <label for="sb-header">Header graphic <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(a wide banner works best)</span></label>
         <input type="file" id="sb-header" accept="image/*">
         <img id="sb-header-prev" class="sb-header-prev" data-th-preview="header" alt="header preview">
         <div class="th-row" data-th-row="header" style="display:none">
@@ -246,7 +244,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional wiki-page text sections (official-wiki style) -->
     <details class="sb-details" id="sb-sections">
-      <summary>Wiki Page Sections <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Synopsis, gameplay and strategy notes for your script page.</span></summary>
+      <summary>Wiki Page Sections <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Synopsis, gameplay and strategy.</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-synopsis">Synopsis <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(flavor intro; a blank line starts a new paragraph)</span></label>
@@ -271,9 +269,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Night order: who acts is fixed by the characters, the ORDER is yours -->
     <details class="sb-details" id="sb-night-sec">
-      <summary>Night Order <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. The order your script page lists the night in.</span></summary>
+      <summary>Night Order <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
-        <p class="sub" id="sb-night-note">Drag a character, or use &#9650;&#9660;. Only characters that wake are listed.</p>
+        <p class="sub" id="sb-night-note">Only characters that wake are listed.</p>
         <div class="no-cols" id="sb-night-body"></div>
         <button type="button" class="th-clear" id="sb-night-reset" style="margin-top:12px"><span class="ico ico-reset" aria-hidden="true"></span> Back to the standard order</button>
       </div>
@@ -281,7 +279,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional custom boxes down the side of the script page -->
     <details class="sb-details" id="sb-boxes-sec">
-      <summary>Custom Boxes <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Extra boxes down the side of your script page.</span></summary>
+      <summary>Custom Boxes <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div id="sb-boxes"></div>
         <button type="button" class="th-clear" id="sb-box-add">+ Add a box</button>
@@ -296,20 +294,20 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- The imported file, kept as this page's JSON (customJson) -->
     <details class="sb-details" id="sb-json-sec">
-      <summary>Custom JSON <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. Keep an imported JSON file instead of the one the wiki builds.</span></summary>
+      <summary>Custom JSON <span class="sb-sum-arrow">&#9662;</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-customjson">JSON</label>
           <input type="file" id="sb-customjson-file" accept=".json,application/json" style="margin-bottom:8px">
           <textarea id="sb-customjson" rows="8" placeholder="[ { &quot;id&quot;: &quot;_meta&quot;, &hellip; } ]"></textarea>
-          <p class="sub" style="margin-top:6px">Choose a file or paste it here. The script page&rsquo;s JSON box and Download JSON give exactly this, instead of the JSON the wiki builds from its characters. It does not change when you change the characters, so clear it to go back to the wiki&rsquo;s JSON.</p>
+          <p class="sub" style="margin-top:6px">Replaces the wiki&rsquo;s own JSON on this page. It does not follow changes to the characters; clear it to go back.</p>
         </div>
       </div>
     </details>
 
     <!-- Text-first pages attached to this script (edit mode only) -->
     <details class="sb-details" id="sb-pages-sec" style="display:none">
-      <summary>Pages <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Text pages such as rules or lore, linked only from your script page.</span></summary>
+      <summary>Pages <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Text pages such as rules or lore.</span></summary>
       <div class="sb-details-body">
         <ul class="article-list" id="sb-pages-list"><li class="sub">No pages yet.</li></ul>
         <a class="th-clear" id="sb-page-new" href="#" style="display:inline-block;margin-top:10px;text-decoration:none">+ Write a page</a>
@@ -318,7 +316,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Jinxes on this script -->
     <details class="sb-details" id="sb-jinx-sec">
-      <summary>Jinxes <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Remove any you do not want on this script, or write your own.</span></summary>
+      <summary>Jinxes <span class="sb-sum-arrow">&#9662;</span></summary>
       <div class="sb-details-body">
         <div id="sb-jinx-body"></div>
       </div>
@@ -326,7 +324,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Bootlegger rules (_meta.bootlegger): on the page and in the app -->
     <details class="sb-details" id="sb-boot-sec">
-      <summary>Bootlegger Rules <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. House rules for this script, shown on your script page and in the official app.</span></summary>
+      <summary>Bootlegger Rules <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">House rules, shown on your script page and in the official app.</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <div id="sb-boot-list"></div>
@@ -346,7 +344,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Everything else the official app reads out of the JSON -->
     <details class="sb-details" id="sb-app-sec">
-      <summary>In the Official App <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. An almanac link, creator marks and the title setting for the official app.</span></summary>
+      <summary>In the Official App <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">An almanac link, creator marks and the title setting.</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-almanac">Almanac link <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
@@ -357,14 +355,14 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           <input type="checkbox" id="sb-hidetitle"> Hide the script name in the app <span class="sub" style="display:block;margin-left:24px">For a logo that already has the name in it.</span>
         </label>
         <label class="sb-check" style="display:block;margin-top:4px">
-          <input type="checkbox" id="sb-creatormarks"> Creator marks on character names <span class="sub" style="display:block;margin-left:24px">Each homebrew character's name carries its creator's mark, on your script page and in the exported JSON (so the official script tool prints it).</span>
+          <input type="checkbox" id="sb-creatormarks"> Creator marks on character names <span class="sub" style="display:block;margin-left:24px">Adds each creator's mark after their character's name, on the page and in the exported JSON.</span>
         </label>
       </div>
     </details>
 
     <!-- Who else may edit this page -->
     <details class="sb-details" id="sb-open-sec">
-      <summary>Who Can Edit <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">One choice for this script and your characters and pages on it.</span></summary>
+      <summary>Who Can Edit <span class="sb-sum-arrow">&#9662;</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-public-edit">Editing</label>
@@ -388,7 +386,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- The page's own address (assets/custom-url.js) -->
     <details class="sb-details" id="sb-url-sec">
-      <summary>Custom URL <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Pick your page's address, like botchomebrew.wiki/s/my-script.</span></summary>
+      <summary>Custom URL <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-custom-url">Custom URL</label>
@@ -401,7 +399,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional page appearance / theme -->
     <details class="sb-details" id="sb-appearance">
-      <summary>Page Appearance <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Quick styles, fonts (any Google Font), colours, gradients, see-through boxes, layout, and your own custom CSS.</span></summary>
+      <summary>Page Appearance <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld-row">
           <div class="sb-fld">
@@ -431,7 +429,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           <select id="th-font"></select>
         </div>
         <div class="sb-fld">
-          <label>Colors <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(leave unset to keep the wiki look)</span></label>
+          <label>Colors</label>
           <div class="th-row"><label for="th-accent">Accent / headings</label><span class="th-state" id="th-accent-state">not set</span><input type="color" id="th-accent" data-k="accent" value="#5b1f21"><button type="button" class="th-clear" data-k="accent">reset</button></div>
           <div class="th-row"><label for="th-panel">Panel tint</label><span class="th-state" id="th-panel-state">not set</span><input type="color" id="th-panel" data-k="panel" value="#f0e8d5"><button type="button" class="th-clear" data-k="panel">reset</button></div>
           <div class="th-row"><label for="th-text">Text</label><span class="th-state" id="th-text-state">not set</span><input type="color" id="th-text" data-k="text" value="#000000"><button type="button" class="th-clear" data-k="text">reset</button></div>
@@ -448,12 +446,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <div class="pub-actions">
       <button class="sb-btn sb-btn-publish" id="sb-publish" type="button"><span class="ico ico-star" aria-hidden="true"></span> Publish to Wiki</button>
-      <button class="sb-btn sb-btn-draft" id="sb-draft" type="button" title="Saved privately to your account and hidden from the wiki until you publish">Save as Draft</button>
+      <button class="sb-btn sb-btn-draft" id="sb-draft" type="button">Save as Draft</button>
       <button class="sb-btn sb-btn-delete" id="sb-delete" type="button" style="display:none" title="Remove this script from the site (an admin can restore it)">Delete Script</button>
       <span class="pub-status-pill" id="pub-status-pill"></span>
       <a class="pub-back" href="script">← Back to Script Builder</a>
     </div>
-    <p class="sb-publish-blurb">Publishing creates a <strong>new public page</strong> on the Scripts list that anyone can view. <strong>Save as Draft</strong> keeps it private to your account so you can finish it later. Only you can see a draft. A name and an author are required.</p>
+    <p class="sb-publish-blurb">Only you can see a draft. A name and an author are required.</p>
     <div id="sb-publish-status"></div>
 
   </main>
@@ -772,8 +770,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         if (n) html += '<span class="pub-team-chip">' + esc(t[1]) + ' ' + n + '</span>';
       });
       html += '</div>';
-      html += '<p class="sub" style="margin:8px 0 0">' + chars.length + ' character' + (chars.length===1?'':'s') + ' total. ' +
-        'Use ▲▼ to reorder within each team.</p>';
+      html += '<p class="sub" style="margin:8px 0 0">' + chars.length + ' character' + (chars.length===1?'':'s') + ' total.</p>';
       html += '<div class="pub-roster">';
       var lastTeam = null;
       chars.forEach(function(c, i){
@@ -1050,7 +1047,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (!current.length) return;
       setScript(window.sortRosterSAO(current, bySlug));
       renderSummary();
-      var btn = this; btn.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Sorted!';
+      var btn = this; btn.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Sorted';
       setTimeout(function(){ btn.innerHTML = '<span class="ico ico-sort" aria-hidden="true"></span> Sort Roster (SAO)'; }, 1500);
     });
 
@@ -1215,7 +1212,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             (isDraft ? 'Draft saved (not public).' : 'Saved. It is still a draft: only its creator can publish it.') +
             ' <a href="' + url + '" target="_blank">Preview →</a> or find it in <a href="account">your account</a>.' + note);
         } else {
-          pubStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published! Live now at <a href="' + url + '" target="_blank">your script page</a>.' + note);
+          pubStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published. <a href="' + url + '" target="_blank">View your script page</a>.' + note);
         }
         $('sb-publish').disabled = false;
         $('sb-draft').disabled = false;

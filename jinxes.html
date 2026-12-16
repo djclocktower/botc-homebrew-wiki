@@ -262,7 +262,7 @@
         <span><i class="jg-swatch" style="border-color:var(--bd-8a7a5c)"></i> Grey ring = official character</span>
         <span id="jg-legend-base" hidden><i class="jg-swatch" style="border-color:var(--bd-8a7a5c);border-style:dashed"></i> Base-game jinx</span>
       </div>
-      <p class="jg-hint">Tap a character to see its jinxes. Drag to move or pan, pinch or scroll to zoom. <b>Fit all</b> shows the whole map; <b>Reset layout</b> puts back anything you dragged. <b>Link two characters</b> picks a pair for the form below.</p>
+      <p class="jg-hint">Tap a character to see its jinxes. Drag to move or pan, pinch or scroll to zoom.</p>
     </section>
 
     <section class="landing-section" id="jx-add-section" hidden>
@@ -481,7 +481,7 @@
           })
           .catch(function () {
             btn.disabled = false; btn.textContent = 'Remove';
-            window.alert('Could not reach the server.');
+            window.alert('Could not remove that jinx. Try again.');
           });
       }
 
@@ -823,7 +823,7 @@
           })
           .catch(function () {
             $('jx-save').disabled = false;
-            msg('Could not reach the server. Try again in a moment.', 'err');
+            msg('Could not save that jinx. Try again in a moment.', 'err');
           });
       });
 

@@ -28,9 +28,9 @@
 @media (max-width:560px){ .sb-fld-row { grid-template-columns:1fr; } }
 .sb-check { display:flex; align-items:center; gap:8px; font-size:.9rem; color:var(--fg-241a12); margin:6px 0 12px; cursor:pointer; }
 .sb-check input { width:17px; height:17px; }
-.sb-btn-publish { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); }
-.sb-btn-draft { background:linear-gradient(180deg,var(--bg-7a5c18),var(--bg-5a4310)); }
-.sb-btn-delete { background:linear-gradient(180deg,var(--bg-8a3526),var(--bg-5b1f21)); }
+.sb-btn-publish { background:var(--bg-1c5429); }
+.sb-btn-draft { background:var(--bg-5a4310); }
+.sb-btn-delete { background:var(--bg-5b1f21); }
 .pub-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
 .pub-status-pill { display:none; font-family:'Roboto',sans-serif; font-size:.72rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:3px 10px; border-radius:999px; }
 .pub-status-pill.draft { display:inline-block; background:var(--bg-9a6e14-a14); color:var(--fg-7a5c18); border:1px solid var(--bd-9a6e14-a40); }
@@ -121,7 +121,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <main class="pub-main">
     <div class="home-hero" style="padding-bottom:14px">
       <h1 id="page-title">Write a Page</h1>
-      <p id="page-sub">A text page for your script or collection, such as rules or lore. It is linked only from that page and your author page.</p>
+      <p id="page-sub">A text page for your script or collection, such as rules or lore.</p>
     </div>
 
     <div id="gate" style="display:none">
@@ -148,13 +148,13 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             <input type="text" id="p-subtitle" maxlength="200" placeholder="e.g. Every state a player can be in.">
           </div>
           <div class="sb-fld">
-            <label for="p-author">Author <span class="opt">(shown on the page and links to your author page)</span></label>
+            <label for="p-author">Author</label>
             <input type="text" id="p-author" maxlength="80" placeholder="Your name">
           </div>
         </div>
 
         <div class="sb-fld">
-          <label for="p-blurb">Blurb <span class="opt">(shown under its link on the script/collection page; automatic if left blank)</span></label>
+          <label for="p-blurb">Blurb <span class="opt">(shown under the page&rsquo;s link; made from the text if blank)</span></label>
           <textarea id="p-blurb" rows="2" maxlength="300"></textarea>
         </div>
 
@@ -187,7 +187,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </div>
 
       <details class="sb-details" id="p-images-sec">
-        <summary>Images <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. A banner, plus images for the text.</span></summary>
+        <summary>Images <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld">
             <label for="p-header">Banner <span class="opt">(wide image across the top of the page)</span></label>
@@ -206,7 +206,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </details>
 
       <details class="sb-details" id="p-side-sec">
-        <summary>Side boxes <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. A fact box and custom boxes down the right-hand side.</span></summary>
+        <summary>Side boxes <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld-row">
             <div class="sb-fld">
@@ -233,7 +233,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
       <!-- The page's own address (assets/custom-url.js) -->
       <details class="sb-details" id="p-url-sec">
-        <summary>Custom URL <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Pick this page's address, like botchomebrew.wiki/p/my-guide.</span></summary>
+        <summary>Custom URL <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld">
             <label for="p-custom-url">Custom URL</label>
@@ -245,7 +245,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </details>
 
       <details class="sb-details" id="p-appearance">
-        <summary>Page appearance <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Quick styles, fonts (any Google Font), colours, gradients, see-through boxes, layout, and your own custom CSS.</span></summary>
+        <summary>Page appearance <span class="sb-sum-arrow">▾</span></summary>
         <div class="sb-details-body">
           <div class="sb-fld">
             <label for="p-bg">Page background <span class="opt">(large image, shown behind the page)</span></label>
@@ -259,7 +259,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             <select id="th-font"></select>
           </div>
           <div class="sb-fld">
-            <label>Colors <span class="opt">(leave unset to keep the wiki look)</span></label>
+            <label>Colors</label>
             <div class="th-row"><label for="th-accent">Accent / headings</label><span class="th-state" id="th-accent-state">not set</span><input type="color" id="th-accent" data-k="accent" value="#5b1f21"><button type="button" class="th-clear" data-k="accent">reset</button></div>
             <div class="th-row"><label for="th-panel">Panel tint</label><span class="th-state" id="th-panel-state">not set</span><input type="color" id="th-panel" data-k="panel" value="#f0e8d5"><button type="button" class="th-clear" data-k="panel">reset</button></div>
             <div class="th-row"><label for="th-text">Text</label><span class="th-state" id="th-text-state">not set</span><input type="color" id="th-text" data-k="text" value="#000000"><button type="button" class="th-clear" data-k="text">reset</button></div>
@@ -277,15 +277,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <a class="pub-back" id="p-parent-link" href="#">← Back to the page it belongs to</a>
       </div>
       <p class="sb-publish-blurb" id="p-publish-blurb" style="font-size:.82rem;color:var(--fg-ece1c8-a82);margin:4px 0 0;line-height:1.5">
-        Published pages are linked from the page they belong to and from your
-        creator page, and turn up in the site search. They stay out of the
-        browse lists and the sitemap.
+        Published pages are linked from the page they belong to and from your creator page.
       </p>
       <div id="p-status"></div>
 
       <div class="sb-details" id="p-sibling-wrap" style="margin-top:22px;display:none">
         <h2>Other pages here</h2>
-        <p class="sub">Click a page to edit it.</p>
         <ul class="page-list" id="p-siblings"></ul>
       </div>
     </div>
@@ -436,8 +433,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (!isArticle()) return;
       document.title = (slug ? 'Edit Article' : 'Write an Article') + ' — BOTC HomeBrew Wiki';
       $('page-title').textContent = slug ? 'Edit Article' : 'Write an Article';
-      $('page-sub').textContent = 'An article for the whole wiki: a guide, an essay, a design note. Published articles are listed on the Articles page and turn up in the site search.';
-      $('p-publish-blurb').textContent = 'Published articles are listed on the Articles page and your creator page, and turn up in the site search.';
+      $('page-sub').textContent = 'A guide, an essay or a design note for the whole wiki.';
+      $('p-publish-blurb').textContent = 'Published articles are listed on the Articles page and your creator page.';
     }
 
     function showParent(){

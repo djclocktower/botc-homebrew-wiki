@@ -1273,7 +1273,7 @@
       var item = {};
       item['image/png'] = cur.blob;
       navigator.clipboard.write([new global.ClipboardItem(item)]).then(function () {
-        copyBtn.textContent = 'Copied!';
+        copyBtn.textContent = 'Copied';
         setTimeout(function () { copyBtn.textContent = 'Copy image'; }, 1600);
       }, function () {
         copyBtn.textContent = 'Copy failed';
@@ -1307,8 +1307,7 @@
           url = URL.createObjectURL(out.blob);
           img.src = url;
           if (!img.parentNode) stage.appendChild(img);
-          hint.textContent = 'Right-click (or long-press) the picture to copy it, tap it to zoom in, ' +
-            'or use the buttons below. ' + out.canvas.width + '×' + out.canvas.height + ' pixels.';
+          hint.textContent = 'Right-click or long-press the picture to copy it. ' + out.canvas.width + '×' + out.canvas.height + ' pixels.';
           dl.href = url;
           dl.download = fileName(d);
           dl.hidden = false;

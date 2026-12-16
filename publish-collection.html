@@ -45,9 +45,9 @@
 .sb-fld textarea { resize:vertical; min-height:54px; }
 .sb-header-prev { margin-top:8px; max-width:100%; max-height:140px; border:1px solid var(--bd-cdbfa0); display:none; }
 
-.sb-btn-publish { background:linear-gradient(180deg,var(--bg-2f7d3e),var(--bg-1c5429)); }
-.sb-btn-draft { background:linear-gradient(180deg,var(--bg-7a5c18),var(--bg-5a4310)); }
-.sb-btn-delete { background:linear-gradient(180deg,var(--bg-8a3526),var(--bg-5b1f21)); }
+.sb-btn-publish { background:var(--bg-1c5429); }
+.sb-btn-draft { background:var(--bg-5a4310); }
+.sb-btn-delete { background:var(--bg-5b1f21); }
 .pub-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
 .pub-status-pill { display:none; font-family:'Roboto',sans-serif; font-size:.72rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:3px 10px; border-radius:999px; }
 .pub-status-pill.draft { display:inline-block; background:var(--bg-9a6e14-a14); color:var(--fg-7a5c18); border:1px solid var(--bd-9a6e14-a40); }
@@ -110,7 +110,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 .pc-add-row:hover { background:var(--bg-5b1f21-a06); }
 /* Hand-arranging the roster order */
 .pc-order-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 8px; }
-.pc-order-note { flex:1; min-width:180px; font-size:.8rem; color:var(--fg-6b5d49); line-height:1.35; }
 .pc-order-bar .sb-btn { font-size:.78rem; padding:5px 10px; }
 .pc-team-head {
   font-family:'Roboto',sans-serif; font-size:.7rem; letter-spacing:.06em; text-transform:uppercase;
@@ -167,7 +166,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <main class="pub-main">
     <div class="home-hero" style="padding-bottom:14px">
       <h1 id="pub-page-title">Create a Collection</h1>
-      <p>A collection groups characters into one wiki page.</p>
     </div>
 
     <div id="gate" class="sb-details" style="display:none">
@@ -180,7 +178,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     <!-- Collection details -->
     <div class="sb-details">
       <h2>Collection Details</h2>
-      <p class="sub">Shown on the collection's wiki page.</p>
       <div class="sb-fld">
         <label for="pc-name">Collection name <span class="req">*</span></label>
         <input type="text" id="pc-name" placeholder="e.g. The Academy">
@@ -193,7 +190,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <span class="credit-unlink-hint">Tick this if you’re publishing someone else’s collection. Their name gets its own creator page instead of linking to yours, and you can still edit this page.</span>
       </div>
       <div class="sb-fld">
-        <label for="pc-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional: one line shown under the title)</span></label>
+        <label for="pc-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(one line under the title)</span></label>
         <input type="text" id="pc-tagline" maxlength="140" placeholder="e.g. Class is in session.">
       </div>
       <div class="sb-fld-row">
@@ -216,7 +213,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <textarea id="pc-desc" placeholder="A short blurb about this collection."></textarea>
       </div>
       <div class="sb-fld">
-        <label for="pc-header">Header graphic <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional PNG, wide banner works best)</span></label>
+        <label for="pc-header">Header graphic <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(a wide banner works best)</span></label>
         <input type="file" id="pc-header" accept="image/*">
         <img id="pc-header-prev" class="sb-header-prev" data-th-preview="header" alt="header preview">
         <div class="th-row" data-th-row="header" style="display:none">
@@ -245,7 +242,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       </div>
       <p class="pc-member-count" id="pc-member-count">0 characters</p>
       <div class="pc-order-bar">
-        <span class="pc-order-note">Use ▲▼ to reorder within each team.</span>
         <button type="button" class="sb-btn sb-btn-export" id="pc-sao-sort" title="Arrange the roster in Steven Approved Order"><span class="ico ico-sort" aria-hidden="true"></span> Sort (SAO)</button>
         <button type="button" class="sb-btn sb-btn-export" id="pc-order-reset" title="Back to alphabetical within each team"><span class="ico ico-reset" aria-hidden="true"></span> Reset order</button>
       </div>
@@ -257,7 +253,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional wiki-page text sections -->
     <details class="sb-details" id="sb-sections">
-      <summary>Wiki Page Sections <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Synopsis, gameplay and strategy notes for your collection page.</span></summary>
+      <summary>Wiki Page Sections <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Synopsis, gameplay and strategy.</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="pc-synopsis">Synopsis <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(flavor intro; a blank line starts a new paragraph)</span></label>
@@ -282,7 +278,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional custom boxes on the collection page -->
     <details class="sb-details" id="sb-boxes-sec">
-      <summary>Custom Boxes <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Extra boxes down the side of your collection page.</span></summary>
+      <summary>Custom Boxes <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div id="pc-boxes"></div>
         <button type="button" class="th-clear" id="pc-box-add">+ Add a box</button>
@@ -297,20 +293,20 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- The imported file, kept as this page's JSON (customJson) -->
     <details class="sb-details" id="sb-json-sec">
-      <summary>Custom JSON <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. Keep an imported JSON file instead of the one the wiki builds.</span></summary>
+      <summary>Custom JSON <span class="sb-sum-arrow">&#9662;</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-customjson">JSON</label>
           <input type="file" id="sb-customjson-file" accept=".json,application/json" style="margin-bottom:8px">
           <textarea id="sb-customjson" rows="8" placeholder="[ { &quot;id&quot;: &quot;_meta&quot;, &hellip; } ]"></textarea>
-          <p class="sub" style="margin-top:6px">Choose a file or paste it here. The collection page&rsquo;s JSON box and Download JSON give exactly this, instead of the JSON the wiki builds from its characters. It does not change when you change the characters, so clear it to go back to the wiki&rsquo;s JSON.</p>
+          <p class="sub" style="margin-top:6px">Replaces the wiki&rsquo;s own JSON on this page. It does not follow changes to the characters; clear it to go back.</p>
         </div>
       </div>
     </details>
 
     <!-- Text-first pages attached to this collection (edit mode only) -->
     <details class="sb-details" id="sb-pages-sec" style="display:none">
-      <summary>Pages <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Text pages such as rules or lore, linked only from your collection page.</span></summary>
+      <summary>Pages <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Text pages such as rules or lore.</span></summary>
       <div class="sb-details-body">
         <ul class="article-list" id="pc-pages-list"><li class="sub">No pages yet.</li></ul>
         <a class="th-clear" id="pc-page-new" href="#" style="display:inline-block;margin-top:10px;text-decoration:none">+ Write a page</a>
@@ -319,7 +315,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Who else may edit this page -->
     <details class="sb-details" id="sb-open-sec">
-      <summary>Who Can Edit <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">One choice for this collection and your characters and pages on it.</span></summary>
+      <summary>Who Can Edit <span class="sb-sum-arrow">&#9662;</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-public-edit">Editing</label>
@@ -343,7 +339,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- The page's own address (assets/custom-url.js) -->
     <details class="sb-details" id="sb-url-sec">
-      <summary>Custom URL <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Pick your page's address, like botchomebrew.wiki/collection/my-set.</span></summary>
+      <summary>Custom URL <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="pc-custom-url">Custom URL</label>
@@ -356,7 +352,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Optional page appearance / theme -->
     <details class="sb-details" id="sb-appearance">
-      <summary>Page Appearance <span class="sb-sum-arrow">▾</span><span class="sb-sum-sub">Optional. Quick styles, fonts (any Google Font), colours, gradients, see-through boxes, layout, and your own custom CSS.</span></summary>
+      <summary>Page Appearance <span class="sb-sum-arrow">▾</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld-row">
           <div class="sb-fld">
@@ -385,7 +381,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           <select id="th-font"></select>
         </div>
         <div class="sb-fld">
-          <label>Colors <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(leave unset to keep the wiki look)</span></label>
+          <label>Colors</label>
           <div class="th-row"><label for="th-accent">Accent / headings</label><span class="th-state" id="th-accent-state">not set</span><input type="color" id="th-accent" data-k="accent" value="#5b1f21"><button type="button" class="th-clear" data-k="accent">reset</button></div>
           <div class="th-row"><label for="th-panel">Panel tint</label><span class="th-state" id="th-panel-state">not set</span><input type="color" id="th-panel" data-k="panel" value="#f0e8d5"><button type="button" class="th-clear" data-k="panel">reset</button></div>
           <div class="th-row"><label for="th-text">Text</label><span class="th-state" id="th-text-state">not set</span><input type="color" id="th-text" data-k="text" value="#000000"><button type="button" class="th-clear" data-k="text">reset</button></div>
@@ -402,11 +398,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <div class="pub-actions">
       <button class="sb-btn sb-btn-publish" id="pc-publish" type="button"><span class="ico ico-star" aria-hidden="true"></span> Publish to Wiki</button>
-      <button class="sb-btn sb-btn-draft" id="pc-draft" type="button" title="Saved privately to your account and hidden from the wiki until you publish">Save as Draft</button>
+      <button class="sb-btn sb-btn-draft" id="pc-draft" type="button">Save as Draft</button>
       <button class="sb-btn sb-btn-delete" id="pc-delete" type="button" style="display:none" title="Remove this collection from the site (an admin can restore it)">Delete Collection</button>
       <span class="pub-status-pill" id="pub-status-pill"></span>
     </div>
-    <p class="sb-publish-blurb">Publishing creates a <strong>public collection page</strong> that anyone can view. <strong>Save as Draft</strong> keeps it private to your account. Only you can see a draft. A name is required.</p>
+    <p class="sb-publish-blurb">Only you can see a draft. A name is required.</p>
     <div id="sb-publish-status"></div>
 
     </div><!-- /editor -->
@@ -1053,7 +1049,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             (isDraft ? 'Draft saved (not public).' : 'Saved. It is still a draft: only its creator can publish it.') +
             ' <a href="' + pageUrl + '" target="_blank">Preview →</a> or find it in <a href="account">your account</a>.' + note);
         } else {
-          pubStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published! Live now at <a href="' + pageUrl + '" target="_blank">your collection page</a>.' + note);
+          pubStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Published. <a href="' + pageUrl + '" target="_blank">View your collection page</a>.' + note);
         }
         $('pc-publish').disabled = false;
         $('pc-draft').disabled = false;

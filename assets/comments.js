@@ -239,8 +239,7 @@
         ? '<ul class="cmt-list">' + threads().map(function (t) {
             return commentHTML(t.comment, t.replies);
           }).join('') + '</ul>'
-        : '<p class="cmt-empty">No comments yet.' +
-          (state.me && state.me.canComment ? ' Be the first.' : '') + '</p>') +
+        : '<p class="cmt-empty">No comments yet.</p>') +
       formHTML();
     var fresh = root.querySelector('#cmt-form');
     var reuse = !!(keepMain && fresh);
@@ -505,7 +504,6 @@
       overlay.innerHTML =
         '<div class="rules-modal-card">' +
           '<h2 class="rules-modal-title" id="cmt-terms-title">Before your first comment</h2>' +
-          '<p class="rules-modal-intro">You only need to agree to this once.</p>' +
           '<ul class="rules-list">' +
             TERMS.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
           '</ul>' +
