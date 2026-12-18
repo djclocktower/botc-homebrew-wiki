@@ -213,7 +213,9 @@
       includeTeams: [], excludeTeams: [], includeTags: [], excludeTags: [],
       includeSources: [], excludeSources: [], includeCreators: [], excludeCreators: [],
       includeTerms: [], excludeTerms: [],
-      creatorQuery: '', partial: 0, curata: 0, official: 0, favOnly: false,
+      creatorQuery: '', partial: 0, curata: 0, official: 0,
+      // The reader's favorite lists, {listId: 1 | -1}, like the Status chips.
+      fav: {},
       tagMode: 'all',
       sort: cfg.sort, dir: cfg.dir,
       // 'team': one section per team; 'none': every card in one grid, so
@@ -283,8 +285,9 @@
     }
     // Status (Partial / Curata / Official): 3-state like the team chips.
     var nPartial = model.nPartial, nCurata = model.nCurata, nOfficial = model.nOfficial || 0;
-    // The Favorites chip is built hidden: the saved list arrives after the
-    // bar does, and the chip shows once something on the page is in it.
+    // The favorite-list chips arrive after the bar does (one per list,
+    // drawn by Favorites.listChips), and show once something on the page
+    // is on a list.
     var wantFav = !!o.favHeart;
     if (nPartial || nCurata || nOfficial || wantFav) {
       html += '<div class="filter-group" id="fc-status-group"' + (nPartial || nCurata || nOfficial ? '' : ' hidden') + '><span class="filter-group-label">Status</span><div class="filter-chips" id="fc-status">';
@@ -298,7 +301,7 @@
         html += '<button type="button" class="filter-chip" id="fc-official" title="The official characters.">Official (' + nOfficial + ')</button>';
       }
       if (wantFav) {
-        html += '<button type="button" class="filter-chip filter-chip-fav" id="fc-fav" hidden title="Characters you saved, plus those on scripts and collections you saved.">' + o.favHeart + ' Favorites</button>';
+        html += '<span class="fc-favs" id="fc-favs" hidden></span>';
       }
       html += '</div></div>';
     }
@@ -386,7 +389,18 @@
       return (!on.length || on.some(function (f) { return f[1](c); })) &&
         !off.some(function (f) { return f[1](c); });
     });
-    if (st.favOnly) out = out.filter(function (c) { return !!(ctx.favSet && ctx.favSet.has(c.slug)); });
+    // Favorite lists: the ones on keep any of theirs, the struck ones leave
+    // theirs out. A list not loaded yet holds nothing.
+    var favOn = [], favOff = [];
+    Object.keys(st.fav || {}).forEach(function (id) {
+      var v = st.fav[id], set = (ctx.favLists && ctx.favLists[id]) || null;
+      if (v > 0) favOn.push(set || new Set());
+      else if (v < 0 && set) favOff.push(set);
+    });
+    if (favOn.length || favOff.length) out = out.filter(function (c) {
+      return (!favOn.length || favOn.some(function (s) { return s.has(c.slug); })) &&
+        !favOff.some(function (s) { return s.has(c.slug); });
+    });
     if (st.includeTeams.length) out = out.filter(function (c) { return st.includeTeams.indexOf(c.team) !== -1; });
     if (st.excludeTeams.length) out = out.filter(function (c) { return st.excludeTeams.indexOf(c.team) === -1; });
     if (st.includeTags.length) out = out.filter(function (c) {
@@ -442,11 +456,10 @@
     var countList = list;
 
     var ctrl = { state: blankState(cfg) };
-    // The reader's saved characters (assets/favorites.js): the ones saved
-    // directly plus every character on a saved script or collection. A Set
-    // once known; null while loading, when logged out, or when nothing here
-    // is saved — and then the chip is simply not shown.
-    var FAV_SET = null;
+    // The reader's favorite lists (assets/favorites.js), {listId: Set}: each
+    // list's saved characters plus every character on a script or
+    // collection saved to it. null while loading and when logged out.
+    var FAV_LISTS = null;
 
     var model = barModel(list, sourceOf, opts.sourceLabels);
     var ALL_CREATORS = model.creators;
@@ -536,45 +549,50 @@
       // Only moves the list when there are picked tags for it to combine.
       if (ctrl.state.includeTags.length) changed();
     });
-    // ── Favorites chip ──
+    // ── Favorite-list chips ──
     // Counted against the current list, so a collection-scoped view (or a
-    // search) says how many of its characters are saved. Re-counted after a
-    // toggle elsewhere on the page through onChange. ?favorites=1 opens the
-    // page on the chip; the account page links here that way.
-    var favBtn = byId('fc-fav');
+    // search) says how many of its characters are on each. Re-counted after
+    // a heart is tapped anywhere on the page, through onChange. ?favorites=1
+    // opens the page on Favorites; the account page links here that way.
+    var favBox = byId('fc-favs');
     var favLoad = function () {};
-    if (favBtn) {
-      favBtn.addEventListener('click', function () {
-        ctrl.state.favOnly = !ctrl.state.favOnly;
-        favBtn.classList.toggle('active', ctrl.state.favOnly);
-        changed();
+    var favChips = null;
+    if (favBox && root.Favorites && root.Favorites.listChips) {
+      favChips = root.Favorites.listChips(favBox, {
+        state: function () { return ctrl.state.fav; },
+        load: function () {
+          return root.Favorites.expanded().then(function (data) {
+            if (!data) { FAV_LISTS = null; return null; }
+            var cl = data.characterLists || { 0: data.characterSlugs || [] };
+            FAV_LISTS = {};
+            Object.keys(cl).forEach(function (id) { FAV_LISTS[id] = new Set(cl[id]); });
+            return data;
+          });
+        },
+        count: function (data, id) {
+          var set = FAV_LISTS && FAV_LISTS[id];
+          return set ? countList.filter(function (c) { return set.has(c.slug); }).length : 0;
+        },
+        onPick: changed
       });
-      // Only re-draws the list when the list depends on the answer (the
-      // chip is on, or has just been switched on or off). Every heart on
-      // the cards (assets/card-actions.js) calls this through onChange,
-      // and re-drawing 1,500 cards for one of them would throw the reader
-      // back to the top of the page.
+      // Only re-draws the list when the list depends on the answer (a list
+      // chip is set, or has just been cleared). Every heart on the cards
+      // (assets/card-actions.js) calls this through onChange, and
+      // re-drawing 1,500 cards for one of them would throw the reader back
+      // to the top of the page.
       favLoad = function (quiet) {
-        root.Favorites.characterSlugs().then(function (set) {
-          var wasOn = ctrl.state.favOnly;
-          FAV_SET = set;
-          var n = set ? countList.filter(function (c) { return set.has(c.slug); }).length : 0;
-          // A quiet re-count (counts(): the search page's results changed)
-          // comes AFTER the list was drawn with the chip on. Switching it off
-          // here, without a re-draw, left an empty list and no filter in
-          // sight, so the chip stays on and visible at (0), like the other
-          // status chips, and "Reset" is offered under it.
-          var keep = quiet && ctrl.state.favOnly;
-          favBtn.hidden = !n && !keep;
-          favBtn.innerHTML = root.Favorites.heartSVG() + ' Favorites' + (n || keep ? ' (' + n + ')' : '');
+        favChips.refresh(quiet).then(function (r) {
           var group = byId('fc-status-group');
-          if (group && !partialBtn && !curataBtn && !officialBtn) group.hidden = !n && !keep;
-          if (!n && ctrl.state.favOnly && !keep) { ctrl.state.favOnly = false; favBtn.classList.remove('active'); }
-          if (n && !ctrl.state.favOnly && /[?&]favorites=1(&|$)/.test(location.search) && !favLoad.opened) {
+          if (group && !partialBtn && !curataBtn && !officialBtn) group.hidden = !r.any;
+          if (r.any && !r.active && /[?&]favorites=1(&|$)/.test(location.search) && !favLoad.opened &&
+              favBox.querySelector('[data-fav-list="0"]')) {
             favLoad.opened = true;
-            ctrl.state.favOnly = true; favBtn.classList.add('active');
+            ctrl.state.fav[0] = 1;
+            favChips.paint();
+            r.active = true;
           }
-          if (!quiet && (wasOn || ctrl.state.favOnly)) changed();
+          if (!quiet && (r.was || r.active)) changed();
+          else updateToggle();
         });
       };
       favLoad();
@@ -715,7 +733,7 @@
       if (curataBtn) paintFlag(curataBtn, st.curata);
       if (officialBtn) paintFlag(officialBtn, st.official);
       if (tagModeSel) tagModeSel.value = st.tagMode;
-      if (favBtn) favBtn.classList.toggle('active', st.favOnly);
+      if (favChips) favChips.paint();
       if (crSearch) crSearch.value = st.creatorQuery;
       renderCreatorChips();
       renderTermChips();
@@ -733,7 +751,8 @@
         st.includeSources.length + st.excludeSources.length +
         st.includeCreators.length + st.excludeCreators.length +
         st.includeTerms.length + st.excludeTerms.length +
-        (st.partial ? 1 : 0) + (st.curata ? 1 : 0) + (st.official ? 1 : 0) + (st.favOnly ? 1 : 0);
+        (st.partial ? 1 : 0) + (st.curata ? 1 : 0) + (st.official ? 1 : 0) +
+        Object.keys(st.fav || {}).filter(function (k) { return st.fav[k]; }).length;
     };
     function updateToggle() {
       if (!toggle) return;
@@ -743,7 +762,7 @@
     }
 
     ctrl.apply = function (input) {
-      return applyState(input, ctrl.state, { sourceOf: sourceOf, favSet: FAV_SET, order: opts.order });
+      return applyState(input, ctrl.state, { sourceOf: sourceOf, favLists: FAV_LISTS, order: opts.order });
     };
 
     // Re-count the status chips against another list (the search page's
@@ -754,7 +773,7 @@
       if (partialBtn) partialBtn.textContent = 'Partial (' + next.filter(partialOf).length + ')';
       if (curataBtn) curataBtn.textContent = 'Curata (' + next.filter(curataOf).length + ')';
       if (officialBtn) officialBtn.textContent = 'Official (' + next.filter(function (c) { return !!c.official; }).length + ')';
-      if (favBtn && FAV_SET) favLoad(true);
+      if (favChips && FAV_LISTS) favLoad(true);
     };
 
     updateToggle();

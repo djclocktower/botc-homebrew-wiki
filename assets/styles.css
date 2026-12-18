@@ -426,13 +426,14 @@
   --fg-ece1c8-a85:rgba(236,225,200,.85); --fg-ece1c8-a88:rgba(236,225,200,.88);
   --fg-ece1c8-a90:rgba(236,225,200,.9); --fg-ece1c8-a92:rgba(236,225,200,.92); --fg-efe3c6:#efe3c6;
   --fg-f0d4d4:#f0d4d4; --fg-f0d79a:#f0d79a; --fg-f0e0b8:#f0e0b8; --fg-f0e6cd:#f0e6cd; --fg-f0e8d5:#f0e8d5;
-  --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd; --fg-f3ead4:#f3ead4; --fg-f4ead2:#f4ead2; --fg-f6ead2:#f6ead2;
-  --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f6efe2:#f6efe2; --fg-f7ecd0:#f7ecd0; --fg-ff9d9d:#ff9d9d;
-  --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad; --fg-fff:#fff; --sh-b3902f-a55:rgba(179,144,47,.55);
-  --sh-b3902f-a65:rgba(179,144,47,.65); --sh-b79c6f-a75:rgba(183,156,111,.75);
-  --sh-d8b24a-a25:rgba(216,178,74,.25); --sh-f3ead4-a35:rgba(243,234,212,.35);
-  --sh-fff-a20:rgba(255,255,255,.2); --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3);
-  --sh-fff-a35:rgba(255,255,255,.35); --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
+  --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd; --fg-f3ead4:#f3ead4; --fg-f4ead2:#f4ead2; --fg-f5ecd7:#f5ecd7;
+  --fg-f6ead2:#f6ead2; --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f6efe2:#f6efe2; --fg-f7ecd0:#f7ecd0;
+  --fg-ff9d9d:#ff9d9d; --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad; --fg-fff:#fff;
+  --sh-b3902f-a55:rgba(179,144,47,.55); --sh-b3902f-a65:rgba(179,144,47,.65);
+  --sh-b79c6f-a75:rgba(183,156,111,.75); --sh-d8b24a-a25:rgba(216,178,74,.25);
+  --sh-f3ead4-a35:rgba(243,234,212,.35); --sh-fff-a20:rgba(255,255,255,.2);
+  --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3); --sh-fff-a35:rgba(255,255,255,.35);
+  --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -2229,6 +2230,25 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 /* Until the list arrives, the chip is [hidden] — stated here because a chip
    is a <button> with its own display rules elsewhere. */
 .filter-chip[hidden] { display: none !important; }
+/* One chip per favorite list, drawn into this span once the lists arrive. */
+.fc-favs { display: contents; }
+.fc-favs[hidden] { display: none; }
+/* Renaming a list where it stands: the chip's name becomes a box. */
+.fav-rename {
+  font: inherit; color: inherit; background: var(--bg-fffdf8); border: 1px solid var(--bd-5b1f21);
+  border-radius: 0; padding: 0 3px; margin: -1px 0; min-width: 4em; max-width: 14em;
+}
+/* A double tap on a heart must not zoom the page. */
+.fav-btn, .cq-btn, .filter-chip-fav { touch-action: manipulation; }
+/* The list a heart just moved to, named for a moment above it. */
+.fav-tip {
+  position: fixed; z-index: 60; transform: translate(-50%, -100%);
+  background: var(--bg-5b1f21); color: var(--fg-f5ecd7); border-radius: 0;
+  font-family: 'Roboto', sans-serif; font-size: .8rem; letter-spacing: .03em;
+  padding: 4px 8px; white-space: nowrap; pointer-events: none;
+  transition: opacity .35s;
+}
+.fav-tip.out { opacity: 0; }
 
 /* ── Card quick actions (assets/card-actions.js) ──
    Two small buttons on every card and row a character is drawn as — the
