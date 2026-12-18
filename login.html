@@ -364,6 +364,7 @@
         .then(function(res){
           if (res.ok && res.body.ok) {
             try { sessionStorage.removeItem('botc_me'); } catch(e){}
+            try { localStorage.setItem('botc_tool_session', String(Date.now())); } catch(e){}
             setMsg('success', 'Logged in! Redirecting…');
             setTimeout(function(){ location.href = safeNext(); }, 700);
           } else {
@@ -390,6 +391,7 @@
         .then(function(res){
           if (res.ok && res.body.ok) {
             try { sessionStorage.removeItem('botc_me'); } catch(e){}
+            try { localStorage.setItem('botc_tool_session', String(Date.now())); } catch(e){}
             setMsg('success', 'Account created! Redirecting…');
             setTimeout(function(){ location.href = 'account?welcome=1'; }, 700);
           } else {
@@ -454,7 +456,11 @@
 
     $('logout-btn').addEventListener('click', function () {
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
-        .then(function(){ try { sessionStorage.removeItem('botc_me'); } catch(e){} showLoggedOut(); setMsg('', ''); });
+        .then(function(){
+          try { sessionStorage.removeItem('botc_me'); } catch(e){}
+          try { localStorage.setItem('botc_tool_session', String(Date.now())); } catch(e){}
+          showLoggedOut(); setMsg('', '');
+        });
     });
   </script>
   <script src="assets/site.js"></script>

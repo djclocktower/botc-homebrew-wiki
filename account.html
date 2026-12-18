@@ -1541,6 +1541,7 @@
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
         .then(function(){
           try { sessionStorage.removeItem('botc_me'); } catch(e){}
+          try { localStorage.setItem('botc_tool_session', String(Date.now())); } catch(e){}
           if (window.Favorites) window.Favorites.drop();
           location.href = '/';
         });
@@ -1596,5 +1597,6 @@
     load();
   </script>
   <script src="assets/site.js"></script>
+  <script src="assets/range-type.js" defer></script>
 </body>
 </html>

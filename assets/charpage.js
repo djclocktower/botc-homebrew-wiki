@@ -55,7 +55,7 @@
     sync();
     // The small Add to Script button on a search result (card-actions.js)
     // writes the same list; follow it, so the two never disagree.
-    if (storageKey === 'botc_script') window.addEventListener('botc-script-change', sync);
+    if (!extraClass) window.addEventListener('botc-script-change', sync);
     infocard.appendChild(btn);
   }
 
@@ -67,10 +67,12 @@
 
   // Not on a draft: the Script Builder and the Token Tool read the published
   // feeds, so a draft added to either never shows up there.
-  if (!window.PAGE_DRAFT) {
-    mountToggleButton('botc_script', '', glyphSVG('script'), 'On Your Script', 'Add to Script',
-      function () { if (window.updateScriptBadge) window.updateScriptBadge(); });
-    mountToggleButton('botc_token_set', 'add-to-token-btn', glyphSVG('token'), 'In Token Tool', 'Add to Token Tool');
+  if (!window.PAGE_DRAFT && window.BotcData && window.BotcData.toolSession) {
+    window.BotcData.toolSession().then(function (session) {
+      mountToggleButton(session.key('botc_script'), '', glyphSVG('script'), 'On Your Script', 'Add to Script',
+        function () { if (window.updateScriptBadge) window.updateScriptBadge(); });
+      mountToggleButton(session.key('botc_token_set'), 'add-to-token-btn', glyphSVG('token'), 'In Token Tool', 'Add to Token Tool');
+    });
   }
 
   // Favorite — the third button in the same stack, under the JSON bar with
