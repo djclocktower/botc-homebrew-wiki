@@ -635,6 +635,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
        the collection's kebab `id`, which is what its URL uses and what
        buildPageExport reads. */
     var idsUI = window.ExportIdsEditor ? window.ExportIdsEditor.mount($('pc-ids-body'), {
+      getRoster: function () { return shownMembers; },
       getSample: function(){
         for (var i = 0; i < (shownMembers || []).length; i++) {
           if (shownMembers[i] && !shownMembers[i].official) return shownMembers[i];

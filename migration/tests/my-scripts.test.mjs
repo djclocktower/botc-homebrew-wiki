@@ -8,7 +8,7 @@ import { fixture } from './worker-fixture.mjs';
 
 const as = id => (id ? { Cookie: 'botc_session=user-' + id } : {});
 const post = (f, id, path, body) => f.request(path, {
-  method: 'POST', headers: { ...as(id), 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  method: 'POST', headers: { ...as(id), 'Content-Type': 'application/json', 'X-Tool-Owner': String(id) }, body: JSON.stringify(body)
 });
 const list = async (f, id) => (await (await f.request('/api/my-scripts', { headers: as(id) })).json()).scripts;
 
@@ -103,6 +103,9 @@ test('a logo upload is stored under a key the server mints', async t => {
   assert.equal(r.status, 200);
   assert.match(j.path, /^library\/1\/[a-z0-9]+\.png$/);
   assert.ok(store.has(j.path));
+  f.env.ART.list = async () => ({ objects: Array(200).fill({}) });
+  assert.equal((await post(f, 1, '/api/my-scripts/image', { data: 'data:image/png;base64,' + png.toString('base64') })).status, 409);
+  f.env.ART.list = async () => ({ objects: [] });
   r = await post(f, 1, '/api/my-scripts/image', { data: 'data:image/png;base64,' + Buffer.from('<html>').toString('base64') });
   assert.equal(r.status, 400, 'bytes that are not the declared image are refused');
 });
@@ -142,4 +145,16 @@ test('two saves on the same stamp at once: one wins, the other is kept as a copy
   assert.equal(rows.length, 3, 'nothing is dropped');
   assert.equal(kept, 'bcd');
   assert.deepEqual(rows.find(x => x.id === 's1').chars, ['d'], 'the newest edit keeps the script');
+});
+
+test('an old tab cannot write or delete under a new session', async t => {
+  const f = await setup();
+  t.after(() => f.finish());
+  for (const path of ['/api/my-scripts', '/api/my-scripts/image', '/api/my-designs', '/api/fancy-design']) {
+    const r = await f.request(path, { method: 'POST',
+      headers: { ...as(2), 'Content-Type': 'application/json', 'X-Tool-Owner': '1' },
+      body: JSON.stringify({ remove: 's1' }) });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).accountChanged, true);
+  }
 });

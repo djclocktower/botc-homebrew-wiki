@@ -80,8 +80,8 @@
     function value() {
       var v = {
         mode: sel.value || 'full',
-        prefix: pre.value.trim(),
-        suffix: suf.value.trim()
+        prefix: window.exportAffix(pre.value),
+        suffix: window.exportAffix(suf.value)
       };
       // The default is stored as nothing — same reasoning as the theme kit's
       // sizes: a page nobody touched follows the site, not today's default.
@@ -96,12 +96,14 @@
       var c = (opts.getSample && opts.getSample()) || FALLBACK;
       var setName = opts.getSet ? opts.getSet() : '';
       if (typeof window.exportId === 'function') {
-        var id = window.exportId(c, {
+        var settings = {
           mode: sel.value || 'full',
           prefix: pre.value.trim(),
           suffix: suf.value.trim(),
           set: setName || undefined
-        });
+        };
+        if (opts.getRoster && window.rosterIds) settings.ids = window.rosterIds(opts.getRoster() || [], settings);
+        var id = window.exportId(c, settings);
         sample.innerHTML = '<strong>' + esc(c.name || 'Warden') + '</strong> exports as <code>' + esc(id) + '</code>';
       } else {
         sample.textContent = '';

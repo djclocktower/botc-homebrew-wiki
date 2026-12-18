@@ -802,7 +802,12 @@
     });
   }
   window.updateScriptBadge = updateScriptBadge;
-  updateScriptBadge();
+  if (window.BotcData && window.BotcData.toolSession) {
+    window.BotcData.toolSession().then(function (session) {
+      SCRIPT_KEY = session.key('botc_script');
+      updateScriptBadge();
+    });
+  } else updateScriptBadge();
   window.addEventListener('storage', function (e) { if (e.key === SCRIPT_KEY) updateScriptBadge(); });
 
   /* ── Tools link in the crumb nav, mirroring Script Builder (desktop top bar) ──

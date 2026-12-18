@@ -6874,15 +6874,11 @@ function sanitizePageFields(o, themeBase) {
 // The DEFAULT is stored as nothing: an object equal to the default is dropped
 // so a page nobody has touched keeps following the site's rule instead of
 // freezing today's answer into the row, exactly as `logoSize` does.
-const EXPORT_ID_AFFIX_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]*$/;
 function sanitizeExportIds(o) {
   if (!o || typeof o !== 'object') return null;
   const modes = Render.EXPORT_ID_MODES.map(m => m.key);
   const mode = modes.includes(o.mode) ? o.mode : 'full';
-  const affix = v => {
-    const s = String(v == null ? '' : v).trim().slice(0, 24);
-    return EXPORT_ID_AFFIX_RE.test(s) ? s : '';
-  };
+  const affix = Render.exportAffix;
   const out = { mode, prefix: affix(o.prefix), suffix: affix(o.suffix) };
   if (out.mode === 'full' && !out.prefix && !out.suffix) return null;
   if (!out.prefix) delete out.prefix;
@@ -9583,7 +9579,7 @@ async function myDesignsRoute(env, request, url, method, sess) {
     let design = null;
     if (obj) { try { design = await obj.json(); } catch { design = null; } }
     if (!design) return jsonResponse({ error: 'Not found' }, { status: 404 });
-    return jsonResponse({ design, at: (obj.customMetadata && obj.customMetadata.at) || '' });
+    return jsonResponse({ design, owner: sess.userId, at: (obj.customMetadata && obj.customMetadata.at) || '' });
   }
   const tooBig = () => jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
   if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return tooBig();
@@ -9599,35 +9595,49 @@ async function myDesignsRoute(env, request, url, method, sess) {
   const d = cleanFancyDesign(b && b.design);
   if (!key || !d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
   const name = String(b.name || 'Untitled').trim().slice(0, MY_DESIGN_NAME_MAX) || 'Untitled';
-  const list = await myDesignsList(env, sess.userId);
   const objKey = await myDesignObject(sess.userId, key);
-  const cur = list.find(x => x.obj === objKey);
-  // Saved from another device since this browser last read it: this save
-  // takes the design's place and the one that was there is kept as a copy.
-  // ponytail: read-then-write, so two saves in the same instant keep the later one; a conditional put if that ever matters
-  const clash = !!cur && cur.at !== String(b.base || '');
-  if ((!cur || clash) && list.length >= MY_DESIGNS_MAX) {
-    return jsonResponse({ error: 'Your account holds ' + MY_DESIGNS_MAX + ' designs. Delete one to save more.', full: true, max: MY_DESIGNS_MAX }, { status: 409 });
-  }
-  let copy = '';
-  if (clash) {
-    const old = await env.ART.get(objKey).catch(() => null);
-    const body = old && await old.text().catch(() => '');
-    if (body) {
-      const copyKey = key.slice(0, MY_DESIGN_KEY_MAX - 8) + '~' + randomToken().replace(/[^a-z0-9]/gi, '').slice(0, 6);
-      copy = (cur.name || name).slice(0, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
-      await env.ART.put(await myDesignObject(sess.userId, copyKey), body, {
-        httpMetadata: { contentType: 'application/json' },
-        customMetadata: { owner: String(sess.userId), k: encodeURIComponent(copyKey), n: encodeURIComponent(copy), at: cur.at },
-      });
+  const body = JSON.stringify(d);
+  const owner = String(sess.userId);
+  // Base the decision and the conditional write on the same object. R2
+  // returns null if the condition fails. Never replace an unreadable copy.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await env.ART.get(objKey);
+    const meta = current && current.customMetadata || {};
+    const old = current && await current.text();
+    if (current && !old) return jsonResponse({ error: 'Could not read the saved design.' }, { status: 503 });
+    if (old === body && meta.n === encodeURIComponent(name)) {
+      return jsonResponse({ ok: true, at: meta.at, name, copy: '' });
     }
+    const clash = current && meta.at !== String(b.base || '');
+    if ((!current || clash) && (await myDesignsList(env, sess.userId)).length >= MY_DESIGNS_MAX) {
+      return jsonResponse({ error: 'Your account holds ' + MY_DESIGNS_MAX + ' designs. Delete one to save more.', full: true, max: MY_DESIGNS_MAX }, { status: 409 });
+    }
+    let copy = '';
+    if (clash) {
+      // Concurrent retries preserving the same version share one backup.
+      const suffix = (await sha256Hex(key + ':' + meta.at + ':' + current.etag)).slice(0, 16);
+      const copyKey = key.slice(0, MY_DESIGN_KEY_MAX - 17) + '~' + suffix;
+      copy = (decodeURIComponent(meta.n || '') || name).slice(0, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
+      const backup = await myDesignObject(sess.userId, copyKey);
+      const kept = await env.ART.put(backup, old, {
+        onlyIf: { etagDoesNotMatch: '*' },
+        httpMetadata: { contentType: 'application/json' },
+        customMetadata: { owner, k: encodeURIComponent(copyKey), n: encodeURIComponent(copy), at: meta.at },
+      });
+      if (!kept) {
+        const prior = await env.ART.get(backup);
+        if (!prior || await prior.text() !== old) continue;
+      }
+    }
+    const at = new Date(Math.max(Date.now(), (Date.parse(meta.at) || 0) + 1)).toISOString();
+    const written = await env.ART.put(objKey, body, {
+      onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: '*' },
+      httpMetadata: { contentType: 'application/json' },
+      customMetadata: { owner, k: encodeURIComponent(key), n: encodeURIComponent(name), at },
+    });
+    if (written) return jsonResponse({ ok: true, at, name, copy });
   }
-  const at = new Date().toISOString();
-  await env.ART.put(objKey, JSON.stringify(d), {
-    httpMetadata: { contentType: 'application/json' },
-    customMetadata: { owner: String(sess.userId), k: encodeURIComponent(key), n: encodeURIComponent(name), at },
-  });
-  return jsonResponse({ ok: true, at, name, copy });
+  return jsonResponse({ error: 'The design changed while saving.' }, { status: 409 });
 }
 
 async function pageJsonResponse(env, ctx, request, url) {
@@ -12146,7 +12156,7 @@ const app = {
       unreadMessages = unread ? unread.n : 0;
       return jsonResponse({
         dark: parseProfileExtra(prefs).dark,
-        loggedIn: true,
+        loggedIn: true, userId: sess.userId,
         isAdmin: !!u.is_admin,
         username: u.username,
         displayName: u.display_name || u.username,
@@ -14686,6 +14696,12 @@ const app = {
         return jsonResponse({ error: 'The wiki is locked. Editing and page creation are temporarily disabled.' }, { status: 423 });
       }
 
+      // The cookie may have changed since this editor opened in another tab.
+      // Never apply a queued write (including a delete) to a different account.
+      if (['/api/my-scripts', '/api/my-scripts/image', '/api/my-designs', '/api/fancy-design'].includes(path) &&
+          request.headers.get('X-Tool-Owner') !== String(sess.userId)) {
+        return jsonResponse({ error: 'Account changed.', accountChanged: true }, { status: 409 });
+      }
       if (path === '/api/fancy-design') return fancyDesignRoute(env, request, url, method);
 
       // ---- account settings ----
@@ -16633,7 +16649,8 @@ const app = {
           return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
         }
         const held = await env.ART.list({ prefix: LIBRARY_PREFIX + sess.userId + '/', limit: MY_SCRIPT_IMAGES_MAX + 1 }).catch(() => null);
-        if (held && held.objects && held.objects.length > MY_SCRIPT_IMAGES_MAX) {
+        if (!held || !held.objects) return jsonResponse({ error: 'Could not check storage.' }, { status: 503 });
+        if (held.objects.length >= MY_SCRIPT_IMAGES_MAX || held.truncated) {
           return jsonResponse({ error: 'Your account holds ' + MY_SCRIPT_IMAGES_MAX + ' uploaded images. Use an image link instead.' }, { status: 409 });
         }
         const b = await request.json().catch(() => ({}));

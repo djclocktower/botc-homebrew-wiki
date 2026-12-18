@@ -854,21 +854,59 @@
     return String(c.jsonId || c.id || String(c.slug || '').replace(/^off-/, '') ||
       slugId(c.name));
   }
+  function exportAffix(value) {
+    return typeof value === 'string' ? value.trim().slice(0, 24).replace(/[^A-Za-z0-9 _-]/g, '') : '';
+  }
+  // Reserve official and unique IDs first. Sorting collisions by page
+  // identity keeps the result fixed when the author changes reading order.
+  function rosterIds(entries, opts) {
+    var ids = new Map(), used = new Set(['_meta', CREDITS_FABLED_ID]);
+    var groups = new Map(), duplicates = [];
+    entries.forEach(function (c) {
+      var base = exportId(c, opts) || 'character';
+      var k = base.toLowerCase();
+      if (c.official) { ids.set(c.slug || c, base); used.add(k); return; }
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push({ c: c, base: base });
+    });
+    groups.forEach(function (rows, k) {
+      if (rows.length === 1 && !used.has(k)) {
+        ids.set(rows[0].c.slug || rows[0].c, rows[0].base);
+        used.add(k);
+      } else duplicates = duplicates.concat(rows);
+    });
+    duplicates.sort(function (a, b) {
+      var x = String(a.c.slug || a.c.jsonId || ''), y = String(b.c.slug || b.c.jsonId || '');
+      return x < y ? -1 : x > y ? 1 : 0;
+    }).forEach(function (row) {
+      var tag = '_' + (idSegment(row.c.slug || row.c.jsonId).slice(-32) || 'custom');
+      var n = 1, id;
+      do {
+        var end = tag + (n === 1 ? '' : '_' + n);
+        id = row.base.slice(0, EXPORT_ID_MAX - end.length).replace(/_+$/, '') + end;
+        n++;
+      } while (used.has(id.toLowerCase()));
+      used.add(id.toLowerCase());
+      ids.set(row.c.slug || row.c, id);
+    });
+    return ids;
+  }
   function exportId(c, opts) {
     opts = opts || {};
     if (!c) return '';
     if (c.official) return officialExportId(c);
     var mode = opts.mode || 'full';
-    if (mode === 'name') return c.jsonId || slugId(c.name);
+    // Some exporters build an amended copy of the character.
+    if (opts.ids && opts.ids.has(c.slug || c)) return opts.ids.get(c.slug || c);
     var parts = [idSegment(c.name) || idSegment(c.slug)];
     if (mode === 'full' || mode === 'creator') parts.push(idSegment(exportCreator(c)));
     if (mode === 'full' || mode === 'set') {
       parts.push(idSegment(opts.set === undefined ? characterSet(c) : opts.set));
     }
-    var id = parts.filter(Boolean).join('_');
-    var pre = idSegment(opts.prefix), suf = idSegment(opts.suffix);
+    var id = mode === 'name' ? String(c.jsonId || slugId(c.name) || idSegment(c.slug)) : parts.filter(Boolean).join('_');
+    var pre = idSegment(exportAffix(opts.prefix)), suf = idSegment(exportAffix(opts.suffix));
     if (pre) id = pre + '_' + id;
-    if (suf) id = id + '_' + suf;
+    if (suf) id = id.slice(0, EXPORT_ID_MAX - suf.length - 1) + '_' + suf;
     return id.slice(0, EXPORT_ID_MAX).replace(/_+$/, '');
   }
 
@@ -1774,6 +1812,8 @@
     window.SPECIAL_TIMES = SPECIAL_TIMES;
     window.slugId = slugId;
     window.exportId = exportId;
+    window.exportAffix = exportAffix;
+    window.rosterIds = rosterIds;
     window.idSegment = idSegment;
     window.characterSet = characterSet;
     window.EXPORT_ID_MODES = EXPORT_ID_MODES;
@@ -1822,7 +1862,7 @@
       sanitizeSpecial: sanitizeSpecial, sanitizeAlmanacAlt: sanitizeAlmanacAlt,
       SPECIAL_TYPES: SPECIAL_TYPES, SPECIAL_TIMES: SPECIAL_TIMES,
       slugId: slugId, TEAM_LABEL: TEAM_LABEL, TEAM_COLOR: TEAM_COLOR,
-      exportId: exportId, idSegment: idSegment, characterSet: characterSet,
+      exportId: exportId, rosterIds: rosterIds, exportAffix: exportAffix, idSegment: idSegment, characterSet: characterSet,
       schemaJinxId: schemaJinxId, EXPORT_ID_MODES: EXPORT_ID_MODES,
       OTHER_NOTE: OTHER_NOTE, typeNameOf: typeNameOf, exportTeamOf: exportTeamOf,
       artVersions: artVersions, artVersion: artVersion, artDisplayPath: artDisplayPath,

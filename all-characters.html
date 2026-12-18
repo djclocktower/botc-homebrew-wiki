@@ -276,6 +276,7 @@
                 suffix: (activeCollection.exportIds && activeCollection.exportIds.suffix) || '',
                 set: activeCollection.id || activeCollection.slug || undefined
               };
+              collOpts.ids = window.rosterIds(rows, collOpts);
               return JSON.stringify([meta].concat(rows.map(function (c) {
                 return window.buildSchema(c, collOpts);
               })), null, 2);

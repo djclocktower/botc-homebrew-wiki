@@ -338,3 +338,28 @@ test('a script or collection author line links each credited name on its own', (
     Render.setCreators(null);
   }
 });
+
+test('export ids distinguish same-owner names across reordering and night sequences', () => {
+  const a = { slug: 'warden-one', name: 'Warden', creator: 'Alex', ability: 'one', firstNight: 10 };
+  const b = { ...a, slug: 'warden-two', ability: 'two', firstNight: 11 };
+  const sc = { name: 'New Name', editSlug: 'prior-name', nightOrder: { first: [b.slug, a.slug] } };
+  PageRender.setNightMeta([{ id: 'dawn', firstNight: 100 }]);
+  try {
+    const build = rows => JSON.parse(PageRender.buildPageExport(sc.name, '', '', rows, sc));
+    const [meta, first, second] = build([a, b]);
+    assert.notEqual(first.id, second.id);
+    assert.match(first.id, /prior_name/);
+    assert.equal(build([b, a])[2].id, first.id);
+    assert.deepEqual(meta.firstNight, [second.id, first.id, 'dawn']);
+    const long = [a, b].map(c => ({ ...c, name: 'W'.repeat(100) }));
+    const ids = build(long).slice(1).map(c => c.id);
+    assert.ok(ids.every(id => id.length <= 90));
+    assert.notEqual(ids[0], ids[1]);
+    const imp = { name: 'Imp', official: true, slug: 'off-imp' };
+    const opts = { mode: 'name', prefix: '_my', suffix: '-test' };
+    assert.equal(Render.exportId(a, opts), 'my_warden_test');
+    assert.equal(Render.exportId(imp, opts), 'imp');
+    const reserved = Render.rosterIds([imp, { ...a, name: 'Imp' }], { mode: 'name' });
+    assert.equal(new Set(reserved.values()).size, 2);
+  } finally { PageRender.setNightMeta(null); }
+});

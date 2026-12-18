@@ -1622,9 +1622,11 @@
        qualify by at all, so each character keeps its own, which is what an
        undefined `set` means to Render.exportId. */
     var setKey = opts.set === undefined
-      ? (sc.id || sc.slug || sc.name || sc.displayName || '')
+      ? (sc.id || sc.slug || sc.editSlug || sc.name || sc.displayName || '')
       : opts.set;
     var xo = exportOpts(sc, setKey || undefined);
+    var allocate = dep('rosterIds');
+    if (allocate) xo.ids = allocate(entries, xo);
     var writeJinxId = jinxIdWriter(entries, xo);
     var meta = { id: '_meta', name: name || 'Homebrew Script' };
     if (author) meta.author = author;
@@ -1646,7 +1648,7 @@
       if (own) { src = {}; for (var k in c) src[k] = c[k]; src.jinxes = own.list; }
       // A character rebuilt by jinxExportMap already carries this script's
       // ids; everyone else's jinxes are rewritten as they are built.
-      var cOpts = { mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set };
+      var cOpts = { ids: xo.ids, mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set };
       cOpts.jinxId = own
         ? function (j) { return j.id; }   // jinxExportMap already wrote these
         : (writeJinxId ? writeJinxId(c) : undefined);

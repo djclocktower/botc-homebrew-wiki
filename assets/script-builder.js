@@ -42,17 +42,17 @@
  *                        reads, so a return visit paints at once and the
  *                        network only has to say what moved (see start()).
  */
-(function () {
+window.BotcData.toolSession().then(function (session) {
   'use strict';
 
-  var SCRIPT_KEY = 'botc_script';
-  var META_KEY = 'botc_script_meta';
-  var LIB_KEY = 'botc_script_library';
+  var SCRIPT_KEY = session.key('botc_script');
+  var META_KEY = session.key('botc_script_meta');
+  var LIB_KEY = session.key('botc_script_library');
   var PREF_KEY = 'botc_builder_prefs';
   var CREDITS_KEY = 'botc_script_credits_detail';
   var LIB_MAX = 50;
-  var LIB_GONE_KEY = 'botc_script_library_gone';   // deleted here, not yet on the account
-  var LIB_OWNER_KEY = 'botc_script_library_owner'; // the account this list last synced with
+  var LIB_GONE_KEY = session.key('botc_script_library_gone');   // deleted here, not yet on the account
+  var writeHeaders = { 'Content-Type': 'application/json', 'X-Tool-Owner': session.owner };
   var LIB_STASH_KEY = 'botc_script_library_stash'; // {owner: [entries]}: another account's unsent edits, kept for it
 
   var TEAMS = [['townsfolk', 'Townsfolk'], ['outsider', 'Outsider'], ['minion', 'Minion'],
@@ -301,13 +301,15 @@
   }
   function ownEntry(d) {
     d = d && typeof d === 'object' ? d : {};
-    var img = typeof d.image === 'string' && /^https:\/\//i.test(d.image) ? d.image.slice(0, 500) : '';
+    var images = Array.isArray(d.image) ? d.image : [d.image, d.imageAlt, d.imageAlt2];
     var out = {
       name: String(d.name || '').trim().slice(0, 60) || 'New character',
       team: OWN_TEAMS.indexOf(d.team) !== -1 ? d.team : (d.team === 'traveler' ? 'traveller' : 'townsfolk'),
       ability: String(d.ability || '').trim().slice(0, 500)
     };
-    if (img) out.image = img;
+    ['image', 'imageAlt', 'imageAlt2'].forEach(function (k, i) {
+      if (typeof images[i] === 'string' && /^https:\/\//i.test(images[i])) out[k] = images[i].slice(0, 500);
+    });
     // How it plays comes along too: a character imported from a file keeps
     // its place in the night, its reminders and its setup flag.
     var num = function (v) { v = Number(v); return v > 0 && isFinite(v) ? v : 0; };
@@ -324,7 +326,7 @@
     if (Array.isArray(d.special) && d.special.length && JSON.stringify(d.special).length <= 2000) out.special = d.special;
     return out;
   }
-  var OWN_PLAY = ['firstNight', 'otherNight', 'firstNightReminder', 'otherNightReminder', 'reminders', 'remindersGlobal', 'setup', 'special'];
+  var OWN_PLAY = ['imageAlt', 'imageAlt2', 'firstNight', 'otherNight', 'firstNightReminder', 'otherNightReminder', 'reminders', 'remindersGlobal', 'setup', 'special'];
   function syncOwnChars(m) {
     var own = ownChars(m), author = String((m && m.author) || '').trim(), changed = false;
     Object.keys(ownSeen).forEach(function (s) {
@@ -1849,6 +1851,7 @@
   function mountIds() {
     if (!window.ExportIdsEditor) return;
     idsUI = window.ExportIdsEditor.mount($('sb-ids-body'), {
+      getRoster: rosterChars,
       getSample: function () {
         var r = rosterChars();
         for (var i = 0; i < r.length; i++) if (!r[i].official) return r[i];
@@ -1908,7 +1911,7 @@
   function encodeShare() {
     var m = getMeta();
     var extra = {};
-    ['hideTitle', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
+    ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
       if (m[k] != null && m[k] !== '' && m[k] !== false) extra[k] = m[k];
     });
     var payload = { n: m.name || '', a: m.author || '', c: order.slice() };
@@ -1943,7 +1946,9 @@
   function doFancy() {
     if (!notEmpty()) return;
     if (!cardReady) { withCards(doFancy); return; }
-    try { localStorage.setItem('botc_fancy_incoming', buildExport()); }
+    syncLibrary();
+    var m = getMeta();
+    try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: m.libId || uid(), script: JSON.parse(buildExport()) })); }
     catch (e) { alert('Could not open Fancy Scripts. The browser blocked storage.'); return; }
     window.open('fancyscripts?from=builder', '_blank');
   }
@@ -1960,7 +1965,7 @@
          the same ability wins, then one in the set the file is named after,
          then an exact jsonId or identity. */
   function importIndex() {
-    var byKey = {}, exact = {}, off = {};
+    var byKey = Object.create(null), exact = Object.create(null), off = Object.create(null);
     function add(m, k, c) { if (k) (m[k] = m[k] || []).push(c); }
     allChars.forEach(function (c) {
       add(byKey, slugify(c.name), c);
@@ -2051,7 +2056,7 @@
         // A character the file carries whole and this wiki has no page for:
         // it comes in as one of this script's own, like the ones made here.
         var s2 = OWN_PREFIX + uid();
-        made[s2] = ownEntry(Object.assign({}, entry, { image: Array.isArray(entry.image) ? entry.image[0] : entry.image }));
+        made[s2] = ownEntry(entry);
         slugs.push(s2);
         slugOfId[String(id).toLowerCase()] = s2;
       }
@@ -2064,7 +2069,12 @@
       if (!choice) return;
       var replace = !choice.add;
       var next = replace ? [] : order.slice();
-      slugs.forEach(function (s) { if (next.indexOf(s) === -1 && next.length < SCRIPT_MAX) next.push(s); });
+      var added = slugs.filter(function (s) { return next.indexOf(s) === -1; });
+      if (next.length + added.length > SCRIPT_MAX) {
+        alert('A script holds ' + SCRIPT_MAX + ' characters. Nothing was imported.');
+        return;
+      }
+      next = next.concat(added);
 
       mark('import');
       if (replace) {
@@ -2110,8 +2120,8 @@
       }
       replaceOrder(next, true);
 
-      var offCount = slugs.filter(function (s) { return s.indexOf('off-') === 0; }).length;
-      var msg = 'Imported ' + slugs.length + ' character' + (slugs.length === 1 ? '' : 's') +
+      var offCount = added.filter(function (s) { return s.indexOf('off-') === 0; }).length;
+      var msg = 'Imported ' + added.length + ' character' + (added.length === 1 ? '' : 's') +
         (offCount ? ' (' + offCount + ' official)' : '') + '.' +
         (madeN ? ' ' + madeN + ' not on the wiki ' + (madeN === 1 ? 'was' : 'were') + ' kept on this script only.' : '');
       if (missing.length) {
@@ -2141,7 +2151,7 @@
       var o = e && before[e.id];
       if (o && e.saved == null && o.saved != null) { e.saved = o.saved; e.syncedUpdated = o.syncedUpdated; }
     });
-    writeJSON(LIB_KEY, a.slice(0, LIB_MAX + 10));
+    writeJSON(LIB_KEY, a);
     cloudSoon();
   }
 
@@ -2170,7 +2180,7 @@
     getLib().filter(libDirty).forEach(function (e) {
       var one = { id: e.id, chars: e.chars || [], meta: e.meta || {}, updated: e.updated || 0, base: e.saved || 0 };
       var n = JSON.stringify(one).length;
-      if (put.length && size + n > 2e6) { cloud.again = true; return; }
+      if (put.length >= 60 || (put.length && size + n > 2e6)) { cloud.again = true; return; }
       put.push(one); size += n;
     });
     var gone = readJSON(LIB_GONE_KEY, []);
@@ -2181,7 +2191,7 @@
       // keepalive lets a save finish while the page is closing, but the
       // browser refuses one over 64 KB outright.
       method: 'POST', credentials: 'same-origin', keepalive: new Blob([body]).size < 60000,
-      headers: { 'Content-Type': 'application/json' },
+      headers: writeHeaders,
       body: body
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       cloud.busy = false;
@@ -2209,8 +2219,13 @@
         toast(j.full ? 'Your account holds ' + (j.max || LIB_MAX) + ' scripts. Delete one to save more there.'
                      : 'A script is too large to save to your account. It is still kept in this browser.', 4500);
       }
+      paintLibrary();
       if (j.conflicts) cloudPull();
-      else if (cloud.again) { cloud.again = false; cloudPush(); }
+      else if (cloud.again) {
+        cloud.again = false;
+        // Don't keep resubmitting a whole batch the account can't accept.
+        if (Object.keys(j.saved || {}).length || (!j.full && !j.tooBig)) cloudPush();
+      }
     }).catch(function () { cloud.busy = false; cloudRetry(); });
   }
   function cloudRetry() {
@@ -2231,29 +2246,11 @@
       .then(function (j) {
         cloud.pulling = null;
         if (!j || !Array.isArray(j.scripts)) return;
-        var owner = readJSON(LIB_OWNER_KEY, '');
-        // The account is named by its id, which a change of username does
-        // not move (a list stamped before that carries the username).
-        var who = j.owner != null ? 'id:' + j.owner : cloud.user;
-        var other = !!owner && owner !== who && owner !== cloud.user;
-        var local = getLib(), openId = getMeta().libId, wipeOpen = false;
+        if (String(j.owner) !== session.owner) { location.reload(); return; }
+        var who = 'id:' + session.owner;
+        var local = getLib(), openId = getMeta().libId;
         var stash = readJSON(LIB_STASH_KEY, {});
         if (!stash || typeof stash !== 'object' || Array.isArray(stash)) stash = {};
-        if (other) {
-          // Another account's list in this browser is not this account's to
-          // keep. What that account holds is safe there and goes; an edit
-          // it had not sent yet is set aside for it; a script that was only
-          // ever in this browser (made logged out) stays and joins this one.
-          var aside = stashOf(stash, owner) || [];
-          local = local.filter(function (e) {
-            if (e.saved == null) return true;
-            if (libDirty(e)) aside.push(e);
-            if (e.id === openId) wipeOpen = true;
-            return false;
-          });
-          if (aside.length) stash[owner] = aside.slice(-LIB_MAX);
-          writeJSON(LIB_GONE_KEY, []);
-        }
         // This account's own set-aside edits come back.
         [who, cloud.user].forEach(function (k) {
           (stashOf(stash, k) || []).forEach(function (e) {
@@ -2284,18 +2281,8 @@
         });
         out.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
         writeJSON(LIB_KEY, out);
-        writeJSON(LIB_OWNER_KEY, who);
         cloud.ok = true;
-        if (other && openId && !wipeOpen && !out.some(function (e) { return e.id === openId; })) {
-          patchMeta(function (m) { delete m.libId; }, 'silent');
-        }
-        if (wipeOpen) {
-          // The script left open was the other account's: it is not shown
-          // to this one, and not saved into it.
-          setMeta({});
-          primeForm();
-          replaceOrder([], true);
-        } else if (reopen) {
+        if (reopen) {
           // The open script changed on another device and not here: show it.
           var m = JSON.parse(JSON.stringify(reopen.meta || {}));
           m.libId = reopen.id;
@@ -2309,15 +2296,12 @@
     return cloud.pulling;
   }
   function cloudStart() {
-    if (!window.BotcData || !window.BotcData.me) { paintLibrary(); return; }
-    window.BotcData.me().then(function (me) {
-      if (!me || !me.loggedIn || !me.username) { paintLibrary(); return; }
-      cloud.user = String(me.username).toLowerCase();
-      paintLibrary();
-      cloudPull();
-    }).catch(function () { /* stays a browser list */ });
+    cloud.user = String(session.username || '').toLowerCase();
+    paintLibrary();
+    if (!cloud.user) return;
+    cloudPull();
     // Leaving with a change not sent yet: send it now.
-    window.addEventListener('pagehide', function () { if (cloud.user) { clearTimeout(cloud.timer); cloudPush(); } });
+    window.addEventListener('pagehide', function () { if (cloud.user) { syncLibrary(); clearTimeout(cloud.timer); cloudPush(); } });
   }
   function libEntry(id) {
     var lib = getLib();
@@ -2542,7 +2526,8 @@
     var q = ($('sbx-lib-q').value || '').trim().toLowerCase();
     var cur = getMeta().libId;
     $('sbx-lib-n').textContent = lib.length ? '(' + lib.length + ')' : '';
-    $('sbx-lib-count').textContent = lib.length + ' of ' + LIB_MAX + (cloud.user ? ' saved to your account' : ' saved in this browser');
+    var synced = cloud.ok && !lib.some(libDirty) && !readJSON(LIB_GONE_KEY, []).length;
+    $('sbx-lib-count').textContent = lib.length + ' of ' + LIB_MAX + (synced ? ' saved to your account' : ' saved in this browser');
     var login = $('sbx-lib-login');
     if (login) {
       login.hidden = !!cloud.user;
@@ -2641,7 +2626,7 @@
     Promise.resolve(dataP).then(function (data) {
       return fetch('/api/my-scripts/image', {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: writeHeaders,
         body: JSON.stringify({ data: data })
       });
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
@@ -2765,7 +2750,7 @@
       }).then(function (data) {
         return fetch('/api/my-scripts/image', {
           method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
+          headers: writeHeaders,
           body: JSON.stringify({ data: data })
         });
       }).then(function (res) { return res.json().then(function (j) { return { ok: res.ok, j: j }; }); })
@@ -3525,12 +3510,20 @@
 
   var ACTIONS = {
     details: function () { showTab('meta'); },
-    // the open script, in the Token Tool (characters made for this script
-    // alone have no page there to draw from)
     tokens: function () {
+      if (!notEmpty()) return;
+      if (!cardReady) { withCards(ACTIONS.tokens); return; }
+      // Keep wiki slugs for editable wiki tokens. Send script-only
+      // characters through the Token Tool's full JSON importer.
       var slugs = order.filter(function (x) { return x.indexOf(OWN_PREFIX) !== 0; });
-      if (!slugs.length) { toast('Add characters first.'); return; }
-      window.open('tokens?replace=1&chars=' + slugs.map(encodeURIComponent).join(','), '_blank');
+      var own = withAbilities(rosterChars().filter(function (c) { return c.own; }));
+      var key = uid();
+      var data = { slugs: slugs, extra: own.map(function (c) {
+        return Object.assign({}, window.buildSchema(c), { id: c.slug });
+      }) };
+      try { localStorage.setItem(session.key('botc_tokens_' + key), JSON.stringify(data)); }
+      catch (e) { alert('The browser blocked storage.'); return; }
+      window.open('tokens?from=' + key, '_blank');
     },
     'import': function () { $('sb-import-file').click(); },
     save: function () { saveCurrentToLibrary(); },
@@ -3710,7 +3703,7 @@
       // Sheet button): the JSON waits in localStorage and is read once.
       if (params.get('from') === 'fancy') {
         var handed = '';
-        try { handed = localStorage.getItem('botc_builder_incoming') || ''; localStorage.removeItem('botc_builder_incoming'); } catch (e) { handed = ''; }
+        try { handed = localStorage.getItem(session.key('botc_builder_incoming')) || ''; localStorage.removeItem(session.key('botc_builder_incoming')); } catch (e) { handed = ''; }
         history.replaceState(null, '', location.pathname);
         if (handed) setTimeout(function () { importScript(handed); }, 0);
       }
@@ -3911,9 +3904,17 @@
         if (sh.n) m.name = String(sh.n).slice(0, 90);
         if (sh.a) m.author = String(sh.a).slice(0, 70);
         if (sh.m && typeof sh.m === 'object') {
-          ['hideTitle', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
+          ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
             if (sh.m[k] != null) m[k] = sh.m[k];
           });
+          if (m.exportIds && typeof m.exportIds === 'object') {
+            var ids = m.exportIds;
+            m.exportIds = {
+              mode: ['full', 'creator', 'set', 'name'].indexOf(ids.mode) >= 0 ? ids.mode : 'full',
+              prefix: window.exportAffix(ids.prefix), suffix: window.exportAffix(ids.suffix)
+            };
+          } else delete m.exportIds;
+          if (m.creatorMarks !== true) delete m.creatorMarks;
           if (m.charNotes && typeof m.charNotes !== 'object') delete m.charNotes;
           if (m.abilities && typeof m.abilities !== 'object') delete m.abilities;
           if (Object.keys(shOwn).length) m.ownChars = shOwn; else delete m.ownChars;
@@ -3978,4 +3979,4 @@
   restoreLayout();
   start();
   cloudStart();
-})();
+});

@@ -164,8 +164,11 @@
 # The tool's own modules (assets/fancyscripts/*.js), official-jinxes.json and
 # vendor/ stay on the revalidate rules above — same reasoning as Icon Forge.
 /assets/fancyscripts/art/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 /assets/fancyscripts/fonts/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 /assets/fancyscripts/icons/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable

@@ -364,10 +364,23 @@
 
   /* ?script / ?collection -> REPLACE the set; ?chars -> ADD to the set
      (or replace it, with &replace=1: the Script Builder's Print tokens) */
-  function ingestUrl() {
+  function ingestUrl(session) {
     var q = new URLSearchParams(location.search);
     var hasScript = !!q.get('script'), hasColl = !!q.get('collection');
     var incoming = [];
+    if (/^s[a-z0-9]+$/.test(q.get('from') || '')) {
+      var key = session.key('botc_tokens_' + q.get('from'));
+      var handoff = JSON.parse(localStorage.getItem(key) || 'null');
+      if (handoff) {
+        var parsed = parseScriptJson(JSON.stringify(handoff.extra));
+        parsed.ext.forEach(function (c) { charBySlug[c.slug] = c; });
+        incoming = handoff.slugs.concat(parsed.ext.map(function (c) { return c.slug; }));
+        saveExt();
+        q.set('replace', '1');
+        localStorage.removeItem(key);
+        history.replaceState(null, '', location.pathname);
+      }
+    }
     if (q.get('chars')) incoming = incoming.concat(q.get('chars').split(',').map(function (x) { return x.trim(); }).filter(Boolean));
     var jobs = [];
     if (hasScript) {
@@ -1833,11 +1846,17 @@
 
   /* ---- init (character data loads in parallel with the engine boot) ---- */
   showLoad('Loading…');
-  loadStyle(); loadAdj(); loadAssets();
-  loadData().then(function () {
+  Promise.all([loadData(), window.BotcData.toolSession()]).then(function (loaded) {
+    var session = loaded[1];
+    SET_KEY = session.key(SET_KEY);
+    EXT_KEY = session.key(EXT_KEY);
+    STYLE_KEY = session.key(STYLE_KEY);
+    ADJ_KEY = session.key(ADJ_KEY);
+    ASSET_KEY = session.key(ASSET_KEY);
+    loadStyle(); loadAdj(); loadAssets();
     loadExt();
     setSlugs = loadSet().filter(function (sl) { return charBySlug[sl]; });
-    return ingestUrl();
+    return ingestUrl(session);
   }).then(function () {
     saveSet(); renderSidebar(); renderAll(); wireSidebar(); wireTabs(); wireSet(); wireOptions(); wireGenerate();
     wireGlobalAdj(); wireEditor(); wireAssets(); wireStyle(); wireImport(); wireTransform();

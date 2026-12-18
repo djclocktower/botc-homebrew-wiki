@@ -142,7 +142,7 @@
   // Resolves to the /api/me object ({loggedIn:false,…} when logged out) and
   // rejects only when /api/me itself fails, as the old per-file copies did.
   function me(opts) {
-    if (opts && opts.fresh) mePromise = null;
+    if (opts && opts.fresh) forgetMe();
     if (mePromise) return mePromise;
     if (loginHint()) mePromise = withHint();
     else {
@@ -286,7 +286,109 @@
     window.addEventListener('pageshow', function (e) { if (e.persisted) applyTheme(); });
   }
 
+  // A tool tab keeps the identity it opened with. The server checks the
+  // same ID on writes, even when a different tab has replaced the cookie.
+  var tools;
+  function toolSession() {
+    if (tools) return tools;
+    var editor = /\/(script|publish-script|fancyscripts|tokens)(\.html)?\/?$/.test(location.pathname);
+    function identity(m) { return m && m.loggedIn && m.userId ? String(m.userId) : ''; }
+    tools = me({ fresh: editor }).then(function (m) {
+      if (m.loggedIn && !m.userId) return fetchMe();
+      return m;
+    }).then(function (m) {
+      var owner = identity(m);
+      // Old releases used one set of keys. Move an account's copy out
+      // of the guest space before any tool can read it.
+      var blocked = {};
+      function migrate(marker, keys, fancy) {
+        try {
+          var stamp = JSON.parse(localStorage.getItem(marker) || 'null');
+          if (fancy) stamp = stamp && stamp.owner;
+          if (!stamp) return;
+          var id = String(stamp).replace(/^id:/, '');
+          if (!/^id:\d+$/.test(stamp)) {
+            if (!owner || stamp !== String(m.username).toLowerCase()) {
+              keys.forEach(function (k) { blocked[k] = true; });
+              return;
+            }
+            id = owner;
+          }
+          keys.forEach(function (k) {
+            var value = localStorage.getItem(k);
+            if (value === null) return;
+            var dest = k + ':id:' + id;
+            if (localStorage.getItem(dest) === null) localStorage.setItem(dest, value);
+            localStorage.removeItem(k);
+          });
+          localStorage.removeItem(marker);
+        } catch (e) { keys.forEach(function (k) { blocked[k] = true; }); }
+      }
+      migrate('botc_script_library_owner', ['botc_script', 'botc_script_meta', 'botc_script_library', 'botc_script_library_gone']);
+      migrate('botc_fancy_cloud', ['botc_fancy_v2', 'botc_fancy_cloud'], true);
+
+      function key(k) { return owner ? k + ':id:' + owner : blocked[k] ? k + ':guest' : k; }
+      // Keep the first-login handoff of guest work. Never adopt another
+      // signed-in user's unsent edits just because they lack a save stamp.
+      if (owner && editor) {
+        try {
+          function adopt(k) {
+            var v = localStorage.getItem(k);
+            if (blocked[k] || v === null || localStorage.getItem(key(k)) !== null) return;
+            localStorage.setItem(key(k), v);
+            localStorage.removeItem(k);
+          }
+          if (!blocked.botc_script_library) {
+            var lib = 'botc_script_library';
+            var guest = JSON.parse(localStorage.getItem(lib) || '[]');
+            if (Array.isArray(guest) && guest.length) {
+              var mine = JSON.parse(localStorage.getItem(key(lib)) || '[]');
+              var ids = new Set(mine.map(function (x) { return x.id; }));
+              localStorage.setItem(key(lib), JSON.stringify(mine.concat(guest.filter(function (x) { return !ids.has(x.id); }))));
+              localStorage.removeItem(lib);
+            }
+          }
+          if (localStorage.getItem(key('botc_script')) === null && localStorage.getItem(key('botc_script_meta')) === null) {
+            adopt('botc_script'); adopt('botc_script_meta');
+          }
+          if (localStorage.getItem(key('botc_token_set')) === null) {
+            adopt('botc_token_set'); adopt('botc_token_ext_v1');
+            adopt('botc_token_style_v1'); adopt('botc_token_adj_v1'); adopt('botc_token_assets_v1');
+          }
+          if (localStorage.getItem(key('botc_fancy_v2')) === null) {
+            adopt('botc_fancy_v2'); adopt('botc_fancy_cloud');
+          }
+        } catch (e) { /* keep the original if storage is full */ }
+      }
+      window.addEventListener('storage', function (e) {
+        if (e.key !== 'botc_tool_session') return;
+        forgetMe();
+        if (editor) location.reload();
+      });
+      if (editor) {
+        function verify() {
+          me({ fresh: true }).then(function (now) {
+            if (identity(now) !== owner) location.reload();
+          }).catch(function () { /* still offline */ });
+        }
+        window.addEventListener('pageshow', function (e) { if (e.persisted) verify(); });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) verify(); });
+      }
+      return { owner: owner, username: owner ? m.username : '', key: key };
+    }).catch(function () {
+      // An offline page must not guess the identity behind an expired cookie.
+      var tab = Math.random().toString(36).slice(2);
+      try {
+        tab = sessionStorage.getItem('botc_offline_tab') || tab;
+        sessionStorage.setItem('botc_offline_tab', tab);
+      } catch (e) {}
+      return { owner: '', username: '', key: function (k) { return k + ':offline:' + tab; } };
+    });
+    return tools;
+  }
+
   window.BotcData = {
+    toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint,
     fitHeight: fitHeight,

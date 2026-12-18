@@ -485,9 +485,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/approved-editors.js"></script>
   <script src="assets/export-ids-editor.js"></script>
   <script>
-  (function () {
-    var STORAGE_KEY = 'botc_script';
-    var META_KEY = 'botc_script_meta';
+  window.BotcData.toolSession().then(function (session) {
+    var STORAGE_KEY = session.key('botc_script');
+    var META_KEY = session.key('botc_script_meta');
     var TEAMS = [['townsfolk','Townsfolk'],['outsider','Outsider'],['minion','Minion'],['demon','Demon'],['traveller','Traveller'],['fabled','Fabled'],['loric','Loric'],['other','Other']];
     var bySlug = {};
     var EDIT_SLUG = null;          // set when editing an existing (published or draft) script
@@ -696,6 +696,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
        character off THIS roster qualified by THIS script, which is the only
        way a mode name means anything. */
     var idsUI = window.ExportIdsEditor ? window.ExportIdsEditor.mount($('sb-ids-body'), {
+      getRoster: function () { return orderedRoster().chars; },
       getSample: function(){
         var r = orderedRoster().chars || [];
         for (var i = 0; i < r.length; i++) if (r[i] && !r[i].official) return r[i];
@@ -1540,7 +1541,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         $('pub-summary-body').innerHTML = '<p class="pub-empty">Could not load characters. <a href="script">Back to the Script Builder →</a></p>';
       });
     });
-  })();
+  });
   </script>
 
   <script src="assets/ui-icons.js"></script>

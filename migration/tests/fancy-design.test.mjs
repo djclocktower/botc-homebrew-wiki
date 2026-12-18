@@ -8,7 +8,7 @@ import { fixture } from './worker-fixture.mjs';
 
 const post = (f, id, body) => f.request('/api/fancy-design', {
   method: 'POST',
-  headers: { ...(id ? { Cookie: 'botc_session=user-' + id } : {}), 'Content-Type': 'application/json' },
+  headers: { ...(id ? { Cookie: 'botc_session=user-' + id } : {}), 'Content-Type': 'application/json', 'X-Tool-Owner': String(id) },
   body: JSON.stringify(body)
 });
 const get = (f, id, q) => f.request('/api/fancy-design?' + q, id ? { headers: { Cookie: 'botc_session=user-' + id } } : {});

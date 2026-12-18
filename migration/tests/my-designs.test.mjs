@@ -8,7 +8,7 @@ import { fixture } from './worker-fixture.mjs';
 
 const as = id => (id ? { Cookie: 'botc_session=user-' + id } : {});
 const post = (f, id, body) => f.request('/api/my-designs', {
-  method: 'POST', headers: { ...as(id), 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  method: 'POST', headers: { ...as(id), 'Content-Type': 'application/json', 'X-Tool-Owner': String(id) }, body: JSON.stringify(body)
 });
 const list = async (f, id) => (await (await f.request('/api/my-designs', { headers: as(id) })).json());
 const design = (extra) => ({ v: 2, app: 'fancyscripts', options: { jinxText: true }, assets: {}, fonts: {}, script: ['imp'], ...extra });
@@ -17,9 +17,16 @@ async function setup() {
   const f = await fixture();
   const store = new Map();
   f.store = store;
+  let version = 0;
   f.env.ART = {
-    async get(k) { const v = store.get(k); return v ? { customMetadata: v.meta, async json() { return JSON.parse(v.body); }, async text() { return v.body; } } : null; },
-    async put(k, body, o) { store.set(k, { body, meta: (o && o.customMetadata) || {} }); },
+    async get(k) { const v = store.get(k); return v ? { etag: v.etag, customMetadata: v.meta, async json() { return JSON.parse(v.body); }, async text() { return v.body; } } : null; },
+    async put(k, body, o) {
+      const prev = store.get(k), condition = o.onlyIf;
+      if (condition && (condition.etagDoesNotMatch === '*' ? prev : !prev || prev.etag !== condition.etagMatches)) return null;
+      const value = { body, etag: String(++version), meta: o.customMetadata };
+      store.set(k, value);
+      return value;
+    },
     async delete(k) { for (const x of [].concat(k)) store.delete(x); },
     async list({ prefix }) {
       return { objects: [...store].filter(([k]) => k.startsWith(prefix)).map(([key, v]) => ({ key, size: v.body.length, customMetadata: v.meta })) };
@@ -118,4 +125,37 @@ test('deleting the account deletes its designs', async t => {
   assert.equal(r.status, 200, await r.clone().text());
   assert.equal([...f.store.keys()].filter(k => k.startsWith('fancy-mine/1/')).length, 0);
   assert.equal([...f.store.keys()].filter(k => k.startsWith('fancy-mine/2/')).length, 1);
+});
+
+test('overlapping writes with one base preserve both versions', async t => {
+  const f = await setup();
+  t.after(() => f.finish());
+  const key = 'wiki:race';
+  const save = async (value, base) => (await post(f, 1, { key, base, design: design({ options: { value } }) })).json();
+  const { at } = await save(0);
+  const put = f.env.ART.put;
+  let release, count = 0;
+  const ready = new Promise(resolve => { release = resolve; });
+  f.env.ART.put = async (...args) => {
+    if (++count === 2) release();
+    await ready;
+    return put(...args);
+  };
+  const results = await Promise.all([save(1, at), save(2, at)]);
+  assert.equal(results.filter(x => x.copy).length, 1);
+  assert.deepEqual([...f.store.values()].map(x => JSON.parse(x.body).options.value).sort(), [1, 2]);
+});
+
+test('a failed backup never replaces the current design', async t => {
+  const f = await setup();
+  t.after(() => f.finish());
+  const key = 'wiki:stored';
+  const original = await (await post(f, 1, { key, design: design() })).json();
+  const put = f.env.ART.put;
+  f.env.ART.put = async (k, body, opts) => opts.onlyIf.etagDoesNotMatch ? null : put(k, body, opts);
+  const res = await post(f, 1, { key, base: 'stale', design: design({ script: ['soldier'] }) });
+  assert.equal(res.status, 409);
+  const kept = await (await f.request('/api/my-designs?key=wiki:stored', { headers: as(1) })).json();
+  assert.equal(kept.at, original.at);
+  assert.deepEqual(kept.design.script, ['imp']);
 });
