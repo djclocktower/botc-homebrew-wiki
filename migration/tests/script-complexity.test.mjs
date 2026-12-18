@@ -31,15 +31,17 @@ test('a script page shows the Storyteller and player complexity it was saved wit
 
   let r = await f.request('/api/script', post(1, {
     slug: 'rated', name: 'Rated', author: 'user-1', characters: [], status: 'published',
-    stComplexity: '3.5', playerComplexity: '0'
+    stComplexity: '3.5', playerComplexity: '0', difficulty: 'veteran'
   }));
   assert.equal(r.status, 200, await r.clone().text());
   const row = f.db.prepare("SELECT data FROM scripts WHERE slug='rated'").get();
   const d = JSON.parse(row.data);
   assert.equal(d.stComplexity, 3.5);
   assert.equal(d.playerComplexity, 0);
+  assert.ok(!('difficulty' in d), 'difficulty is retired');
   const html = await (await f.request('/s/rated')).text();
   assert.match(html, /<dt>Storyteller complexity:<\/dt><dd><span class="sv-cx" role="img" aria-label="3\.5 out of 5">/);
+  assert.doesNotMatch(html, /Difficulty|Veteran/);
   assert.match(html, /<dt>Player complexity:<\/dt><dd><span class="sv-cx" role="img" aria-label="0 out of 5">/);
 
   // Out of range or unset: no key, no row.

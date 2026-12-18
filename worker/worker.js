@@ -6704,7 +6704,7 @@ function parseData(row) {
 }
 
 // ---- shared validation for script/collection page fields ----
-// Caps text lengths, whitelists difficulty, constrains image paths to the
+// Caps text lengths, drops the retired difficulty, constrains image paths to the
 // scripts/ and collections/ R2 areas, and runs the theme through the shared
 // sanitizer (hex colors, preset fonts, own -bg image slot only).
 const PAGE_FIELD_CAPS = {
@@ -6760,9 +6760,9 @@ function sanitizePageFields(o, themeBase) {
   for (const k of Object.keys(PAGE_FIELD_CAPS)) {
     if (o[k] != null) o[k] = String(o[k]).slice(0, PAGE_FIELD_CAPS[k]);
   }
-  if (o.difficulty != null && !['', 'beginner', 'intermediate', 'veteran'].includes(o.difficulty)) {
-    o.difficulty = '';
-  }
+  // Difficulty was replaced by the two complexity ratings below: a save
+  // drops it (old values stay in the page history).
+  delete o.difficulty;
   // Storyteller / player complexity: 0 to 5 in halves, or no key at all.
   for (const k of ['stComplexity', 'playerComplexity']) {
     if (!(k in o)) continue;

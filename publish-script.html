@@ -210,20 +210,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label for="sb-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional: one line shown under the title)</span></label>
         <input type="text" id="sb-tagline" maxlength="140" placeholder="e.g. Nothing is as it seems in Ravenswood Bluff.">
       </div>
-      <div class="sb-fld-row">
-        <div class="sb-fld">
-          <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
-        </div>
-        <div class="sb-fld">
-          <label for="sb-difficulty">Difficulty <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <select id="sb-difficulty">
-            <option value="">— not set —</option>
-            <option value="beginner">Beginner</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="veteran">Veteran</option>
-          </select>
-        </div>
+      <div class="sb-fld">
+        <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
+        <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
       </div>
       <div class="sb-fld-row">
         <div class="sb-fld">
@@ -859,7 +848,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     // ── Details form: persist to meta as the user types ──
     var TEXT_FIELDS = {
       'sb-name': 'name', 'sb-author': 'author', 'sb-desc': 'description',
-      'sb-tagline': 'tagline', 'sb-version': 'version', 'sb-difficulty': 'difficulty',
+      'sb-tagline': 'tagline', 'sb-version': 'version',
       'sb-st-complexity': 'stComplexity', 'sb-player-complexity': 'playerComplexity',
       'sb-synopsis': 'synopsis', 'sb-gameplay': 'gameplay',
       'sb-strat-good': 'strategyGood', 'sb-strat-evil': 'strategyEvil'
@@ -929,7 +918,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           header: headerDataURL || (removeHeader ? '' : (existingHeader || '')),
           logo: logoDataURL || (removeLogo ? '' : (existingLogo || '')),
           tagline: $('sb-tagline').value.trim(), version: $('sb-version').value.trim(),
-          difficulty: $('sb-difficulty').value,
           stComplexity: $('sb-st-complexity').value, playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(), gameplay: $('sb-gameplay').value.trim(),
           strategyGood: $('sb-strat-good').value.trim(), strategyEvil: $('sb-strat-evil').value.trim(),
@@ -961,7 +949,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (m.description) $('sb-desc').value = m.description;
       if (m.tagline)     $('sb-tagline').value = m.tagline;
       if (m.version)     $('sb-version').value = m.version;
-      if (m.difficulty)  $('sb-difficulty').value = m.difficulty;
       if (m.stComplexity != null && m.stComplexity !== '') $('sb-st-complexity').value = String(m.stComplexity);
       if (m.playerComplexity != null && m.playerComplexity !== '') $('sb-player-complexity').value = String(m.playerComplexity);
       if (m.synopsis)    $('sb-synopsis').value = m.synopsis;
@@ -1181,7 +1168,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           characters: chars.slice(), status: saveStatus,
           tagline: $('sb-tagline').value.trim(),
           version: $('sb-version').value.trim(),
-          difficulty: $('sb-difficulty').value,
           stComplexity: $('sb-st-complexity').value,
           playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(),
@@ -1448,7 +1434,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           var m = {
             name: entry.name||'', author: entry.author||'', description: entry.description||'',
             header: entry.header||'', logo: entry.logo||'', editSlug: slug,
-            tagline: entry.tagline||'', version: entry.version||'', difficulty: entry.difficulty||'',
+            tagline: entry.tagline||'', version: entry.version||'',
             stComplexity: entry.stComplexity != null ? String(entry.stComplexity) : '',
             playerComplexity: entry.playerComplexity != null ? String(entry.playerComplexity) : '',
             synopsis: entry.synopsis||'', gameplay: entry.gameplay||'',
