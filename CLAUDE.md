@@ -1088,7 +1088,10 @@ script.html            Script Builder — roster only (localStorage botc_script;
                        the script's JSON) are one in-page dialog with real
                        buttons, never confirm(): Cancel there cancels.
 publish-script.html    Script publishing page: name/author/tagline/version/
-                       difficulty/description (only name and author are
+                       Storyteller and player complexity (0-5 in halves,
+                       `stComplexity` / `playerComplexity`, shown as pips in
+                       the info box; they replaced Difficulty, which a save
+                       now drops)/description (only name and author are
                        required — the description is optional, and on
                        publish-collection.html only the name is) + wiki
                        sections (synopsis, gameplay,
@@ -1414,7 +1417,7 @@ ensure: list its tables, columns and indexes in its `schemaHas()` line, or it
 will keep issuing its CREATEs.
 
 Scripts and collections carry rich page fields in their `data` JSON (all
-optional, no migration): `tagline, version, difficulty, synopsis, gameplay,
+optional, no migration): `tagline, version, stComplexity, playerComplexity (scripts), synopsis, gameplay,
 strategyGood, strategyEvil, logo, theme{}`. `customJson` is an imported file kept
 as the page's JSON (the editors' "Custom JSON" box, or the Script Builder's
 Import): `PageRender.customExport()` serves it in place of `buildPageExport()`
@@ -2892,6 +2895,14 @@ creators.js. Never compare a whole `creator` column against a single name.
 nothing else (gotcha 12), so an SQL segment match never found "Ólafur". SQL
 only narrows (`creditProbeSQL()` with `creditProbe()`, the longest run of the
 name SQL's `lower()` agrees on) and `creditHas()` decides.
+
+**Being co-credited is not owning the name.** `creditOwner()` is the one
+pick (most published pages, ties on lowest id, disowns out, characters before
+scripts): `resolveCreatorAccount()` asks it for one name, and
+`creatorNamesFor()` keeps a name it proved only when `creditOwner()` picks
+that account. Without the second half, one page credited "Gobinator,
+Questionably" made Gobinator's profile claim "questionably" and list all of
+Questionably's pages, while `/author?a=Questionably` went to Questionably.
 
 **Proof by ownership needs pinning where a bulk import owns the pages.** The
 admin account owns most of the imported wiki, so every name credited on those

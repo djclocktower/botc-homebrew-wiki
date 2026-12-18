@@ -4306,7 +4306,7 @@ const CREDIT_DISOWNED_COUNT = `SUM(CASE WHEN ${CREDIT_UNLINKED_SQL} THEN 1 ELSE 
    per-name fix above looked broken for half an hour after it went live.
    Bump this whenever the rule changes and the old answers die with the
    deploy. */
-const CREDIT_RULE_V = 4;
+const CREDIT_RULE_V = 5;
 
 /* Which names a tick gives up. On a credit naming one person it is that name.
    On a credit naming several ("Luis S, TheDarkArtist") the tick cannot say
@@ -4361,6 +4361,36 @@ function creditSpelling(name, ...rowSets) {
   return '';
 }
 
+/* Proof by ownership for one name, from rows already read: {owner_id, c (the
+   credit), dis (ticked)} per published page, characters and scripts apart.
+   The account owning the most pages credited to the name wins, ties on the
+   lowest id; one disown takes an account out of the running (disownTally);
+   characters win over scripts. resolveCreatorAccount and creatorNamesFor both
+   decide through this, so a profile can never claim a name that /author?a=
+   sends to somebody else. Returns the owner id or null. */
+function creditOwner(key, charRows, scriptRows) {
+  const dis = disownTally();
+  for (const r of [...(charRows || []), ...(scriptRows || [])]) {
+    dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
+  }
+  const pick = rows => {
+    // The segment match is creditHas(), which SQL cannot do for an accented
+    // name (see creditProbe); the query only narrowed.
+    const by = new Map();
+    for (const r of rows || []) {
+      if (!creditHas(r.c, [key])) continue;
+      by.set(r.owner_id, (by.get(r.owner_id) || 0) + 1);
+    }
+    let best = null, bestN = 0;
+    for (const [ownerId, n] of by) {
+      if (dis.has(ownerId, key)) continue;
+      if (best === null || n > bestN || (n === bestN && ownerId < best)) { best = ownerId; bestN = n; }
+    }
+    return best;
+  };
+  return pick(charRows) ?? pick(scriptRows);
+}
+
 // A creator name -> the user row that owns it, or null when nobody does.
 async function resolveCreatorAccount(env, name) {
   const key = normCreator(name);
@@ -4388,18 +4418,6 @@ async function resolveCreatorAccount(env, name) {
   // has to reach a decision the characters would otherwise settle on their
   // own; the whole answer is behind cachedCreatorAccount either way.
   try {
-    // Per row, then tallied here: the segment match is creditHas(), which SQL
-    // cannot do for an accented name (see creditProbe).
-    const tally = rows => {
-      const by = new Map();
-      for (const r of rows || []) {
-        if (!creditHas(r.c, [key])) continue;
-        const o = by.get(r.owner_id) || { owner_id: r.owner_id, n: 0 };
-        o.n++;
-        by.set(r.owner_id, o);
-      }
-      return [...by.values()];
-    };
     const [chars, scripts] = await Promise.all([
       env.DB.prepare(
         `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
@@ -4410,22 +4428,7 @@ async function resolveCreatorAccount(env, name) {
           WHERE owner_id IS NOT NULL AND status='published' AND ${creditProbeSQL('author')}`
       ).bind(creditProbe(key)).all()
     ]);
-    const charRows = tally(chars.results), scriptRows = tally(scripts.results);
-    // One disown anywhere takes the account out of the running for this name.
-    const dis = disownTally();
-    for (const r of [...(chars.results || []), ...(scripts.results || [])]) {
-      dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
-    }
-    const pick = rows => {
-      let best = null;
-      for (const r of rows) {
-        if (dis.has(r.owner_id, key)) continue;
-        if (!best || r.n > best.n || (r.n === best.n && r.owner_id < best.owner_id)) best = r;
-      }
-      return best ? best.owner_id : null;
-    };
-    // Characters still win over scripts, exactly as they did before.
-    const ownerId = pick(charRows) || pick(scriptRows);
+    const ownerId = creditOwner(key, chars.results, scripts.results);
     if (!ownerId) return null;
     return await env.DB.prepare(
       'SELECT id, username, display_name, bio, avatar_url, created_at FROM users WHERE id=?'
@@ -4481,11 +4484,40 @@ async function creatorNamesFor(env, userId, username) {
     // A disown beats any number of pages that did not tick it.
     for (const n of seen) if (dis.has(userId, n)) { disowned.add(n); names.delete(n); }
   } catch { /* leave whatever we got */ }
+  let aliasRows = [];
   try {
-    const { results } = await env.DB.prepare(
+    aliasRows = (await env.DB.prepare(
       `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
-    ).all();
-    for (const r of results || []) {
+    ).all()).results || [];
+  } catch { /* no aliases set */ }
+  /* Being credited on a page is not owning the name. "Gobinator, Questionably"
+     on one of Gobinator's pages made Gobinator's profile claim "questionably"
+     and gather all of Questionably's pages onto it, while /author?a= sent the
+     name to Questionably. Keep a proven name only when the ownership rule
+     picks THIS account for it; an aliased name is settled by the alias below. */
+  try {
+    const aliased = new Set(aliasRows.map(r => String(r.key).slice('creator_alias:'.length)));
+    const check = [...names].filter(n => !aliased.has(n));
+    for (let i = 0; i < check.length; i += 90) {
+      const part = check.slice(i, i + 90);
+      const probes = part.map(creditProbe);
+      const [chars, scripts] = await Promise.all([
+        env.DB.prepare(
+          `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('creator', part.length)}`
+        ).bind(...probes).all(),
+        env.DB.prepare(
+          `SELECT owner_id, author AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM scripts
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('author', part.length)}`
+        ).bind(...probes).all()
+      ]);
+      for (const n of part) {
+        if (creditOwner(n, chars.results, scripts.results) !== Number(userId)) names.delete(n);
+      }
+    }
+  } catch { /* leave the proven names as they are */ }
+  try {
+    for (const r of aliasRows) {
       const n = String(r.key).slice('creator_alias:'.length);
       if (!n) continue;
       // The alias is the last word on a name, in both directions: it grants the

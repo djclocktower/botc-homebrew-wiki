@@ -516,7 +516,7 @@
       hero.innerHTML =
         '<div class="profile-avatar">' + avatarInner + '</div>' +
         '<div class="profile-hero-text">' +
-          '<h1>' + esc(title) + '<span id="hero-mark"></span></h1>' +
+          '<h1 class="prof-name">' + esc(title) + '<span id="hero-mark"></span></h1>' +
           '<p class="profile-uname">' +
             (claimed ? '@' + esc(p.username) : 'Creator') +
             (bits.length ? ' &middot; ' + bits.join(' &middot; ') : '') + '</p>' +

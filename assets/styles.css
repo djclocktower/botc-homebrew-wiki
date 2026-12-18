@@ -4168,7 +4168,10 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .theme-align-justify .home-panel p { text-align: justify; hyphens: auto; }
 /* Text on the creator page, which is light-on-dark rather than parchment */
 .theme-text :is(.profile-bio, .profile-uname, .profile-joined, .profile-aka, .home-panel p) { color: var(--pg-text); }
-.theme-link :is(.profile-links a, .home-panel a:not(.card):not(.coll-card)) { color: var(--pg-link); }
+.theme-link :is(.profile-links a, .profile-bio a, .home-panel a:not(.card):not(.coll-card):not(.pin-card)) { color: var(--pg-link); }
+/* The creator page's name is the "Accent / your name" colour, even when a
+   quick style also set a heading colour (which would otherwise win). */
+body.theme-accent .home-hero h1.prof-name { color: var(--pg-accent); }
 /* Panels: opacity, corners, border, shadow. color-mix keeps the text solid
    while the box goes see-through; a browser without it keeps the solid
    colour from the rule above. */
@@ -4201,18 +4204,18 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
    section heading, a wiki page's rule). One class per setting, each written
    by render-page.js themeAttrs only when that setting is chosen. Kept after
    the blocks above so a setting here wins over the page-wide one. */
-.tc-bg :is(.char-card, .script-char-row) {
+.tc-bg :is(.char-card, .script-char-row, .pin-card) {
   background: color-mix(in srgb, var(--pg-card-bg, var(--card)) var(--pg-card-alpha, 100%), transparent);
 }
 .tc-text :is(.char-card-ability, .script-char-ability) { color: var(--pg-card-text); }
-.tc-name :is(.char-card-name, .script-char-name) { color: var(--pg-card-name); }
-.tc-accent :is(.char-card-type, .char-card-type.good, .char-card-link) { color: var(--pg-card-accent); }
-.tc-font :is(.char-card-name, .script-char-name) { font-family: var(--pg-card-font); }
-.tc-border :is(.char-card, .script-char-row, .script-char-row + .script-char-row) {
+.tc-name :is(.char-card-name, .script-char-name, .pin-name) { color: var(--pg-card-name); }
+.tc-accent :is(.char-card-type, .char-card-type.good, .char-card-link, .pin-kind) { color: var(--pg-card-accent); }
+.tc-font :is(.char-card-name, .script-char-name, .pin-name) { font-family: var(--pg-card-font); }
+.tc-border :is(.char-card, .script-char-row, .script-char-row + .script-char-row, .pin-card) {
   border: var(--pg-card-bw) solid var(--pg-card-border, var(--parch-frame));
 }
-.tc-radius :is(.char-card, .script-char-row) { border-radius: var(--pg-card-radius); }
-.tc-shadow :is(.char-card, .script-char-row) { box-shadow: var(--pg-card-shadow); }
+.tc-radius :is(.char-card, .script-char-row, .pin-card) { border-radius: var(--pg-card-radius); }
+.tc-shadow :is(.char-card, .script-char-row, .pin-card) { box-shadow: var(--pg-card-shadow); }
 /* A script's roster is a list until it is given a box look; then each row
    is a box of its own and needs room around it. */
 .tc-box .script-char-row { padding: 8px 10px; margin-bottom: 6px; }
