@@ -3354,6 +3354,20 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 .sv-difficulty-beginner { border-color: var(--bd-2c7bd0-a50); color: var(--fg-1f5fa0); background: var(--bg-2c7bd0-a10); }
 .sv-difficulty-veteran { border-color: var(--bd-9a0d12-a50); color: var(--evil); background: var(--bg-9a0d12-a08); }
 
+/* Storyteller / player complexity: five square pips, half for a .5. */
+.sv-cx { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sv-cx-pips { display: inline-flex; gap: 3px; }
+.sv-cx-pip {
+  position: relative; display: block; width: 10px; height: 10px;
+  border: 1px solid var(--maroon-bd); box-sizing: border-box;
+}
+.sv-cx-pip.on { background: var(--maroon-bg); }
+.sv-cx-pip.half::before {
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 50%;
+  background: var(--maroon-bg);
+}
+.sv-cx-n { font-family: 'Roboto', sans-serif; font-weight: 600; font-size: .85rem; color: var(--maroon); }
+
 /* Infobox card in the right column */
 .sv-infobox { margin-bottom: 16px; }
 .sv-info-logo { display: block; max-width: 70%; max-height: 140px; margin: 0 auto 10px; }
@@ -5142,3 +5156,8 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
    into every page, did not change; a browser without it keeps the parchment
    badge. Cached for a year: a changed picture takes a new name. */
 :root[data-theme="dark"] .topbar-badge { content: url('ccc-night-v1.webp'); }
+
+/* Complexity pips: the same light purple as the number beside them. */
+:root[data-theme="dark"] .sv-cx-pip { border-color: #dcb4ee; }
+:root[data-theme="dark"] .sv-cx-pip.on,
+:root[data-theme="dark"] .sv-cx-pip.half::before { background: #dcb4ee; }

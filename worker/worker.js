@@ -2290,6 +2290,7 @@ const FIELD_LABELS = {
   // scripts + collections
   displayName: 'name', author: 'author', description: 'description',
   tagline: 'tagline', version: 'version', difficulty: 'difficulty',
+  stComplexity: 'Storyteller complexity', playerComplexity: 'player complexity',
   synopsis: 'synopsis', gameplay: 'gameplay', strategyGood: 'good strategy',
   strategyEvil: 'evil strategy', characters: 'roster', logo: 'logo',
   header: 'header image', theme: 'appearance', match: 'membership rules',
@@ -6761,6 +6762,12 @@ function sanitizePageFields(o, themeBase) {
   }
   if (o.difficulty != null && !['', 'beginner', 'intermediate', 'veteran'].includes(o.difficulty)) {
     o.difficulty = '';
+  }
+  // Storyteller / player complexity: 0 to 5 in halves, or no key at all.
+  for (const k of ['stComplexity', 'playerComplexity']) {
+    if (!(k in o)) continue;
+    const n = PageRender.complexityValue(o[k]);
+    if (n === null) delete o[k]; else o[k] = n;
   }
   for (const k of ['header', 'logo']) {
     if (o[k] != null && !(typeof o[k] === 'string' && (o[k] === '' || PAGE_IMG_RE.test(o[k])))) {
