@@ -3932,8 +3932,12 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
   when idle the script's own logo (`logo`, else `header`), or the wiki's logo
   with the script's name under it (the owner's ask; a logo that will not
-  load falls back the same way). The vote's clock hand is `HAND`, an inline
-  SVG with scrolls (the owner asked for an ornate one). The small
+  load falls back the same way). The clock hands are artwork the owner
+  supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and
+  `hand-short-v1.webp` (`HANDS` holds each one's pivot and shape). In a
+  vote the short hand points at the nominee and the long one at the
+  nominator, then goes round once Start is pressed; the Town Square's clock
+  faces carry both. The small
   eight-sided seal is the sheets' divider. **Click map**: nameplate renames,
   the middle of a disc opens that seat's menu (only what applies now), the
   top of a disc is the shroud, the dashed circle towards the centre adds a

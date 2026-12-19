@@ -111,6 +111,9 @@
 .gm-tsvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gm-tsvg text { font-family: 'Dumbledor2', serif; fill: var(--gm-ink); letter-spacing: .04em; text-transform: uppercase; }
 .gm-clock { position: absolute; inset: 9%; width: 82%; height: 82%; color: var(--gm-ink); opacity: .8; pointer-events: none; }
+.gm-ch { position: absolute; left: 50%; top: 50%; width: auto; pointer-events: none; filter: drop-shadow(0 0 1px var(--gm-ink)) drop-shadow(0 1px 1px var(--gm-ink)); }
+.gm-ch-long { height: 45%; transform-origin: 50% 94.53%; transform: translate(-50%, -94.53%); }
+.gm-ch-short { height: 34%; transform-origin: 50% 92.02%; transform: translate(-50%, -92.02%) rotate(120deg); }
 .gm-seat.dead .gm-tface { filter: grayscale(.85); }
 /* The top of a disc is the shroud: a black ribbon when dead, an outline to aim at when alive. */
 .gm-shroud {
@@ -172,10 +175,9 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-rem-add { background: none; border: 1px dashed var(--gm-hi); color: var(--gm-hi); opacity: .55; filter: none; }
 .gm-rem-add:hover, .gm-rem-add:focus-visible { opacity: 1; background: var(--gm-temp); }
 .gm-hand {
-  position: absolute; color: var(--gm-hi); pointer-events: none; z-index: 1;
-  transform-origin: 50% 100%; transition: transform .5s ease-in-out; filter: drop-shadow(0 2px 3px var(--gm-shade));
+  position: absolute; pointer-events: none; z-index: 1;
+  filter: drop-shadow(0 2px 3px var(--gm-shade));
 }
-.gm-hand svg { display: block; width: 100%; height: 100%; }
 /* The centre belongs to whatever is happening now. */
 .gm-centre { position: absolute; transform: translate(-50%, -50%); text-align: center; z-index: 4; }
 .gm-centre.idle { pointer-events: none; z-index: 0; }

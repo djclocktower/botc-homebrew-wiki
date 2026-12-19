@@ -261,26 +261,23 @@
     next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
     seal: svg(12, '<path d="M10 1l6.4 2.6L19 10l-2.6 6.4L10 19l-6.4-2.6L1 10l2.6-6.4z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/>')
   };
-  /* The clock hand of a vote: a spade tip, scrolls either side of the shaft,
-     a ring, more scrolls and a lozenge. Drawn pointing up, 80 by 400. */
-  var HAND = (function () {
-    var half = '<path d="M40 74C22 68 8 80 12 96c3 13 20 15 23 3 2-8-7-12-11-6"/>' +
-      '<path d="M40 150C16 146 2 166 9 184c6 15 27 15 28 0 1-10-11-13-14-5"/>' +
-      '<path d="M40 150c-9 10-22 6-22-4"/>' +
-      '<path d="M40 214c-14-9-27 0-24 12 2 9 14 10 16 2 1-5-4-7-7-4"/>' +
-      '<path d="M40 262c-10 2-16 12-12 20 3 6 11 5 11-1"/>' +
-      '<path d="M40 330c-8-6-17-2-16 6 1 6 8 7 10 2"/>';
-    return '<svg viewBox="0 0 80 400" preserveAspectRatio="none" aria-hidden="true"><g fill="currentColor">' +
-      '<path fill-rule="evenodd" d="M40 0c5 20 20 30 20 46 0 13-11 19-20 10-9 9-20 3-20-10C20 30 35 20 40 0zm0 22c-3 9-9 14-9 22 0 5 5 7 9 2 4 5 9 3 9-2 0-8-6-13-9-22z"/>' +
-      '<path d="M38 54h4l2.500 346h-9z"/><path fill-rule="evenodd" d="M40 106a14 14 0 1 1 0 28 14 14 0 0 1 0-28zm0 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/>' +
-      '<path d="M40 288l9 15-9 15-9-15z"/><circle cx="40" cy="238" r="5"/><circle cx="40" cy="352" r="4"/></g>' +
-      '<g fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round">' + half +
-      '<g transform="translate(80 0) scale(-1 1)">' + half + '</g></g></svg>';
-  })();
+  /* The clock hands: artwork the owner supplied, cut out and shaded gold
+     (assets/grimoire/hand-*-v1.webp). Each points up; `pivot` is how far
+     down the picture the centre of its ring is, `ratio` its width / height. */
+  var HANDS = {
+    long: { src: 'hand-long-v1.webp', pivot: 0.9453, ratio: 330 / 1692 },
+    short: { src: 'hand-short-v1.webp', pivot: 0.9202, ratio: 393 / 1266 }
+  };
+  // A hand `len` px from pivot to tip, pivoting at (x, y), turned `deg` from twelve.
+  function handHTML(kind, x, y, len, deg) {
+    var h = HANDS[kind], H = len / h.pivot, W = H * h.ratio;
+    return '<img class="gm-hand" src="' + ROOT + 'assets/grimoire/' + h.src + '" alt="" style="left:' + (x - W / 2).toFixed(1) + 'px;top:' + (y - H * h.pivot).toFixed(1) +
+      'px;width:' + W.toFixed(1) + 'px;height:' + H.toFixed(1) + 'px;transform-origin:50% ' + (h.pivot * 100).toFixed(2) + '%;transform:rotate(' + deg.toFixed(1) + 'deg)">';
+  }
   var CLOCK = '<svg class="gm-clock" viewBox="0 0 100 100" aria-hidden="true"><g stroke="currentColor" fill="none">' +
     '<circle cx="50" cy="50" r="46" stroke-width="2"/>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (k) {
       return '<path stroke-width="' + (k % 3 ? 1.6 : 3.4) + '" d="M50 8v' + (k % 3 ? 7 : 11) + '" transform="rotate(' + k * 30 + ' 50 50)"/>';
-    }).join('') + '<path stroke-width="4" d="M50 52V26"/><path stroke-width="3" d="M49 51l19 11"/></g><circle cx="50" cy="50" r="4" fill="currentColor"/></svg>';
+    }).join('') + '</g></svg><img class="gm-ch gm-ch-short" src="' + ROOT + 'assets/grimoire/hand-short-v1.webp" alt=""><img class="gm-ch gm-ch-long" src="' + ROOT + 'assets/grimoire/hand-long-v1.webp" alt="">';
   function iconImg(role, cls) {
     if (!role || !role.icon) return '';
     return '<img class="' + (cls || 'gm-ticon') + '" src="' + esc(role.icon) + '" alt="" decoding="async"' +
@@ -486,18 +483,27 @@
       html += '<button type="button" class="gm-rem gm-rem-add" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
     });
-    if (S.nomination && S.players.length) {
-      var to = seatXY(sweep ? sweepOrder()[sweep.k] : S.nomination[1]);
-      var hx = to.x - geo.cx, hy = to.y - geo.cy, hl = Math.max(Math.sqrt(hx * hx + hy * hy) - geo.d / 2 - 8, 20);
-      var hw = Math.max(hl * 0.2, 22);
-      html += '<div class="gm-hand" style="left:' + (geo.cx - hw / 2).toFixed(1) + 'px;top:' + (geo.cy - hl).toFixed(1) + 'px;width:' + hw.toFixed(1) + 'px;height:' + hl.toFixed(1) +
-        'px;transform:rotate(' + (Math.atan2(hx, -hy) * 180 / Math.PI).toFixed(1) + 'deg)">' + HAND + '</div>';
-    }
     var c = centreHTML();
     var cw = Math.max(Math.min(2 * geo.rx - geo.d - 20, 360), 150);
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
     $('gm-board').innerHTML = html;
+    /* A vote's hands stand round the centre panel, ring towards it: the
+       short one points at the nominee; the long one at the nominator, and
+       goes round the seats once the vote is started. */
+    if (S.nomination && S.players.length) {
+      var box = $('gm-board').querySelector('.gm-centre');
+      var bw = box.offsetWidth / 2 + 10, bh = box.offsetHeight / 2 + 10, hands = '';
+      [['short', S.nomination[1], 0.7], ['long', sweep ? sweepOrder()[sweep.k] : S.nomination[0], 1]].forEach(function (k) {
+        var to = seatXY(k[1]);
+        var hx = to.x - geo.cx, hy = to.y - geo.cy, dist = Math.sqrt(hx * hx + hy * hy) || 1;
+        var ux = hx / dist, uy = hy / dist;
+        var r0 = Math.min(bw / Math.max(Math.abs(ux), 0.001), bh / Math.max(Math.abs(uy), 0.001));
+        var len = Math.max((dist - geo.d / 2 - 6 - r0) * k[2], 26);
+        hands += handHTML(k[0], geo.cx + ux * r0, geo.cy + uy * r0, len, Math.atan2(hx, -hy) * 180 / Math.PI);
+      });
+      $('gm-board').insertAdjacentHTML('beforeend', hands);
+    }
     $('gm-app').classList.toggle('gm-night', S.isNight);
     $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
   }
