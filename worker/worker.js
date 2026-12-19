@@ -11729,7 +11729,7 @@ const app = {
       ]);
       const staticPages = ['', 'recent', 'all-characters', 'all-collections', 'scripts', 'tags', 'creators',
         'script', 'tools', 'tokens', 'grimforge', 'iconforge', 'mass-upload',
-        'steven-approved-order', 'rules', 'news', 'jinxes', 'articles', 'galleries', 'starlit', 'fridge'];
+        'steven-approved-order', 'rules', 'news', 'jinxes', 'articles', 'galleries', 'starlit', 'fridge', 'grimoire'];
       const urls = staticPages.map(p => '<url><loc>' + xmlEsc(url.origin + '/' + p) + '</loc></url>');
       const lastmod = r => r.updated_at ? '<lastmod>' + xmlEsc(String(r.updated_at).slice(0, 10)) + '</lastmod>' : '';
       for (const r of chars) {

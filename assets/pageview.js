@@ -36,6 +36,27 @@
     }
   }
 
+  // A published script opens in the Grimoire (/grimoire) with one tap. The
+  // link sits in the Favorite button's row, or in a row of its own when that
+  // button was not drawn.
+  if (TYPE === 'script' && SLUG && !window.PAGE_DRAFT) {
+    var ownerSlot = document.getElementById('page-owner-controls');
+    var row = document.querySelector('.page-fav-bar');
+    if (!row && ownerSlot) {
+      row = document.createElement('p');
+      row.className = 'page-fav-bar';
+      ownerSlot.parentNode.insertBefore(row, ownerSlot.nextSibling);
+    }
+    if (row) {
+      var play = document.createElement('a');
+      play.className = 'cta-secondary page-fav-btn';
+      play.href = ROOT + 'grimoire?s=' + encodeURIComponent(SLUG);
+      play.textContent = 'Open in Grimoire';
+      row.appendChild(document.createTextNode(' '));
+      row.appendChild(play);
+    }
+  }
+
   // The Download JSON button is a plain link to /api/page-json now — the
   // server builds that JSON to render this page anyway, so nothing here has to
   // attach it. It used to be an href="#" that this file turned into a blob:

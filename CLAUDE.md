@@ -1181,6 +1181,8 @@ starlit.html           Every gallery's page: served as itself at /starlit
 galleries.html         /galleries: one card per gallery (its title art and
                        credit). ?pick=1 is the editors' picker, whose links
                        open a gallery in pick mode.
+grimoire.html          Grimoire (/grimoire) — a virtual grimoire for local play
+                       and text games. See "Grimoire" below.
 grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        Tool by Ma'ayan, rebuilt in vanilla JS on the wiki's
                        parchment styling (the original was React + Tailwind via
@@ -3872,6 +3874,51 @@ worker.js — the scanner fetches the site's files as static assets and
 wording there and reference it, or the owner cannot edit it. API error
 messages are deliberately out of scope: they come back as JSON, usually into
 an `alert()`, and there is no DOM to patch.
+
+## Grimoire (`/grimoire`)
+
+A virtual grimoire: seats in a circle, characters, reminders, deaths, vote
+tokens, nominations, the night sheet. For playing in person or running a
+text game. **No multiplayer**: no server, no live session, no Worker route.
+A rebuild of Town Square (clocktower.live, bra1n/townsquare, GPL-3.0, Vue 2,
+unmaintained) in plain JS on the wiki's look; the owner asked for it
+(2026-12) and for the rules to stay exactly Town Square's.
+
+- **`assets/grimoire-logic.js` is the rules, ported and GPL-3.0**
+  (`assets/grimoire-LICENSE.txt`; its header credits Town Square). Counts per
+  player count, random dealing, Travellers outside the count, alive / votes,
+  majority (half the living, or half of everyone for an exile), the
+  dead -> vote spent -> alive walk, night numbering among characters in play,
+  which reminders are on offer, the night sheet, reading a script JSON. No
+  DOM. `migration/tests/grimoire.test.mjs` runs the ORIGINAL
+  `players.js` and `game.json` (unmodified, in
+  `migration/tests/fixtures/townsquare/`) beside the port and compares.
+  **A rule changes only with the owner's say-so**, and is then listed under
+  DIFFERENCES in that file's header. New features go in grimoire.js, on top.
+- **The data is the wiki's, never Town Square's** (its roster stopped in
+  2023): `OfficialRoles.buildOfficialRoles` plus reminders and `setup` from
+  roles.json, the card feed for wiki characters, `PageRender.nightItems`
+  for night positions (so a script's arranged `nightOrder` and the info
+  steps are the script page's; `rankNights()` turns the list into the
+  numbers the rules compare) and `PageRender.scriptJinxes` for jinxes in
+  play (`jinxEdits` honoured).
+- **`assets/grimoire.js`** is the page: state, drawing, windows. A role's id
+  is the wiki identity (`off-imp` for an official one, `x-{id}` for a
+  character only an uploaded JSON has). Scripts: the official editions, any
+  published wiki script (`?s={slug}`; the "Open in Grimoire" link
+  pageview.js adds to `/s/` pages), the Script Builder's roster
+  (`?from=builder`), an uploaded script JSON. Changing script keeps the
+  players; a character the new script lacks leaves its seat.
+- **The game is kept in the browser** (localStorage `botc_grimoire`, role
+  ids only, rebuilt against the script on load). Nothing is on the account.
+- **Look**: page-local CSS in grimoire.html (`gm-*`), parchment tokens drawn
+  in CSS, no Town Square artwork or fonts (theirs were licensed to them).
+  Seats are placed on an ellipse and shrunk until none touches its
+  neighbour (`measure()`); reminders run from a token towards the middle.
+  Every question is an in-page window (`ask()`, `sure()`), never
+  `prompt()`/`confirm()`.
+- Not built yet: drag to reorder, collections as scripts, playing your own
+  drafts, a game file to export, an image of the Town Square.
 
 ## Icon Forge (`/iconforge`)
 
