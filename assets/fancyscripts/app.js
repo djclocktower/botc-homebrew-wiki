@@ -171,7 +171,7 @@ function pushHistory() {
   lastSnapshot = s;
   updateHistoryButtons();
   scheduleAutosave();
-  if (history.stack.length > 1) cloudDirty(); // the first step is the load itself, not an edit
+  if (history.stack.length > 1) { hasWork = true; cloudDirty(); } // the first step is the load itself, not an edit
 }
 function restoreSnapshot(s) {
   options = normalizeOptions(JSON.parse(s));
@@ -240,8 +240,7 @@ function reparse() {
     parsed = parseScript(withBootlegger(rawJson, options.bootlegger), options.proxyIcons);
     note('');
     showWarnings(parsed.warnings);
-    const bt = $('fs-bar-title');
-    if (bt) bt.textContent = (parsed.meta && parsed.meta.name) || 'Fancy Scripts';
+    setBarTitle();
     return true;
   } catch (e) {
     note(e && e.message ? e.message : 'Could not parse that JSON.', 'err');
@@ -279,7 +278,7 @@ function computeLayouts() {
   // a ticked jinx page with nothing to show has no tab, so the tick says why
   if ($('fs-jinx-empty')) $('fs-jinx-empty').hidden = !(options.jinxPage.enabled && layouts.jinxSpec && layouts.jinxSpec.empty);
   const ni = options.night;
-  const both = ni.combined && (ni.first || ni.other);
+  const both = ni.combined && ni.first && ni.other; // one page for two nights; one night ticked is one night
   if (both) {
     layouts.bothSpec = buildNightSpec(derived, options, 'both');
     layouts.both = nightLayout(layouts.bothSpec);
@@ -349,8 +348,9 @@ function render() {
     // that now fits one sheet): fall back and rebuild the panel for it
     currentKey = pageKey(pages[0]);
     selectedId = '';
-    buildElementPanel();
+    elementPanelStale = true;
   }
+  if (elementPanelStale) { elementPanelStale = false; buildElementPanel(); }
   const sig = pages.map((p) => pageKey(p) + '=' + p.label).join('|') + '#' + currentKey +
     '#' + pageStyle(options, 'front') + pageStyle(options, 'night');
   if (sig !== lastTabsSig) { buildTabs(); lastTabsSig = sig; showCardsFor(currentPage().kind); }
@@ -370,6 +370,8 @@ function render() {
   showSolvedDensity(node, p);
   fitPreview();
   updateSelectionInfo();
+  paintPdfList();
+  paintCoverNote();
   placeGrips();
   // pictures and fonts can still change the selected element's box
   requestAnimationFrame(placeGrips);
@@ -547,12 +549,149 @@ function keyFor(json, slug) {
   return 'name:' + ((meta && meta.name) || 'untitled');
 }
 
+/* ── telling projects apart ──
+   An upload is keyed by its name, and two unrelated files can share one
+   ("Game Night"). The same name with a different roster is a different
+   project and gets a key of its own, so neither replaces the other. */
+function idsOf(j) {
+  return new Set((Array.isArray(j) ? j : []).map((e) => (typeof e === 'string' ? e : e && e.id))
+    .filter((x) => x && String(x).toLowerCase() !== '_meta').map((x) => String(x).toLowerCase()));
+}
+function related(a, b) {
+  const x = idsOf(a), y = idsOf(b);
+  return !!x.size && [...x].filter((i) => y.has(i)).length * 2 >= x.size;
+}
+function projectKey(json) {
+  const key = keyFor(json, '');
+  const isIt = (k) => k === key || String(k || '').startsWith(key.slice(0, 96) + '#');
+  const known = [];
+  if (rawJson != null && isIt(scriptKey)) known.push({ key: scriptKey, script: rawJson });
+  for (const d of readRecent()) if (isIt(d.key)) known.push({ key: d.key, script: d.design && d.design.script });
+  const same = known.find((k) => related(json, k.script));
+  if (same) return { key: same.key };
+  const saved = cloud.list.find((d) => d.key === key);
+  if (known.length || saved) return { key: key.slice(0, 96) + '#' + Date.now().toString(36), saved: saved ? key : '' };
+  return { key };
+}
+
+/* ── the designs this browser was working on ──
+   One autosave slot meant that loading another script replaced a guest's
+   only copy of the last one. The project being left is kept here, a few of
+   them, and offered back: after the switch, and when its script is loaded
+   again. */
+const RECENT_KEY = session.key('botc_fancy_recent');
+const RECENT_MAX = 4;
+let hasWork = false;  // the open project holds edits worth keeping
+let lastLeft = null;  // the project the last switch left: { key, name }
+function readRecent() {
+  try {
+    const a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    return Array.isArray(a) ? a.filter((d) => d && d.key && d.design && d.design.script) : [];
+  } catch { return []; }
+}
+function writeRecent(list) {
+  list = list.slice(0, RECENT_MAX);
+  // over quota: the oldest goes first
+  for (; ; list = list.slice(0, -1)) {
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); return list.length > 0; } catch { if (!list.length) return false; }
+  }
+}
+function keepRecent(key, name, design) {
+  // uploads can run to megabytes, and the autosave needs the room more
+  if (JSON.stringify(design).length > 400000) design = { ...design, assets: {}, fonts: {} };
+  return writeRecent([{ key, name, at: Date.now(), design }].concat(readRecent().filter((d) => d.key !== key)));
+}
+function stashCurrent() {
+  if (rawJson == null || !hasWork) return;
+  const design = designObject(true);
+  design.resume = { key: cloudKey(), at: cloud.base };
+  const name = designName();
+  if (keepRecent(scriptKey, name, design)) lastLeft = { key: scriptKey, name };
+}
+function openRecent(key) {
+  const d = readRecent().find((x) => x.key === key);
+  if (!d) { toast('That design is no longer kept in this browser.'); return; }
+  loadDesign(d.design);
+  if (scriptKey !== d.design.key && scriptKey !== key) return;
+  const r = d.design.resume;
+  if (r) { cloud.open = r.key && r.key !== scriptKey.slice(0, 120) ? r.key : ''; cloud.base = r.at || ''; paintCloud(); }
+  hasWork = true;
+  writeRecent(readRecent().filter((x) => x.key !== key));
+}
+
+/* A message over the page with its own actions (the settings note is off
+   screen on a phone). `blocking` holds the export buttons until it is
+   answered. */
+function alertBar(text, actions, opts) {
+  const box = $('fs-alert');
+  if (!box) return;
+  alertBar.blocking = !!(text && opts && opts.blocking);
+  box.textContent = '';
+  box.hidden = !text;
+  box.className = 'fs-alert' + (opts && opts.err ? ' fs-alert-err' : '');
+  for (const id of EXPORT_BUTTONS) if ($(id)) $(id).disabled = alertBar.blocking || exporting;
+  if (text) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    box.append(span);
+    const all = (actions || []).concat(alertBar.blocking ? [] : [['Dismiss', () => {}]]);
+    for (const [label, fn] of all) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sbx-b';
+      b.textContent = label;
+      b.addEventListener('click', () => { alertBar(''); fn(); });
+      box.append(b);
+    }
+  }
+  fitPreview();
+}
+
+/* what a load has to tell the reader, and what it can give back */
+function afterLoad(info) {
+  if (alertBar.blocking && !alertBar.loading) { lastLeft = null; return; } // a question is still open
+  const text = [], actions = [];
+  const left = lastLeft && lastLeft.key !== scriptKey ? lastLeft : null;
+  lastLeft = null;
+  if (info.carried && info.carried.length) {
+    const n = info.carried.length;
+    text.push((n === 1 ? 'The text or sticker you added' : 'The ' + n + ' texts and stickers you added') +
+      (left ? ' stayed with “' + left.name + '”.' : ' stayed with the last sheet.'));
+    actions.push(['Bring ' + (n === 1 ? 'it' : 'them') + ' over', () => {
+      options.custom = (options.custom || []).concat(clone(info.carried));
+      commit(); buildElementPanel();
+    }]);
+  }
+  if (parsed.unknown && parsed.unknown.length) {
+    text.push('Not known characters: ' + parsed.unknown.slice(0, 6).join(', ') + (parsed.unknown.length > 6 ? '…' : '') + '.');
+  }
+  if (info.saved) {
+    text.push('“' + designName() + '” is already in your designs. This one is kept apart.');
+    actions.push(['Use the saved design', () => openCloudDesign(info.saved, false, true)]);
+  } else if (info.earlier) {
+    text.push('This browser kept an earlier design for this script.');
+    actions.push(['Restore it', () => openRecent(scriptKey)]);
+  }
+  if (left) actions.push(['Back to “' + left.name + '”', () => openRecent(left.key)]);
+  if (!text.length && !actions.length) { alertBar(''); return; }
+  if (!text.length) text.push('Now showing “' + designName() + '”.');
+  alertBar(text.join(' '), actions);
+}
+
+let booted = false;
+let offerEarlier = false; // set for one load that opens a page's saved design over the reader's own
+let loadEpoch = 0; // moved by every load, so an answer for a project the reader has left is dropped
 function loadJson(json, label, slug, keepDesign, builderKey) {
   if (!keepDesign) cloudLeave();
   const prev = { rawJson, sourceLabel, scriptKey, bootlegger: options.bootlegger };
+  const forced = /^builder:[a-z0-9_-]{1,40}$/i.test(builderKey) ||
+    (!slug && keepDesign && typeof builderKey === 'string' && builderKey.startsWith(keyFor(json, '').slice(0, 96) + '#'));
+  // an upload or a paste: is it the project already here, or another of the same name?
+  const fresh = !forced && !slug && !keepDesign && booted ? projectKey(json) : null;
+  const earlier = (!keepDesign || offerEarlier) && readRecent().some((d) => d.key === (fresh ? fresh.key : forced ? builderKey : keyFor(json, slug)));
   rawJson = json;
   sourceLabel = label || '';
-  scriptKey = /^builder:[a-z0-9_-]{1,40}$/i.test(builderKey) ? builderKey : keyFor(json, slug);
+  scriptKey = forced ? builderKey : fresh ? fresh.key : keyFor(json, slug);
   if (!slug && $('fs-wiki-script')) $('fs-wiki-script').value = '';
   /* The Bootlegger tick answers for the script in front of it, so a fresh
      load starts it at whether THIS file carries the Fabled already — and it
@@ -563,9 +702,17 @@ function loadJson(json, label, slug, keepDesign, builderKey) {
     // not a script: keep what was loaded, the error note says why
     rawJson = prev.rawJson; sourceLabel = prev.sourceLabel; scriptKey = prev.scriptKey;
     options.bootlegger = prev.bootlegger;
+    lastLeft = null;
     return false;
   }
+  loadEpoch++;
+  hasWork = !!keepDesign;
+  let carried = [];
   if (!keepDesign) {
+    // what was added to the last sheet by hand belongs to that project: a
+    // note written for one group must not ride along onto another script
+    carried = booted ? (options.custom || []) : [];
+    options.custom = [];
     if (uploadedFonts.size) { clearFonts(); buildFontSelects(); }
     // a fresh script gets fresh overrides — the old title would stick otherwise
     options.titleOverride = '';
@@ -577,6 +724,8 @@ function loadJson(json, label, slug, keepDesign, builderKey) {
   }
   selectedId = '';
   charSel = '';
+  charFilter = ''; // a search typed for the last roster would hide this one
+  elementPanelStale = true;
   cloud.active = null;
   cloud.open = '';
   cloud.base = '';
@@ -590,6 +739,10 @@ function loadJson(json, label, slug, keepDesign, builderKey) {
   showWikiSave();
   paintCloud();
   if (label) note('Loaded ' + label + '.', 'ok');
+  offerEarlier = false;
+  if (booted) afterLoad({ carried, earlier, saved: fresh && fresh.saved });
+  // an upload goes to the account like any other design, without waiting for a first edit
+  if (booted && fresh && !fresh.saved) cloudDirty();
   return true;
 }
 
@@ -600,7 +753,7 @@ function loadFile(file) {
     try { json = JSON.parse(String(reader.result)); }
     catch { note('That file is not valid JSON.', 'err'); return; }
     try {
-      if (json && json.app === 'fancyscripts' && json.options) loadDesign(json);
+      if (json && json.app === 'fancyscripts' && json.options) { loadDesign(json); if (rawJson === json.script) cloudDirty(); }
       else loadJson(json, file.name);
     } catch (e) {
       console.error(e);
@@ -622,7 +775,9 @@ async function loadWikiScript(slug, keepDesign, type) {
   const t = type === 'collection' ? 'collection' : 'script';
   const seq = ++wikiLoadSeq; // a slower answer for a script picked earlier is dropped
   if (!keepDesign) cloudLeave();
+  const epoch = loadEpoch;   // and so is one that arrives after a file, a paste or a design was loaded
   note('Loading ' + t + '…');
+  loadWikiScript.failed = null;
   try {
     const q = '?type=' + t + '&slug=' + encodeURIComponent(slug);
     const [r, saved] = await Promise.all([
@@ -631,7 +786,7 @@ async function loadWikiScript(slug, keepDesign, type) {
     ]);
     if (!r.ok) throw new Error('Could not load that ' + t + ' (HTTP ' + r.status + ').');
     const json = await r.json();
-    if (seq !== wikiLoadSeq) return false;
+    if (seq !== wikiLoadSeq || epoch !== loadEpoch) return false;
     const key = 'wiki:' + (t === 'collection' ? 'c:' : '') + slug;
     wikiSaved = { key, type: t, slug, canSave: !!(saved && saved.canSave), at: (saved && saved.design && saved.savedAt) || '' };
     // The page's saved design, unless this browser is already working on it
@@ -639,14 +794,18 @@ async function loadWikiScript(slug, keepDesign, type) {
     const auto = readAutosave();
     const mine = keepDesign && auto && auto.key === key && (auto.serverAt || '') === wikiSaved.at;
     let fromSaved = false;
-    if (saved && saved.design && !mine) { applyDesignData(saved.design); keepDesign = true; fromSaved = true; }
+    if (saved && saved.design && !mine) { applyDesignData(saved.design); keepDesign = true; fromSaved = true; offerEarlier = booted; }
     loadJson(json, 'the ' + t + ' from this wiki', (t === 'collection' ? 'c:' : '') + slug, keepDesign);
     if (fromSaved) { buildFontSelects(); note('Opened with the design saved to this ' + t + '.', 'ok'); }
     showWikiSave();
     return fromSaved;
   } catch (e) {
-    if (seq !== wikiLoadSeq) return false;
+    if (seq !== wikiLoadSeq || epoch !== loadEpoch) return false;
     note(e && e.message ? e.message : 'Could not load that ' + t + '.', 'err');
+    if (booted) toast('Could not load that ' + t + '.');
+    // the picker must not go on naming a script that is not the one shown
+    if ($('fs-wiki-script') && !scriptKey.startsWith('wiki:')) $('fs-wiki-script').value = '';
+    loadWikiScript.failed = { slug, type: t, message: e && e.message };
   }
   showWikiSave();
   return false;
@@ -666,6 +825,9 @@ async function saveToWiki(remove) {
   const body = remove ? { type: wikiSaved.type, slug: wikiSaved.slug, remove: true }
     : { type: wikiSaved.type, slug: wikiSaved.slug, design: designObject(false) };
   if (!remove) {
+    // everyone who opens the page's sheet gets these: read them back first
+    const added = (options.custom || []).map((s) => (s.type === 'image' ? 'image: ' + (s.name || 'sticker') : '“' + String(s.text || '').slice(0, 80) + '”'));
+    if (added.length && !confirm('This design is public. It includes what you added to the sheet:\n\n' + added.join('\n') + '\n\nSave it?')) return;
     const fonts = Object.keys(body.design.fonts);
     if (fonts.length && !confirm('Share these font files with everyone who opens the design?\n' + fonts.join(', '))) return;
   }
@@ -780,7 +942,7 @@ function readAutosave() {
 const cloud = { on: false, list: [], timer: 0, chain: Promise.resolve(), full: false,
   open: '', base: '', active: null, pending: new Map(), sending: new Set(), warned: false };
 function cloudKey() { return cloud.open || scriptKey.slice(0, 120); }
-function cloudLeave() { cloudPush(); }
+function cloudLeave() { stashCurrent(); cloudPush(); }
 function designName() {
   return String((options.titleOverride || '').trim() || (parsed && parsed.meta && parsed.meta.name) || 'Untitled');
 }
@@ -927,12 +1089,19 @@ function paintCloud() {
   const row = $('fs-cloud');
   if (!row) return;
   row.hidden = !cloud.on || !cloud.list.length;
+  const unsaved = cloud.on && !cloud.active && !cloud.base && !cloud.full && rawJson != null;
   $('fs-save-hint').textContent = cloud.full ? 'Your account is full. Delete a design to keep more.'
-    : cloud.on && !cloud.active && cloud.base ? 'Kept on your account.' : 'Autosaved in this browser.';
+    : cloud.on && cloud.active ? 'Saving to your account…'
+    : cloud.on && cloud.base ? 'Kept on your account.'
+    : unsaved ? 'Autosaved in this browser only.' : 'Autosaved in this browser.';
+  if ($('fs-cloud-save')) $('fs-cloud-save').hidden = !unsaved;
   const sel = $('fs-cloud-sel'), key = cloudKey();
   sel.textContent = '';
   sel.append(new Option('Open a design…', ''));
-  for (const d of cloud.list) sel.append(new Option(d.name, d.key));
+  // two designs of one name are told apart by when they were saved
+  const twice = (name) => cloud.list.filter((d) => d.name === name).length > 1;
+  const when = (at) => { const t = new Date(at); return isNaN(t) ? '' : ' (' + t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + ')'; };
+  for (const d of cloud.list) sel.append(new Option(d.name + (twice(d.name) ? when(d.at) : ''), d.key));
   sel.value = cloud.list.some((d) => d.key === key) ? key : '';
   $('fs-cloud-del').disabled = !sel.value;
 }
@@ -988,7 +1157,7 @@ function applyDesignData(d) {
   options = normalizeOptions(d.options || {});
 }
 function loadDesign(d) {
-  cloudPush(); // the design being left goes to the account first
+  cloudLeave(); // the design being left is kept in this browser, and goes to the account
   const before = { options, assets: [...assets], fonts: [...uploadedFonts] };
   applyDesignData(d);
   if (d.script) {
@@ -1096,7 +1265,10 @@ function makeToggle(parent, label, b, extra) {
   lab.className = 'fs-toggle';
   const input = document.createElement('input');
   input.type = 'checkbox';
-  const refresh = () => { input.checked = !!b.get(); };
+  const refresh = () => {
+    input.checked = !!b.get();
+    if (extra && extra.disabled) { input.disabled = !!extra.disabled(); lab.classList.toggle('fs-off', input.disabled); }
+  };
   input.addEventListener('change', () => {
     b.set(input.checked);
     if (extra && extra.onChange) extra.onChange(input.checked);
@@ -1557,10 +1729,12 @@ function buildPagesCard() {
   makeSelect(box, 'Script sheet style', styles, bindPath('sheetStyle'), { onChange: styleChanged });
   makeSelect(box, 'Night sheet style', [['ribbon', 'Ribbon'], ['classic', 'Printed sheet'], ['app', 'App view']],
     bindPath('night.style'), { onChange: styleChanged });
-  makeToggle(box, 'First Night sheet', bindPath('night.first'));
-  makeToggle(box, 'Other Nights sheet', bindPath('night.other'));
+  // each tick decides whether its night is printed; sharing a page is only
+  // a layout, offered while both are
+  makeToggle(box, 'First Night sheet', bindPath('night.first'), { onChange: () => syncControls() });
+  makeToggle(box, 'Other Nights sheet', bindPath('night.other'), { onChange: () => syncControls() });
   makeToggle(box, 'Both nights on one page (two columns)', bindPath('night.combined'), {
-    onChange: (on) => { if (on && !options.night.first && !options.night.other) { options.night.first = true; options.night.other = true; syncControls(); } },
+    disabled: () => !(options.night.first && options.night.other),
   });
   makeToggle(box, 'Jinxes & bootlegger rules page', bindPath('jinxPage.enabled'));
   const jinxEmpty = makeHint(box, 'This script has no jinxes or Bootlegger rules.');
@@ -1625,6 +1799,9 @@ function buildPagesCard() {
   mine.append(pick);
   makeButton(mine, 'Delete', cloudDelete).id = 'fs-cloud-del';
   makeHint(box, 'Autosaved in this browser.').id = 'fs-save-hint';
+  const keep = makeButton(makeRow(box), 'Save to my designs', () => { cloudDirty(); cloudPush(); });
+  keep.id = 'fs-cloud-save';
+  keep.hidden = true;
   paintCloud();
 }
 
@@ -1656,9 +1833,23 @@ function applyPreset(key) {
 function buildTitleCard() {
   const box = $('fs-title-box');
   beginCard();
-  makeText(box, 'Title (blank = the script’s own)', bindPath('titleOverride'), {
-    onInput: (v) => { /* the back cover's words follow a retitle only via Reset layout */ },
+  const title = bindPath('titleOverride');
+  makeText(box, 'Title (blank = the script’s own)', {
+    get: title.get,
+    set: (v) => { const was = coverTitle(); title.set(v); followCoverTitle(was); },
   });
+  // shown while the back cover carries other words than the title
+  const cn = makeHint(box, '');
+  cn.id = 'fs-cover-note';
+  cn.hidden = true;
+  cn.append(document.createTextNode(''), ' ');
+  const cb = document.createElement('button');
+  cb.type = 'button';
+  cb.className = 'fs-linkish';
+  cb.textContent = 'Update it';
+  cb.addEventListener('click', () => { restackCover(); commit(); });
+  cn.append(cb);
+  bindings.add({ refresh: paintCoverNote, el: cn });
   makeText(box, 'Author (blank = the script’s own)', bindPath('authorOverride'));
   makeText(box, 'Credit prefix (“by ”)', bindPath('authorPrefix'));
   makeToggle(box, 'Show the title band (title, author, skull, flourishes)', bindPath('showHeader'));
@@ -2053,6 +2244,7 @@ function buildExportCard() {
   makeToggle(box, 'Night order sheets', bindPath('exportOpts.pages.night'));
   makeToggle(box, 'Jinx page', bindPath('exportOpts.pages.jinx'));
   makeToggle(box, 'Back cover right after the script sheet (double-sided printing)', bindPath('exportOpts.duplex'));
+  makeHint(box, '').id = 'fs-pdf-list';
   endCard(box);
 }
 
@@ -2087,6 +2279,10 @@ function findSticker(id) {
 }
 
 let elementPanelBindings = [];
+/* The panel lists what is on the page being shown, which only a render
+   knows. Built before one (a load, the first visit) it was empty until the
+   reader happened to change tabs, so render() builds it again. */
+let elementPanelStale = true;
 function buildElementPanel() {
   if (openPickerClose) openPickerClose();
   const box = $('fs-elements-box');
@@ -2095,7 +2291,7 @@ function buildElementPanel() {
   elementPanelBindings = [];
   box.textContent = '';
   const p = currentPage();
-  if (!p) return;
+  if (!p) { elementPanelStale = true; return; }
   const list = selectableOnPage(p);
 
   // the picker
@@ -2669,7 +2865,8 @@ function buildCharPanel() {
     const none = document.createElement('option');
     none.value = ''; none.textContent = 'Pick a character…';
     sel.append(none);
-    const q = charFilter.trim().toLowerCase();
+    // no search box on a short roster, so no search either
+    const q = chars.length > 12 ? charFilter.trim().toLowerCase() : '';
     for (const c of chars) {
       const ov = options.chars[c.id] || {};
       const shown = (ov.name || c.name);
@@ -2693,7 +2890,7 @@ function buildCharPanel() {
   const track = (bnd) => { charPanelBindings.push(bnd); return bnd; };
   const bulk = makeRow(box);
   bulk.style.marginTop = '8px';
-  makeButton(bulk, 'Show all', () => { for (const k of Object.keys(options.chars)) delete options.chars[k].hidden; commit(); buildCharPanel(); });
+  makeButton(bulk, 'Show all', () => { charFilter = ''; for (const k of Object.keys(options.chars)) delete options.chars[k].hidden; commit(); buildCharPanel(); });
   makeButton(bulk, 'Clear all edits', () => { options.chars = {}; commit(); buildCharPanel(); });
   if (!c) {
     makeHint(box, 'Pick a character to change it.');
@@ -2813,14 +3010,55 @@ function buildBackPanel() {
   const row = makeRow(box);
   row.style.marginTop = '10px';
   makeButton(row, 'Re-stack the title words', () => {
-    // a re-stack keeps the words' look
-    const keep = {};
-    const first = words()[0];
-    if (first) for (const k of ['font', 'fill', 'fillGrad', 'fill2', 'gradAngle', 'strokeW', 'strokeColor', 'shadowX', 'shadowY', 'shadowBlur', 'shadowColor']) if (first[k] != null) keep[k] = first[k];
-    options.back.texts = seedBackTexts((options.titleOverride || '').trim() || parsed.meta.name || 'Untitled').map((t) => Object.assign(t, keep));
+    restackCover();
     setSelected(options.back.texts.length ? 'back:0' : '');
     commit();
   });
+}
+
+/* ── the back cover's title words ──
+   They are seeded from the title once, then belong to the cover. A cover
+   nobody has arranged follows a retitle; one that was arranged is left
+   alone, and the Title card says the two sides differ. */
+function coverTitle() {
+  return (options.titleOverride || '').trim() || (parsed && parsed.meta && parsed.meta.name) || 'Untitled';
+}
+const coverWords = (texts) => (texts || []).map((t) => String(t.text || '')).join(' ');
+function coverUntouched(title) {
+  const seed = seedBackTexts(title), now = options.back.texts || [];
+  return seed.length === now.length && seed.every((s, i) =>
+    ['text', 'x', 'y', 'size', 'rotate'].every((k) => s[k] === now[i][k]));
+}
+function restackCover() {
+  // a re-stack keeps the words' look
+  const keep = {};
+  const first = (options.back.texts || [])[0];
+  if (first) for (const k of ['font', 'fill', 'fillGrad', 'fill2', 'gradAngle', 'strokeW', 'strokeColor', 'shadowX', 'shadowY', 'shadowBlur', 'shadowColor']) if (first[k] != null) keep[k] = first[k];
+  options.back.texts = seedBackTexts(coverTitle()).map((t) => Object.assign(t, keep));
+  if (selectedId.startsWith('back:')) selectedId = '';
+  paintCoverNote();
+}
+function followCoverTitle(was) {
+  if (coverTitle() !== was && coverUntouched(was)) restackCover();
+  paintCoverNote();
+}
+function paintCoverNote() {
+  const el = $('fs-cover-note');
+  if (!el || !parsed) return;
+  const words = coverWords(options.back.texts);
+  const differs = !!(options.exportOpts.pages.back && words && words !== coverWords(seedBackTexts(coverTitle())));
+  el.hidden = !differs;
+  const text = differs ? 'The back cover says “' + words + '”.' : '';
+  // a text node's data: replacing nodes would end the title box's undo step
+  if (el.firstChild.data !== text) el.firstChild.data = text;
+  setBarTitle();
+}
+function setBarTitle() {
+  const bt = $('fs-bar-title');
+  if (!bt) return;
+  const text = parsed ? coverTitle() : 'Fancy Scripts';
+  if (!bt.firstChild) bt.append(document.createTextNode(text));
+  else if (bt.firstChild.data !== text) bt.firstChild.data = text;
 }
 
 /* ── export ── */
@@ -2850,7 +3088,7 @@ function progress(text) {
   p.hidden = !text;
 }
 async function withExport(btn, fn) {
-  if (exporting) return;
+  if (exporting || alertBar.blocking) return;
   exporting = true;
   const old = btn.innerHTML;
   btn.textContent = 'Exporting…';
@@ -2858,6 +3096,13 @@ async function withExport(btn, fn) {
   try {
     await fn();
   } catch (e) {
+    if (e && e.noPages) {
+      // nothing to retry: say what is wrong and show where to fix it
+      note(e.message + ' Tick one under Pages in the PDF.', 'err');
+      toast(e.message);
+      showPdfPages();
+      return;
+    }
     console.error(e);
     const why = e && e.name === 'SecurityError' ? 'An icon hosted on another site is blocking it.' : 'Try again.';
     note('Export failed. ' + why, 'err');
@@ -2866,7 +3111,7 @@ async function withExport(btn, fn) {
     exporting = false;
     btn.innerHTML = old;
     progress('');
-    for (const id of EXPORT_BUTTONS) if ($(id)) $(id).disabled = false;
+    for (const id of EXPORT_BUTTONS) if ($(id)) $(id).disabled = !!alertBar.blocking;
   }
 }
 
@@ -3054,8 +3299,33 @@ function exportPages() {
   return list;
 }
 
-async function exportAll() {
+/* the PDF's pages in print order, under the ticks that choose them */
+function paintPdfList() {
+  const el = $('fs-pdf-list');
+  if (!el) return;
   const list = exportPages();
+  const text = list.length ? 'In the PDF, in order: ' + list.map((p) => p.label).join(', ') + '.' : 'No pages are ticked for the PDF.';
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('fs-hint-err', !list.length);
+}
+function noPagesError() {
+  const e = new Error('No pages are ticked for the PDF.');
+  e.noPages = true;
+  return e;
+}
+/* open the card that holds the PDF's page ticks, and bring them into view */
+function showPdfPages() {
+  const el = $('fs-pdf-list');
+  if (!el) return;
+  const card = el.closest('details');
+  if (card) { card.hidden = false; card.open = true; }
+  if (window.innerWidth <= 900 && $('sbx-open') && !$('sbx-side').classList.contains('on')) $('sbx-open').click();
+  requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
+}
+
+/* every page the tabs show: the PDF's page ticks are the PDF's alone */
+async function exportAll() {
+  const list = pages.slice();
   for (let i = 0; i < list.length; i++) {
     progress('Rendering ' + list[i].label + ' (' + (i + 1) + ' of ' + list.length + ')…');
     const url = await withPageNode(list[i], (n) => captureNode(n, 'png'));
@@ -3126,7 +3396,7 @@ async function exportPrint() {
   let fmt = PAGE_FORMATS[options.exportOpts.pageSize] || PAGE_FORMATS.trim;
   if (fmt === PAGE_FORMATS.trim) fmt = { w: fmt.w, h: (fmt.w * SHEET_H) / SHEET_W };
   const list = exportPages();
-  if (!list.length) throw new Error('No pages ticked for the PDF.');
+  if (!list.length) throw noPagesError();
   clearPrint();
   const k = Math.min(fmt.w / SHEET_W, fmt.h / SHEET_H); // pt per sheet px
   const x = (fmt.w - SHEET_W * k) / 2, y = (fmt.h - SHEET_H * k) / 2;
@@ -3176,7 +3446,7 @@ async function exportPDF() {
   // the sheet-size paper is the page's own shape, however long it is
   if (fmt === PAGE_FORMATS.trim) fmt = { w: fmt.w, h: (fmt.w * SHEET_H) / SHEET_W };
   const list = exportPages();
-  if (!list.length) throw new Error('No pages ticked for the PDF.');
+  if (!list.length) throw noPagesError();
   const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: [fmt.w, fmt.h] });
   // the sheet keeps its aspect and centres on the paper
   const k = Math.min(fmt.w / SHEET_W, fmt.h / SHEET_H);
@@ -3278,10 +3548,9 @@ async function boot() {
     // with the Bootlegger if it is ticked: it is on the roster the reader is
     // looking at, and a round trip that quietly dropped it would come back
     // with the box unticked
-    try { localStorage.setItem(session.key('botc_builder_incoming'), JSON.stringify(withBootlegger(rawJson, options.bootlegger))); }
-    catch { note('Could not open the Script Builder. The browser blocked storage.', 'err'); return; }
-    window.open('script?from=fancy', '_blank');
+    toBuilder(false);
   });
+  $('fs-to-builder-copy').addEventListener('click', () => toBuilder(true));
   $('fs-export-png').addEventListener('click', (e) => withExport(e.currentTarget, exportPNG));
   $('fs-export-pdf').addEventListener('click', (e) => withExport(e.currentTarget,
     options.exportOpts.pdfMode === 'image' ? exportPDF : exportPrint));
@@ -3317,22 +3586,38 @@ async function boot() {
   if ($('fs-scroll')) new ResizeObserver(fitPreview).observe($('fs-scroll'));
 
   // the settings drawer on a phone (the builder's: .sbx-side.on + the scrim)
+  // a closed drawer is off screen: it is taken out of the Tab order too
+  const drawerInert = () => { $('sbx-side').inert = window.innerWidth <= 900 && !$('sbx-side').classList.contains('on'); };
   const side = (on) => {
+    const was = $('sbx-side').classList.contains('on');
     $('sbx-side').classList.toggle('on', on);
     $('sbx-scrim').classList.toggle('on', on);
     document.documentElement.classList.toggle('sbx-locked', on);
     // on a phone the page moves above the settings sheet (fancyscripts.html)
     split(on && window.innerWidth <= 900);
+    drawerInert();
+    if (window.innerWidth > 900 || on === was) return;
+    if (on) $('sbx-close').focus(); else $('sbx-open').focus();
   };
+  drawerInert();
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || window.innerWidth > 900 || !$('sbx-side').classList.contains('on')) return;
+    if (document.querySelector('dialog[open]')) return;
+    side(false);
+  });
   // In the split the preview covers the bar, so the page tabs and undo/redo
   // move to a strip between the page and the sheet, and back again after.
   const split = (on) => {
     document.documentElement.classList.toggle('fs-split', on);
     const bar = $('fs-splitbar');
     bar.hidden = !on;
-    if (on) bar.append($('fs-tabs'), $('fs-undo'), $('fs-redo'));
+    const zb = document.querySelector('.fs-zoombar');
+    // the zoom buttons ride on the page's corner: the fitted page is too
+    // small to judge a fine change by
+    if (on) { bar.append($('fs-tabs'), $('fs-undo'), $('fs-redo')); $('fs-scroll').append(zb); }
     else if (bar.firstChild) {
       document.querySelector('.fs-tabrow').prepend($('fs-tabs'));
+      document.querySelector('.fs-tabrow').append(zb);
       document.querySelector('.sbx-bar .sbx-acts').prepend($('fs-undo'), $('fs-redo'));
     }
     fitPreview();
@@ -3346,6 +3631,7 @@ async function boot() {
   $('sbx-scrim').addEventListener('click', () => side(false));
   window.addEventListener('resize', () => {
     split(window.innerWidth <= 900 && $('sbx-side').classList.contains('on'));
+    drawerInert();
   });
 
   // drop a file anywhere: a script or design JSON loads, an image becomes
@@ -3410,18 +3696,39 @@ async function boot() {
     const builderKey = incoming.id && Array.isArray(incoming.script) ? 'builder:' + incoming.id : '';
     if (builderKey) incoming = incoming.script;
     // Older handoffs without a library ID need the name and roster check.
-    const idsOf = (j) => new Set((Array.isArray(j) ? j : []).map((e) => (typeof e === 'string' ? e : e && e.id)).filter((x) => x && x !== '_meta'));
-    const mine = idsOf(incoming), was = idsOf(saved && saved.script);
     const same = !!(saved && (builderKey ? saved.key === builderKey :
-      saved.key === keyFor(incoming, '') && mine.size && [...mine].filter((x) => was.has(x)).length * 2 >= mine.size));
-    if (same) applyDesignData(saved);
-    loadJson(incoming, 'your Script Builder roster', '', same, builderKey);
-    if (same) buildFontSelects();
+      saved.key === keyFor(incoming, '') && related(incoming, saved.script)));
+    // the sheet made for this script: the autosave, or one kept from an earlier visit
+    const kept = !same && builderKey && readRecent().find((d) => d.key === builderKey);
+    const mine = same ? saved : kept ? kept.design : null;
+    if (mine) applyDesignData(mine);
+    loadJson(incoming, 'your Script Builder roster', '', !!mine, builderKey);
+    if (mine) buildFontSelects();
   } else if (wikiKey) {
     const same = !!(saved && saved.key === wikiKey);
+    const type = slug ? 'script' : 'collection';
     if (same) applyDesignData(saved);
-    const fromSaved = await loadWikiScript(slug || coll, same, slug ? 'script' : 'collection');
-    if (same && !fromSaved) { buildFontSelects(); toast('Your last design for this ' + (slug ? 'script' : 'collection') + ' is back'); }
+    const fromSaved = await loadWikiScript(slug || coll, same, type);
+    if (rawJson != null) {
+      if (same && !fromSaved) { buildFontSelects(); toast('Your last design for this ' + type + ' is back'); }
+    } else {
+      /* The link's script did not load. Never the sample dressed as the
+         answer: say which script failed, and hold the export buttons until
+         the reader has chosen what to do. */
+      const offline = same && saved.script;
+      if (offline) { loadJson(saved.script, '', wikiKey.slice(5), true); buildFontSelects(); }
+      else { options = normalizeOptions({}); loadJson(SAMPLE_TROUBLE_BREWING); }
+      const failed = () => alertBar('Could not load “' + (slug || coll) + '” from the wiki. ' +
+        (offline ? 'This is the copy kept in this browser.' : 'This is the Trouble Brewing sample, not that ' + type + '.'),
+        [['Retry', async () => {
+          alertBar('Loading…', [], { blocking: true });
+          alertBar.loading = true;
+          await loadWikiScript(slug || coll, !!offline, type);
+          alertBar.loading = false;
+          if (loadWikiScript.failed) failed(); else if (alertBar.blocking) alertBar('');
+        }], [offline ? 'Use this copy' : 'Use the sample', () => {}]], { blocking: true, err: true });
+      failed();
+    }
   } else if (saved && saved.script) {
     applyDesignData(saved);
     loadJson(saved.script, saved.sourceLabel || 'your last session', saved.key && saved.key.startsWith('wiki:') ? saved.key.slice(5) : '', true, saved.key);
@@ -3429,6 +3736,13 @@ async function boot() {
     note('Restored your last design. Pick a script to start fresh.', 'ok');
   }
   if (rawJson == null) loadJson(SAMPLE_TROUBLE_BREWING);
+  // the autosave held another project than the one this visit opened: it is
+  // kept, not replaced
+  if (saved && saved.script && saved.key && saved.key !== scriptKey) {
+    const meta = Array.isArray(saved.script) && saved.script.find((e) => e && e.id === '_meta');
+    keepRecent(saved.key, String((saved.options && saved.options.titleOverride) || (meta && meta.name) || 'Untitled'), saved);
+  }
+  booted = true;
   cloudStart(!incoming && !wikiKey, saved);
 
   // the back cover's pattern is a 1.4 MB tile plus a worker pass; fetch
@@ -3441,6 +3755,28 @@ async function boot() {
     const warm = () => { if (options.exportOpts.pages.back) { seedBackColor(); backCanvas(options.back, requestRender); } };
     if (window.requestIdleCallback) window.requestIdleCallback(warm, { timeout: 4000 }); else warm();
   }, 3500);
+}
+
+/* The way back to the Script Builder. The roster goes as it was loaded, with
+   the id of the builder script it came from, so the builder reopens that
+   script instead of making a second one; `copy` sends no id, which makes a
+   new script there. What was changed on the sheet stays on the sheet, and
+   the reader is told so before leaving. */
+function toBuilder(copy) {
+  if (rawJson == null) { note('Load a script first.', 'err'); return; }
+  const edits = [];
+  if ((options.titleOverride || '').trim() || (options.authorOverride || '').trim()) edits.push('the title');
+  const ch = Object.values(options.chars || {});
+  if (ch.some((c) => c && c.hidden)) edits.push('hidden characters');
+  if (ch.some((c) => c && (c.name || c.ability || c.team))) edits.push('renamed or reworded characters');
+  if (edits.length && !confirm('Changed here and kept on this sheet only: ' + edits.join(', ') + '.\n\nThe Script Builder gets the script as it was loaded.')) return;
+  const id = !copy && scriptKey.startsWith('builder:') ? scriptKey.slice(8) : null;
+  try {
+    localStorage.setItem(session.key('botc_builder_incoming'),
+      JSON.stringify({ v: 2, id, script: withBootlegger(rawJson, options.bootlegger) }));
+  } catch { note('Could not open the Script Builder. The browser blocked storage.', 'err'); return; }
+  autosave(); // this sheet is what the builder's Fancy Scripts button comes back to
+  window.open('script?from=fancy', '_blank');
 }
 
 /* a small handle for the console and the render harness: read or patch

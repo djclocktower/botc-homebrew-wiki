@@ -1475,6 +1475,7 @@ export function withBootlegger(json, on) {
 
 export function parseScript(json, proxyIcons) {
   const warnings = [];
+  const unknown = []; // bare ids no official character answers to
   const meta = { name: 'Untitled Script', author: '' };
   if (!Array.isArray(json)) {
     throw new Error('Script JSON must be an array of character entries.');
@@ -1524,7 +1525,14 @@ export function parseScript(json, proxyIcons) {
       warnings.push('Skipped an entry with no id.');
       continue;
     }
-    const id = String(entry.id).toLowerCase().trim();
+    let id = String(entry.id).toLowerCase().trim();
+    /* A bare id written with separators (fortune_teller, fortune-teller) is
+       the official character, as the Script Builder reads it. Only for an
+       entry that brings no name of its own: a homebrew id keeps its spelling. */
+    if (!officialById.has(id) && !entry.name) {
+      const plain = id.replace(/[^a-z0-9]/g, '');
+      if (officialById.has(plain)) id = plain;
+    }
     /* the Script Builder's credits Fabled is the export's signature, not a
        character — every importer on the wiki skips it, and so does the sheet */
     if (id === 'botchomebrewwiki') continue;
@@ -1547,6 +1555,7 @@ export function parseScript(json, proxyIcons) {
     }
     if (!official && typeof raw === 'string') {
       warnings.push('"' + raw + '" is not a known official character id. Shown as written.');
+      unknown.push(raw);
     }
 
     // icon resolution: custom image > bundled official > engraved placeholder
@@ -1607,7 +1616,7 @@ export function parseScript(json, proxyIcons) {
     });
   }
 
-  return { meta, characters, warnings };
+  return { meta, characters, warnings, unknown };
 }
 
 /* official-style ability category for the "Official style" sort */
@@ -1723,7 +1732,7 @@ export function deriveScript(parsed, options, resolveSrc) {
   if (out.some((d) => d.order)) {
     out.sort((a, b) => (a.order || 0) - (b.order || 0));
   }
-  return { meta: parsed.meta, characters: out, warnings: parsed.warnings };
+  return { meta: parsed.meta, characters: out, warnings: parsed.warnings, unknown: parsed.unknown || [] };
 }
 
 /* ── the night order ─────────────────────────────────────────────────────
@@ -2145,7 +2154,7 @@ export function pageList(options, counts) {
     }
   };
   // c.split: the two nights were too long to share a page (app.js)
-  if (ni.combined && (ni.first || ni.other) && !c.split) {
+  if (ni.combined && ni.first && ni.other && !c.split) {
     nightPages('both', 'Night Order');
   } else {
     if (ni.first || c.split) nightPages('first', ni.titleFirst || 'First Night');
