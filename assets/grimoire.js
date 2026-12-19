@@ -258,8 +258,7 @@
     sun: svg(18, '<circle cx="10" cy="10" r="4" fill="currentColor"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.2 2.2M14.2 14.2l2.2 2.2M3.6 16.4l2.2-2.2M14.2 5.8l2.2-2.2" stroke="currentColor" stroke-width="1.8"/>'),
     warn: svg(16, '<path d="M10 1.5L19 18H1z" fill="currentColor"/><path d="M10 7v6M10 14.6v1.6" stroke="#211b30" stroke-width="1.8"/>'),
     prev: svg(14, '<path d="M13 3l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
-    next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
-    seal: svg(12, '<path d="M10 1l6.4 2.6L19 10l-2.6 6.4L10 19l-6.4-2.6L1 10l2.6-6.4z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/>')
+    next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>')
   };
   /* The clock hands: artwork the owner supplied, cut out and shaded gold
      (assets/grimoire/hand-*-v1.webp). Each points up; `pivot` is how far
@@ -322,7 +321,9 @@
   var sweep = null;                      // {k, timer}: the clock hand going round a vote
   function wide() { return $('gm-app').clientWidth >= 900; }
 
-  var WIKI_LOGO = ROOT + 'assets/logo/hero.webp';
+  var ART = ROOT + 'assets/grimoire/';
+  var WIKI_LOGO = ART + 'logo-lines-v1.webp';       // the wiki's logo traced as line art
+  var EDITION_LOGO = { tb: 'skull-tb-v1.webp', bmr: 'skull-bmr-v1.webp', snv: 'skull-snv-v1.webp' };
   function logoSrc(v) {
     if (Array.isArray(v)) v = v[0];
     if (typeof v !== 'string' || !v) return '';
@@ -345,7 +346,6 @@
     sat = Math.round(Math.min(sat, 0.6) * 100);
     var app = $('gm-app');
     app.style.setProperty('--gm-field', 'hsl(' + h + ',' + sat + '%,13%)');
-    app.style.setProperty('--gm-damask', 'hsl(' + h + ',' + sat + '%,23%)');
   }
   var geo = { d: 90 };
   function measure() {
@@ -420,10 +420,12 @@
         (n > 2 ? btn('x-shuffle', 'Shuffle seats', enough ? '' : 'gm-purple') : '') + (n ? btn('x-clear', 'Clear all') : '') + '</div>' };
     }
     // Idle: the script's own logo, or the wiki's with the script's name under it.
-    var own = logoSrc(script.logo);
-    return { busy: false, html: '<img class="gm-logo" src="' + esc(own || WIKI_LOGO) + '" alt="' + (own ? esc(script.name) : '') + '"' + (own ? ' data-own="1"' : '') + '>' +
-      '<div class="gm-script" data-user-content' + (own ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
+    var mine = logoSrc(script.logo);          // lettered: it stands in for the name
+    var own = mine || (script.kind === 'edition' && EDITION_LOGO[script.id] ? ART + EDITION_LOGO[script.id] : '');
+    return { busy: false, art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
+      '<div class="gm-script" data-user-content' + (mine ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
+      '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
       (t.enough ? '<div class="gm-comp"><span class="gm-c-townsfolk" title="Townsfolk">' + t.townsfolk + '</span><span class="gm-c-outsider" title="Outsiders">' + t.outsider +
         '</span><span class="gm-c-minion" title="Minions">' + t.minion + '</span><span class="gm-c-demon" title="Demons">' + t.demon + '</span>' +
         (t.traveller ? '<span class="gm-c-traveller" title="Travellers">' + t.traveller + '</span>' : '') + '</div>' : '') };
@@ -484,6 +486,8 @@
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
     });
     var c = centreHTML();
+    // The wiki's logo as line art, faint, behind everything on the table.
+    html += '<img class="gm-lines" src="' + WIKI_LOGO + '" alt="" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) + 'px"' + (c.art ? ' hidden' : '') + '>';
     var cw = Math.max(Math.min(2 * geo.rx - geo.d - 20, 360), 150);
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
@@ -558,7 +562,8 @@
       return '<li><b>' + esc(j.a.name) + '</b> and <b>' + esc(j.b.name) + '</b>: <span data-user-content>' + esc(j.text) + '</span></li>';
     }).join('') + '</ul>';
   }
-  var ORN = '<div class="gm-orn">' + ICON.seal + '</div>';
+  var ORN = '<img class="gm-orn" src="' + ART + 'divider-v1.webp" alt="">';
+  function nightArt(n) { return '<img class="gm-sicon" src="' + ART + 'night-' + n + '-v1.webp" alt="">'; }
   function seatChips(players) {
     return (players || []).map(function (p) {
       return '<em class="' + (p.isDead ? 'gm-gone' : '') + '" data-user-content>' + esc(p.name) + '</em>';
@@ -590,6 +595,7 @@
         var all = jinxes(script.roles);
         if (all.length) html += ORN + '<h3>Jinxes</h3>' + jinxHTML(all);
       }
+      html += '<img class="gm-garland" src="' + ART + 'garland-v1.webp" alt="">';
     } else {
       var first = sheet.id === 'first', key = first ? 'firstNightReminder' : 'otherNightReminder';
       var rows = L.nightSheet(script.roles, S.players, S.fabled, info)[first ? 'first' : 'other'];
@@ -599,12 +605,12 @@
           '<div><b>' + esc(name) + '</b>' + who + (sheet.full && text ? '<p data-user-content>' + marks(text) + '</p>' : '') + '</div></li>';
       }
       html += '<h2>' + (first ? 'First Night' : 'Other Nights') + '</h2>' + ORN + '<ul class="gm-list">' +
-        row('@dusk', '', '<span class="gm-sicon">' + ICON.moon + '</span>', 'Dusk', '', 'Check that every player has their eyes closed.') +
+        row('@dusk', '', nightArt('dusk'), 'Dusk', '', 'Check that every player has their eyes closed.') +
         rows.map(function (r) {
           var held = (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === r.id; });
-          return row(r.id, 'gm-li-' + esc(r.team) + (dealt && !held ? ' out' : ''), sicon(r), r.name, grim ? seatChips(r.players) : '', r[key]);
+          return row(r.id, 'gm-li-' + esc(r.team) + (dealt && !held ? ' out' : ''), r.id === '@minioninfo' ? nightArt('minion') : r.id === '@demoninfo' ? nightArt('demon') : sicon(r), r.name, grim ? seatChips(r.players) : '', r[key]);
         }).join('') +
-        row('@dawn', '', '<span class="gm-sicon">' + ICON.sun + '</span>', 'Dawn', '', 'Wait a moment, then call for eyes open and say who died.') + '</ul>';
+        row('@dawn', '', nightArt('dawn'), 'Dawn', '', 'Wait a moment, then call for eyes open and say who died.') + '</ul>';
     }
     var top = el.dataset.id === sheet.id ? el.scrollTop : 0;
     el.innerHTML = html;
@@ -1089,7 +1095,7 @@
   document.addEventListener('error', function (e) {
     var img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.closest || !img.closest('.gm-app, .gm-modal')) return;
-    if (img.dataset.own) { img.removeAttribute('data-own'); img.src = WIKI_LOGO; img.alt = ''; if (img.nextElementSibling) img.nextElementSibling.hidden = false; return; }
+    if (img.dataset.own) { img.removeAttribute('data-own'); img.hidden = true; var wm = $('gm-board').querySelector('.gm-lines'); if (wm) wm.hidden = false; if (img.nextElementSibling) img.nextElementSibling.hidden = false; return; }
     if (img.dataset.fb) { var fb = img.dataset.fb; img.removeAttribute('data-fb'); img.src = fb; }
     else img.style.visibility = 'hidden';
   }, true);

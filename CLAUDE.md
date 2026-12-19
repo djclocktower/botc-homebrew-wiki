@@ -3913,9 +3913,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   ids only, rebuilt against the script on load). Nothing is on the account.
 - **Look**: three earlier looks were rejected; this one follows a study of
   botc.app the owner supplied (2026-12) and he asked for it to be followed
-  completely. Three surfaces: the field, which is the top bar's damask
-  (`ribbon-damask-v2.webp` as a mask, tiled) in the colour of the script
-  being played (`paintField()`: the script's `theme.bgColor`, `accent` or
+  completely. Three surfaces: the field, which is the Fancy Scripts back
+  cover's damask (`assets/grimoire/damask-v1.webp`, one picture stretched
+  over the table so it never repeats, blended over `--gm-field`) in the
+  colour of the script being played (`paintField()`: the script's `theme.bgColor`, `accent` or
   `panel`, an official edition's own colour, else the wiki's purple; only
   the hue is taken, the field is always dark; the owner's ask), warm
   paper for what carries information (tokens, the sheets), near-black for
@@ -3932,7 +3933,7 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   is the current event** (`centreHTML()`): the setup prompt, a choice in
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
-  when idle the script's own logo (`logo`, else `header`), or the wiki's logo
+  when idle the script's own logo (`logo`, else `header`), or just the script's name over the line-art logo
   with the script's name under it (the owner's ask; a logo that will not
   load falls back the same way). The clock hands are artwork the owner
   supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and
@@ -3959,7 +3960,17 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   calling deco.py's own placing functions on an empty canvas. `tokenHTML()`
   stacks them and curves the name along the bottom on the shared `#gm-arc`
   SVG path. The files are cached for a year: a changed picture takes a new
-  `-v2` name. Nothing of Town Square's or botc.app's own artwork or fonts is
+  `-v2` name. The rest of the art is from the Fancy Scripts decoration pack
+  (PR 135, the owner's ask, 2026-12), in small copies under
+  `assets/grimoire/`: the painted Dusk, Dawn, Minion and Demon icons on the
+  night sheets, the shroud banner on a dead player, the sheets' divider, a
+  garland closing the character sheet, the flourishes under the script's
+  name, the edition skulls in the centre for the three official editions
+  (`EDITION_LOGO`), and on the field faint clouds (gone at night) and two
+  leaf branches (hidden on a phone). **The wiki's logo is line art**
+  (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
+  and faint behind the centre of the table whenever no script or edition
+  picture is shown there. Nothing of Town Square's own artwork or fonts is
   used. Seats are placed on an ellipse and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle.
   Every question is an in-page window (`ask()`, `sure()`), never

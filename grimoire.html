@@ -40,14 +40,20 @@
   background: var(--gm-field); transition: background-color .6s ease-in-out;
   user-select: none; -webkit-user-select: none;
 }
-/* The field is the top bar's damask, in the colour of the script being
-   played (grimoire.js sets --gm-field and --gm-damask from it). */
+/* The field is the damask from the Fancy Scripts back cover, one picture
+   stretched over the table so it never repeats, in the colour of the script
+   being played (grimoire.js sets --gm-field from it). */
 .gm-app::before {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: var(--gm-damask); transition: background-color .6s ease-in-out;
-  -webkit-mask: url('assets/topbar/ribbon-damask-v2.webp') -180px 0 / 3180px 210px repeat;
-  mask: url('assets/topbar/ribbon-damask-v2.webp') -180px 0 / 3180px 210px repeat;
+  background: url('assets/grimoire/damask-v1.webp') center / cover no-repeat, var(--gm-field);
+  background-blend-mode: overlay; transition: background-color .6s ease-in-out;
 }
+/* Art on the field: day clouds and two leaf branches, all behind the seats. */
+.gm-art { position: absolute; pointer-events: none; z-index: -1; user-select: none; }
+.gm-clouds { left: 50%; top: 2%; width: min(92%, 1100px); transform: translateX(-50%); opacity: .13; transition: opacity .6s ease-in-out; }
+.gm-app.gm-night .gm-clouds { opacity: 0; }
+.gm-branch-a { left: 26px; bottom: -40px; width: clamp(120px, 17vw, 250px); opacity: .5; }
+.gm-branch-b { right: 30px; top: 40px; width: clamp(60px, 8vw, 120px); opacity: .45; transform: scaleX(-1) rotate(150deg); }
 /* Night: the field goes blue-black; tokens and paper stay as bright as by day. */
 .gm-app::after {
   content: ''; position: absolute; inset: 0; z-index: -1; background: var(--gm-nightwash); opacity: 0; pointer-events: none;
@@ -115,17 +121,16 @@
 .gm-ch-long { height: 45%; transform-origin: 50% 94.53%; transform: translate(-50%, -94.53%); }
 .gm-ch-short { height: 34%; transform-origin: 50% 92.02%; transform: translate(-50%, -92.02%) rotate(120deg); }
 .gm-seat.dead .gm-tface { filter: grayscale(.85); }
-/* The top of a disc is the shroud: a black ribbon when dead, an outline to aim at when alive. */
+/* The top of a disc is the shroud: the banner when dead, an outline to aim at when alive. */
 .gm-shroud {
   position: absolute; left: 50%; top: calc(var(--d) * -.07); width: calc(var(--d) * .34); height: calc(var(--d) * .4); margin-left: calc(var(--d) * -.17);
   padding: 0; border: 0; background: none; cursor: pointer; z-index: 2; -webkit-tap-highlight-color: transparent;
 }
 .gm-shroud i {
-  position: absolute; left: 0; right: 0; top: 0; height: 155%; background: var(--gm-black); opacity: 0; pointer-events: none;
-  clip-path: polygon(0 0, 100% 0, 100% 88%, 84% 100%, 68% 90%, 50% 100%, 32% 90%, 16% 100%, 0 88%);
-  box-shadow: inset 3px 0 0 var(--gm-purple), inset -3px 0 0 var(--gm-purple);
+  position: absolute; left: -6%; right: -6%; top: 0; aspect-ratio: 143 / 200; opacity: 0; pointer-events: none;
+  background: url('assets/grimoire/shroud-v1.webp') center / 100% 100% no-repeat; filter: drop-shadow(0 2px 2px var(--gm-shade));
 }
-.gm-shroud:hover i, .gm-shroud:focus-visible i { opacity: .3; }
+.gm-shroud:hover i, .gm-shroud:focus-visible i { opacity: .35; }
 .gm-seat.dead .gm-shroud i { opacity: 1; }
 .gm-shroud b { position: absolute; left: 50%; top: 78%; pointer-events: none; width: 46%; aspect-ratio: 1; margin-left: -23%; border-radius: 50%; background: var(--gm-paper); }
 .gm-badge {
@@ -183,6 +188,11 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-centre.idle { pointer-events: none; z-index: 0; }
 .gm-centre.busy { background: var(--gm-temp); border: 1px solid var(--gm-line); box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; }
 .gm-logo { display: block; max-width: min(78%, 260px); max-height: min(24vh, 190px); width: auto; height: auto; margin: 0 auto 6px; object-fit: contain; filter: drop-shadow(0 3px 5px var(--gm-shade)); }
+.gm-lines { position: absolute; transform: translate(-50%, -50%); width: auto; height: min(62%, 520px); max-width: 80%; object-fit: contain; opacity: .3; pointer-events: none; z-index: 0; }
+.gm-lines[hidden], .gm-logo[hidden] { display: none; }
+.gm-centre.idle .gm-script { text-shadow: 0 1px 6px var(--gm-black), 0 0 2px var(--gm-black); }
+.gm-flo { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.gm-flo img { height: 26px; width: auto; opacity: .85; }
 .gm-script[hidden] { display: none; }
 .gm-script { font-family: 'Dumbledor2', serif; font-size: clamp(1.05rem, 2.6vw, 1.9rem); line-height: 1.05; letter-spacing: .04em; color: var(--gm-hi); overflow-wrap: anywhere; }
 .gm-by { font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: .9rem; color: var(--gm-dim); overflow-wrap: anywhere; }
@@ -226,8 +236,8 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-paper .gm-by { color: var(--gm-ink); opacity: .7; }
 .gm-paper h3 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.1rem; margin: 12px 0 2px; }
 .gm-px { position: absolute; top: 6px; right: 6px; background: none; border: 0; color: var(--gm-ink); padding: 6px; cursor: pointer; display: flex; }
-.gm-orn { display: flex; align-items: center; gap: 8px; color: var(--gm-goldlo); margin: 8px 0 4px; }
-.gm-orn::before, .gm-orn::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .5; }
+.gm-orn { display: block; width: min(100%, 300px); height: auto; margin: 10px auto 2px; }
+.gm-garland { display: block; width: 100%; height: auto; margin: 18px 0 4px; }
 .gm-list { list-style: none; margin: 0; padding: 0; }
 .gm-list li { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid var(--gm-rule); }
 .gm-list li::before, .gm-jinx li::before, .gm-log li::before { content: none; }
@@ -354,10 +364,11 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-title { font-size: 1.15rem; }
   .gm-prompt { font-size: 1rem; }
   .gm-big { font-size: 1.5rem; }
+  .gm-branch-a, .gm-branch-b { display: none; }
   .gm-centre .gm-btn { font-size: .88rem; padding: 6px 9px; min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gm-app, .gm-app::before, .gm-app::after, .gm-paper, .gm-tray, .gm-hand { transition: none; }
+  .gm-app, .gm-app::before, .gm-app::after, .gm-clouds, .gm-paper, .gm-tray, .gm-hand { transition: none; }
 }
 </style>
 </head>
@@ -402,6 +413,9 @@ li.done .gm-tick svg { visibility: visible; }
   <p class="gm-loading" id="gm-loading">Loading…</p>
 
   <main class="gm-app" id="gm-app" hidden>
+    <img class="gm-art gm-clouds" src="assets/grimoire/clouds-v1.webp" alt="">
+    <img class="gm-art gm-branch-a" src="assets/grimoire/branch-a-v1.webp" alt="">
+    <img class="gm-art gm-branch-b" src="assets/grimoire/branch-b-v1.webp" alt="">
     <div class="gm-board" id="gm-board"></div>
     <button type="button" class="gm-corner gm-tl" data-act="view" id="gm-view"></button>
     <button type="button" class="gm-corner gm-tr" data-act="more" aria-label="Menu"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8.6 1h2.8l.5 2.3 1.4.6 2-1.3 2 2-1.3 2 .6 1.4 2.4.6v2.8l-2.4.5-.6 1.4 1.3 2-2 2-2-1.3-1.4.6-.5 2.4H8.6l-.6-2.4-1.4-.6-2 1.3-2-2 1.3-2-.6-1.4L1 11.4V8.6l2.3-.6.6-1.4-1.3-2 2-2 2 1.3L8 3.3zM10 6.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"/></svg></button>
