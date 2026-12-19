@@ -3892,7 +3892,11 @@ uploaded — except for the one opt-in save described below.
      laid out from the canvas centre as its top-left corner, so four
      mirrored tiles met on both centre lines. `grainSheet()` is what makes
      plain tiling possible — it grows each sheet once into a seamless,
-     symmetry-free 2× mosaic (see the guide's Stage D). Its crop size is a
+     symmetry-free 2× sheet (see the guide's Stage D): the original in
+     the middle, and around it the broad shading mirrored at half
+     strength plus the grain shuffled from unflipped crops, blended so
+     overlaps keep their contrast. Shuffling whole crops with soft rims
+     (the version before) made large areas look muddy and jumbled. Its crop size is a
      fraction of the SOURCE texture, never of the grown sheet.
      The one exception is opt-in: the "Original tiled texture" switch
      (`texTile`, off by default) tiles the plain sheet mirrored with its

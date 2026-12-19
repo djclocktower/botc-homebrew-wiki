@@ -835,47 +835,53 @@ function buildBorder(union, widthPx, edgePx) {
 /* ---- The grain sheet -------------------------------------------------
    The texture PNGs are 591 px square and the field zooms out to 0.4x, so
    the icon is regularly wider than one sheet and the field has to repeat.
-   It used to repeat by MIRRORING every other tile — seamless, but on any
-   icon with a large unbroken area the eye reads the mirror axes instantly
-   and the grain looks kaleidoscoped rather than grungy.
+   Each sheet is grown ONCE into a 2x sheet that wraps like a torus (so it
+   can be laid out with plain, unflipped tiles) and shows no symmetry.
 
-   So each sheet is grown ONCE into a 2x mosaic that repeats without any
-   symmetry to see. The base of that mosaic is the old 2x2 mirrored block,
-   which is exactly what makes the mosaic tile seamlessly: a mirrored block
-   meets itself at every edge, so the mosaic wraps like a torus and can be
-   laid out with plain, unflipped tiles. Random crops of the SOURCE are
-   then stamped over that base — wrapped around the edges, so the wrap
-   survives — until none of the mirrored base is left to see. The block is
-   doubled rather than tripled because doubling is what the zoom range
-   needs: the sheet is two textures across, so at the default zoom one crop
-   of it covers the whole icon and there is nothing to repeat at all.
+   Two earlier versions taught what not to do. Mirroring every other tile
+   is seamless, but the eye finds the mirror axes at once. Stamping random
+   crops over the sheet with soft round rims looked jumbled and muddy on a
+   large area: every crop carries the brightness of the place it was cut
+   from (most sheets run light to dark across), so the stamps showed as
+   overlapping discs, and alpha-blending two crops in a rim averages the
+   grain away.
 
-   The crops are stamped nearly hard-edged — a full-strength core with a
-   narrow feathered rim — on purpose: blending a dozen translucent crops
-   over each other averages the grunge into mush, and mush is what the
-   texture is there not to be.
+   So the sheet is built in two layers:
+   - The BROAD SHADING (a heavy blur of the texture) is the texture laid
+     out mirrored, centred on the original. Light and dark that slow carry
+     no edge for the eye to find a mirror axis by.
+   - The GRAIN (texture minus shading, so it averages to zero everywhere)
+     is a mosaic of crops of the source, never flipped, so scratches keep
+     their direction. Crops overlap under smooth windows and are combined
+     with variance-preserving blending: sum(w*g) / sqrt(sum(w^2)). That
+     keeps the grain's contrast where crops overlap instead of halving it,
+     and with the shading taken out there is no brightness step to show.
+   - The middle of the sheet IS the original texture, blended into the
+     mosaic the same way, so an icon zoomed to one texture across shows
+     exactly the sheet it was drawn from, as an official icon does.
 
-   Everything is seeded, so a texture always grows the same mosaic and the
+   Everything is seeded, so a texture always grows the same sheet and the
    preview and the export cannot disagree. */
 /** Crop size, as a fraction of the SOURCE texture — not of the grown
- *  sheet. Sized off the sheet it comes out at 90% of the source, so every
- *  crop is the whole texture over again and the mosaic decorrelates
- *  nothing. At 0.4 there are ~350 px of travel in each direction to take a
- *  crop from, which is what makes them look unrelated. */
-const MOSAIC_PATCH = 0.4;
-/** Grid step between crops, as a fraction of the crop. */
-const MOSAIC_STEP = 0.45;
-/** Where the crop's full-strength core ends, as a fraction of its radius.
- *  The rim outside it is the only part that blends, and it is kept narrow
- *  on purpose: crops averaged over each other lose the contrast that makes
- *  the grain read as grunge. */
-const MOSAIC_CORE = 0.85;
+ *  sheet, or every crop is the whole texture over again and the mosaic
+ *  decorrelates nothing. */
+const MOSAIC_PATCH = 0.5;
+/** Grid step between crops, as a fraction of the crop. Half a crop means
+ *  every pixel is under two crops' windows along each axis. */
+const MOSAIC_STEP = 0.5;
 /** How far a crop wanders off its grid point, as a fraction of the step.
- *  Enough to hide the grid, not so much that the cores stop overlapping —
- *  MOSAIC_STEP, MOSAIC_CORE and this are tuned together so that every
- *  pixel of the sheet falls inside some crop's full-strength core and none
- *  of the mirrored base is left showing. */
-const MOSAIC_JITTER = 0.6;
+ *  Kept small enough that neighbouring crops always overlap. */
+const MOSAIC_JITTER = 0.4;
+/** Blur radius of the broad shading, as a fraction of the texture. Large
+ *  enough that the mottling stays in the grain. */
+const SHADE_RADIUS = 0.12;
+/** Width of the band where the untouched original fades into the mosaic,
+ *  as a fraction of the texture. */
+const CENTRE_FEATHER = 0.2;
+/** How much of the broad shading survives outside the middle. Laid out
+ *  mirrored, a texture that runs light to dark across turns into bands; at
+ *  half strength the bands are gone and the sheet still is not flat. */
+const SHADE_OUTSIDE = 0.5;
 const sheetCache = new WeakMap();
 /** mulberry32 — a seeded PRNG, so the mosaic is the same every time. */
 function seededRandom(seed) {
@@ -888,7 +894,7 @@ function seededRandom(seed) {
   };
 }
 /** The 2x2 mirrored block: the one arrangement of a non-tiling sheet that
- *  meets itself on all four edges, which is what lets the mosaic wrap. */
+ *  meets itself on all four edges. Kept for the opt-in texTile look. */
 function mirroredBlock(tex) {
   const w = tex.width;
   const h = tex.height;
@@ -913,67 +919,168 @@ function mirroredBlock(tex) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   return out;
 }
-/** Grow one texture into a bigger sheet that repeats with no symmetry.
- *  Cached per image — building it is a few milliseconds and the result is
- *  shared by the live preview and the export. */
+/** Reflect an index into [0, n): the mirrored layout, as arithmetic. */
+function reflectIndex(i, n) {
+  const p = 2 * n;
+  i %= p;
+  if (i < 0) i += p;
+  return i < n ? i : p - 1 - i;
+}
+/** One box-blur pass along a line of `n` samples (stride `step`), with a
+ *  mirrored boundary so the shading does not darken at the edges. */
+function boxPass(src, dst, start, n, step, r, refl) {
+  const k = 2 * r + 1;
+  let sum = 0;
+  for (let i = -r; i <= r; i++) sum += src[start + refl[i + r + 1] * step];
+  for (let i = 0; i < n; i++) {
+    dst[start + i * step] = sum / k;
+    sum += src[start + refl[i + 2 * r + 2] * step] - src[start + refl[i + 1] * step];
+  }
+}
+/** Three box passes each way: close enough to a Gaussian, and the same
+ *  numbers in every browser. */
+function shadeBlur(plane, w, h, r) {
+  const tmp = new Float32Array(plane.length);
+  // refl[j] is the reflected index of j - r - 1, for both edges at once.
+  const reflFor = (n) => {
+    const a = new Int32Array(n + 2 * r + 3);
+    for (let j = 0; j < a.length; j++) a[j] = reflectIndex(j - r - 1, n);
+    return a;
+  };
+  const rw = reflFor(w);
+  const rh = reflFor(h);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) boxPass(plane, tmp, y * w, w, 1, r, rw);
+    for (let x = 0; x < w; x++) boxPass(tmp, plane, x, h, w, r, rh);
+  }
+}
+/** Smooth 0 -> 1 ramp. */
+function ramp(t) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * (3 - 2 * t);
+}
+/** Grow one texture into a bigger sheet that wraps and shows no symmetry.
+ *  Cached per image — the result is shared by the live preview and the
+ *  export. */
 function grainSheet(tex) {
   let sheet = sheetCache.get(tex);
   if (sheet) return sheet;
-  sheet = mirroredBlock(tex);
-  const SW = sheet.width;
-  const SH = sheet.height;
+  const w = tex.width;
+  const h = tex.height;
+  const SW = w * 2;
+  const SH = h * 2;
+  const src = makeCanvas(w, h);
+  const sctx = ctx2d(src);
+  sctx.drawImage(tex, 0, 0);
+  let px;
+  try {
+    px = sctx.getImageData(0, 0, w, h).data;
+  } catch {
+    // A texture from another site taints the canvas and cannot be read:
+    // fall back to the mirrored layout rather than fail the render.
+    sheet = mirroredBlock(tex);
+    sheetCache.set(tex, sheet);
+    return sheet;
+  }
+  sheet = makeCanvas(SW, SH);
   const ctx = ctx2d(sheet);
-  const P = Math.round(Math.min(tex.width, tex.height) * MOSAIC_PATCH);
-  const step = Math.max(1, Math.round(P * MOSAIC_STEP));
-  const rand = seededRandom(tex.width * 7349 + tex.height * 131 + 17);
-  // One crop, cut out with a soft rim, reused for every stamp.
-  const patch = makeCanvas(P);
-  const pctx = ctx2d(patch);
-  const rim = makeCanvas(P);
-  const rctx = ctx2d(rim);
-  const grad = rctx.createRadialGradient(P / 2, P / 2, (P / 2) * MOSAIC_CORE, P / 2, P / 2, P / 2);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  rctx.fillStyle = grad;
-  rctx.fillRect(0, 0, P, P);
-  // Crops come from the ORIGINAL texture, never from the mirrored block:
-  // one straddling the block's mirror line carries that line with it and
-  // would stamp the symmetry straight back on.
-  const maxX = Math.max(0, tex.width - P);
-  const maxY = Math.max(0, tex.height - P);
-  for (let gy = 0; gy < SH; gy += step) {
-    for (let gx = 0; gx < SW; gx += step) {
-      const sx = Math.round(rand() * maxX);
-      const sy = Math.round(rand() * maxY);
-      const flipX = rand() < 0.5;
-      const flipY = rand() < 0.5;
-      pctx.setTransform(1, 0, 0, 1, 0, 0);
-      pctx.clearRect(0, 0, P, P);
-      pctx.save();
-      pctx.translate(flipX ? P : 0, flipY ? P : 0);
-      pctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
-      pctx.drawImage(tex, sx, sy, P, P, 0, 0, P, P);
-      pctx.restore();
-      pctx.globalCompositeOperation = 'destination-in';
-      pctx.drawImage(rim, 0, 0);
-      pctx.globalCompositeOperation = 'source-over';
-      const jx = (rand() - 0.5) * step * MOSAIC_JITTER;
-      const jy = (rand() - 0.5) * step * MOSAIC_JITTER;
-      const dx = gx + jx - P / 2;
-      const dy = gy + jy - P / 2;
-      // Stamped wrapped, so a crop running off one edge comes back on the
-      // opposite one and the mosaic stays seamless as a tile.
-      for (let wy = -1; wy <= 1; wy++) {
-        for (let wx = -1; wx <= 1; wx++) {
-          const px = dx + wx * SW;
-          const py = dy + wy * SH;
-          if (px > SW || py > SH || px + P < 0 || py + P < 0) continue;
-          ctx.drawImage(patch, px, py);
-        }
+  const outImg = ctx.createImageData(SW, SH);
+  const out = outImg.data;
+  const rand = seededRandom(w * 7349 + h * 131 + 17);
+  // Crop placements: a jittered grid that divides the sheet exactly, so
+  // the mosaic wraps.
+  const P = Math.max(2, Math.round(Math.min(w, h) * MOSAIC_PATCH));
+  const nx = Math.max(1, Math.round(SW / (P * MOSAIC_STEP)));
+  const ny = Math.max(1, Math.round(SH / (P * MOSAIC_STEP)));
+  const crops = [];
+  for (let gy = 0; gy < ny; gy++) {
+    for (let gx = 0; gx < nx; gx++) {
+      crops.push({
+        dx: Math.round(((gx + (rand() - 0.5) * MOSAIC_JITTER) * SW) / nx - P / 2),
+        dy: Math.round(((gy + (rand() - 0.5) * MOSAIC_JITTER) * SH) / ny - P / 2),
+        sx: Math.round(rand() * Math.max(0, w - P)),
+        sy: Math.round(rand() * Math.max(0, h - P)),
+      });
+    }
+  }
+  // A crop's window: sin^2 each way, zero at its rim.
+  const win = new Float32Array(P);
+  for (let i = 0; i < P; i++) win[i] = Math.sin((Math.PI * (i + 0.5)) / P) ** 2;
+  // Wrapped sheet columns and rows for any crop position (a crop can hang
+  // off either edge by up to one crop and a jitter).
+  const PAD = P * 2;
+  const wrapX = new Int32Array(SW + 2 * PAD);
+  const wrapY = new Int32Array(SH + 2 * PAD);
+  for (let i = 0; i < wrapX.length; i++) wrapX[i] = (((i - PAD) % SW) + SW) % SW;
+  for (let i = 0; i < wrapY.length; i++) wrapY[i] = ((((i - PAD) % SH) + SH) % SH) * SW;
+  // Squared weights under the crops, shared by every channel.
+  const wsq = new Float32Array(SW * SH);
+  for (const c of crops) {
+    for (let j = 0; j < P; j++) {
+      const row = wrapY[c.dy + j + PAD];
+      const wy = win[j];
+      const xo = c.dx + PAD;
+      for (let i = 0; i < P; i++) {
+        const wv = wy * win[i];
+        wsq[row + wrapX[xo + i]] += wv * wv;
       }
     }
   }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // Sheet -> texture coordinates: the original sits in the middle, and
+  // the rest is the texture reflected about its edges.
+  const texX = new Int32Array(SW);
+  const texY = new Int32Array(SH);
+  for (let x = 0; x < SW; x++) texX[x] = reflectIndex(x - (w >> 1), w);
+  for (let y = 0; y < SH; y++) texY[y] = reflectIndex(y - (h >> 1), h) * w;
+  // Weight of the untouched original in the middle of the sheet.
+  const F = Math.max(1, Math.min(w, h) * CENTRE_FEATHER);
+  const cx = new Float32Array(SW);
+  const cy = new Float32Array(SH);
+  for (let x = 0; x < SW; x++) cx[x] = ramp((x - w / 2) / F) * ramp((w * 1.5 - x) / F);
+  for (let y = 0; y < SH; y++) cy[y] = ramp((y - h / 2) / F) * ramp((h * 1.5 - y) / F);
+  const r = Math.max(1, Math.round(Math.min(w, h) * SHADE_RADIUS));
+  const shade = new Float32Array(w * h);
+  const grain = new Float32Array(w * h);
+  const acc = new Float32Array(SW * SH);
+  for (let ch = 0; ch < 4; ch++) {
+    let mean = 0;
+    for (let i = 0; i < w * h; i++) mean += shade[i] = px[i * 4 + ch];
+    mean /= w * h;
+    shadeBlur(shade, w, h, r);
+    for (let i = 0; i < w * h; i++) grain[i] = px[i * 4 + ch] - shade[i];
+    acc.fill(0);
+    for (const c of crops) {
+      for (let j = 0; j < P; j++) {
+        const row = wrapY[c.dy + j + PAD];
+        const srow = (c.sy + j) * w + c.sx;
+        const wy = win[j];
+        const xo = c.dx + PAD;
+        for (let i = 0; i < P; i++) {
+          acc[row + wrapX[xo + i]] += wy * win[i] * grain[srow + i];
+        }
+      }
+    }
+    for (let y = 0; y < SH; y++) {
+      const ty = texY[y];
+      for (let x = 0; x < SW; x++) {
+        const i = y * SW + x;
+        const t = ty + texX[x];
+        const wc = cx[x] * cy[y];
+        if (wc >= 1) {
+          out[i * 4 + ch] = px[t * 4 + ch];
+          continue;
+        }
+        const q = wsq[i];
+        const mosaic = q > 1e-8 ? acc[i] / Math.sqrt(q) : 0;
+        const wm = 1 - wc;
+        const g = (wc * grain[t] + wm * mosaic) / Math.sqrt(wc * wc + wm * wm);
+        const k = wc + wm * SHADE_OUTSIDE;
+        out[i * 4 + ch] = mean + (shade[t] - mean) * k + g;
+      }
+    }
+  }
+  ctx.putImageData(outImg, 0, 0);
   sheetCache.set(tex, sheet);
   return sheet;
 }
