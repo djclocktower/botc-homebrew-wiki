@@ -159,20 +159,60 @@ window.BotcData.toolSession().then(function (session) {
   function savePrefs() { writeJSON(PREF_KEY, prefs); }
 
   // ── the current script ─────────────────────────────────────────────────
+  /* Each tab works on its OWN copy of the script (`order` and `metaStr`, in
+     memory). botc_script and botc_script_meta are only where that copy is
+     shared: with publish-script, the character pages' "Add to Script", and
+     the next page load. Two builder tabs used to share one script through
+     them, so importing in one tab silently swapped the other's roster and
+     export under its unchanged title. Now OWNER_KEY says which tab wrote the
+     shared copy last and which saved script that was (see shareChanged()):
+     a change from another tab to the SAME script is taken in whole, one to
+     a different script is left alone, and a tab that comes back to the
+     front writes its own copy back. */
+  var TAB_ID = uid();
+  var OWNER_KEY = session.key('botc_script_tab');
+  var metaStr = '{}';
   function loadCurrent() {
     var arr = readJSON(SCRIPT_KEY, []);
     order = Array.isArray(arr) ? arr.filter(function (s) { return typeof s === 'string'; }) : [];
     sel = Object.create(null);
     order.forEach(function (s) { sel[s] = 1; });
     rosterCache = null;
+    var m = readJSON(META_KEY, {});
+    metaStr = JSON.stringify(m && typeof m === 'object' && !Array.isArray(m) ? m : {});
+  }
+  function shareOwner() { var o = readJSON(OWNER_KEY, null); return o && typeof o === 'object' ? o : {}; }
+  /* Writes this tab's copy to the shared keys. `which` is 'order', 'meta'
+     or nothing (both). While another tab holds them, a tab in the
+     background keeps its copy to itself (it is still saved in My Scripts)
+     and both keys go together, so the shared pair is never half one
+     script and half another. */
+  function writeShared(which) {
+    var own = shareOwner();
+    var mine = !own.tab || own.tab === TAB_ID;
+    if (!mine && document.visibilityState === 'hidden') return;
+    var lib = (JSON.parse(metaStr).libId) || '';
+    if (!mine || own.lib !== lib) writeJSON(OWNER_KEY, { tab: TAB_ID, lib: lib });
+    if (!mine || which !== 'meta') writeJSON(SCRIPT_KEY, order);
+    if (!mine || which !== 'order') {
+      try { localStorage.setItem(META_KEY, metaStr); } catch (e) { writeJSON(META_KEY, JSON.parse(metaStr)); }
+    }
   }
   function commitOrder() {
-    writeJSON(SCRIPT_KEY, order);
+    writeShared('order');
     rosterCache = null;
     if (window.updateScriptBadge) window.updateScriptBadge();
   }
-  function getMeta() { return readJSON(META_KEY, {}) || {}; }
-  function setMeta(m) { m = m || {}; writeJSON(META_KEY, m); syncOwnChars(m); }
+  function getMeta() { try { return JSON.parse(metaStr) || {}; } catch (e) { return {}; } }
+  function setMeta(m) {
+    m = m || {};
+    metaStr = JSON.stringify(m);
+    writeShared('meta');
+    syncOwnChars(m);
+    // An open JSON preview follows every change, so it always shows what
+    // Copy and Download would give.
+    if (paintJsonSoon) paintJsonSoon();
+  }
   /* `how` says what kind of change this is for the undo stack: the default
      is one step; 'typed' coalesces a run of keystrokes into one; 'silent'
      records nothing (a restore, or bookkeeping such as libId). */
@@ -240,6 +280,7 @@ window.BotcData.toolSession().then(function (session) {
     analyseDirty = true;
     paintCounts();
     paintShape();
+    paintRandom();
     paintPanelNeeds();
     paintRoster();
     if (activeTab === 'analyse') ensurePane();
@@ -486,12 +527,14 @@ window.BotcData.toolSession().then(function (session) {
      stop. */
   function afterChange() {
     paintCounts();
+    paintRandom();
     paintRoster();
     paintPicks();
     paintPanelNeeds();
     nightDirty = jinxDirty = analyseDirty = true;
     if (activeTab === 'night' || activeTab === 'jinx' || activeTab === 'analyse') ensurePane();
-    if (activeTab === 'meta') { paintTextPreview(); paintJsonPreview(); if (idsUI) idsUI.refresh(); }
+    if (activeTab === 'meta') { paintTextPreview(); if (idsUI) idsUI.refresh(); }
+    paintJsonSoon();
     if (!$('sbx-shape').hidden) paintShape();
     settle();
   }
@@ -1513,8 +1556,9 @@ window.BotcData.toolSession().then(function (session) {
     if (!openPopId) return;
     var pop = $(openPopId);
     if (pop) pop.hidden = true;
-    var btn = document.querySelector('[data-pop="' + openPopId + '"]');
-    if (btn) btn.setAttribute('aria-expanded', 'false');
+    [].slice.call(document.querySelectorAll('[data-pop="' + openPopId + '"]')).forEach(function (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+    });
     openPopId = '';
     openAnchor = null;
     $('sbx-popscrim').classList.remove('on');
@@ -1847,6 +1891,7 @@ window.BotcData.toolSession().then(function (session) {
     box.value = !order.length ? '' : (cardReady ? exportText() : 'Loading the character details…');
     box.placeholder = order.length ? '' : 'Add characters and the JSON appears here.';
   }
+  var paintJsonSoon = debounce(paintJsonPreview, 120);
   var idsUI = null;
   function mountIds() {
     if (!window.ExportIdsEditor) return;
@@ -1908,10 +1953,18 @@ window.BotcData.toolSession().then(function (session) {
   /* Share links stay compatible with the ones a published /s/ page makes
      ({n, a, c}); `m` is this page's own addition and every reader of a link
      without it still works. */
+  /* A share link is for players by default: the Storyteller notes and the
+     notes on characters only go in when "Include notes" is ticked. */
+  var SHARE_KEYS = ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'abilities', 'ownChars'];
+  function shareNotes() { var b = $('sb-share-notes'); return !!(b && b.checked); }
+  function paintShareWhat() {
+    var el = $('sb-share-what');
+    if (el) el.textContent = shareNotes() ? 'The share link includes your notes.' : 'The share link leaves out your notes.';
+  }
   function encodeShare() {
     var m = getMeta();
     var extra = {};
-    ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
+    SHARE_KEYS.concat(shareNotes() ? ['notes', 'charNotes'] : []).forEach(function (k) {
       if (m[k] != null && m[k] !== '' && m[k] !== false) extra[k] = m[k];
     });
     var payload = { n: m.name || '', a: m.author || '', c: order.slice() };
@@ -1948,7 +2001,12 @@ window.BotcData.toolSession().then(function (session) {
     if (!cardReady) { withCards(doFancy); return; }
     syncLibrary();
     var m = getMeta();
-    try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: m.libId || uid(), script: JSON.parse(buildExport()) })); }
+    // The id the sheet hands back. A script My Scripts could not take (it
+    // is full) gets one of its own, kept on the meta so the return trip
+    // still finds it.
+    var hid = m.libId || m.handoffId;
+    if (!hid) { hid = uid(); patchMeta(function (mm) { mm.handoffId = hid; }, 'silent'); }
+    try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: hid, script: JSON.parse(buildExport()) })); }
     catch (e) { alert('Could not open Fancy Scripts. The browser blocked storage.'); return; }
     window.open('fancyscripts?from=builder', '_blank');
   }
@@ -1978,30 +2036,39 @@ window.BotcData.toolSession().then(function (session) {
     });
     return { byKey: byKey, exact: exact, off: off };
   }
-  function matchEntry(entry, ix, setName) {
+  /* -> {slug, how}: how is 'official', 'same' (the ability matched) or
+     'name' (no ability to compare, so the name decided). `used` holds the
+     slugs earlier entries took: two entries never land on one page. An
+     object entry WITH an ability that no page answering to it shares (in
+     ability and team) matches nothing, so it is kept as written. */
+  function matchEntry(entry, ix, setName, used) {
     var abilityKey = window.OfficialRoles ? window.OfficialRoles.abilityKey : slugify;
+    used = used || {};
+    var free = function (c) { return c && !used[c.slug]; };
     if (typeof entry === 'string') {
       var k = slugify(entry), o = ix.off[k];
-      if (o) return o.slug;
-      var first = (ix.exact[k] || ix.byKey[k] || [])[0];
-      return first ? first.slug : '';
+      if (o) return { slug: o.slug, how: 'official' };
+      var first = (ix.exact[k] || ix.byKey[k] || []).filter(free)[0];
+      return first ? { slug: first.slug, how: 'name' } : { slug: '' };
     }
     var key = slugify(entry.id), nameKey = slugify(entry.name);
     var ab = entry.ability ? abilityKey(entry.ability) : '';
+    var team = entry.team === 'traveler' ? 'traveller' : String(entry.team || '').toLowerCase();
+    var teamOk = function (c) { return !team || teamKey(c) === team; };
     var exact = ix.exact[key] || [];
     var cands = [];
     exact.concat(ix.byKey[key] || [], ix.byKey[nameKey] || []).forEach(function (c) {
-      if (cands.indexOf(c) === -1) cands.push(c);
+      if (cands.indexOf(c) === -1 && free(c) && teamOk(c)) cands.push(c);
     });
     var official = ix.off[key] || ix.off[nameKey];
-    if (official && ab && abilityKey(official.ability) === ab) return official.slug;
-    var same = ab ? cands.filter(function (c) { return abilityKey(c.ability) === ab; }) : [];
-    if (official && !same.length && !ab) return official.slug;
-    var pool = same.length ? same : cands;
+    if (official && ab && abilityKey(official.ability) === ab) return { slug: official.slug, how: 'official' };
+    if (official && !ab && teamOk(official)) return { slug: official.slug, how: 'official' };
+    var pool = ab ? cands.filter(function (c) { return abilityKey(c.ability) === ab; }) : cands;
+    if (!pool.length) return { slug: '' };
     var inSet = setName ? pool.filter(function (c) { return slugify(c.appearsIn) === slugify(setName); }) : [];
     var hit = pool.filter(function (c) { return exact.indexOf(c) !== -1; });
     var pick = inSet[0] || hit[0] || pool[0];
-    return pick ? pick.slug : '';
+    return { slug: pick.slug, how: ab ? 'same' : 'name' };
   }
 
   /* The import's two questions in one dialog with real buttons. They were
@@ -2036,34 +2103,162 @@ window.BotcData.toolSession().then(function (session) {
     });
   }
 
-  function importScript(text) {
+  /* The file's _meta onto a script's meta. `inPlace` is the return trip
+     from Fancy Scripts onto the script it came from: what the export
+     filled in by itself (the default name, the logo the page already has)
+     does not overwrite anything. */
+  function fileMetaInto(m, meta, slugOfId, inPlace) {
+    if (!meta) return;
+    var sameImg = function (a, b) { return !!a && !!b && (a === b || a.indexOf(String(b).replace(/^(\.\.\/|\/)+/, '')) !== -1); };
+    if (meta.name && !(inPlace && meta.name === 'My Homebrew Script' && !(m.name || '').trim())) m.name = String(meta.name).slice(0, 90);
+    if (meta.author) m.author = String(meta.author).slice(0, 70);
+    if (meta.hideTitle) m.hideTitle = true; else if (inPlace) delete m.hideTitle;
+    if (meta.almanac) m.almanac = String(meta.almanac).slice(0, 300);
+    var logo = String(meta.logo || ''), bg = String(meta.background || '');
+    if (/^https:\/\//i.test(logo) && !(inPlace && sameImg(logo, m.exportLogo || m.logo || m.header))) m.exportLogo = logo.slice(0, 500);
+    if (/^https:\/\//i.test(bg) && !(inPlace && sameImg(bg, m.exportBg || (m.theme && m.theme.background)))) m.exportBg = bg.slice(0, 500);
+    if (Array.isArray(meta.bootlegger)) m.bootlegger = meta.bootlegger.slice(0, 20).map(String);
+    // The file's own night order (an export writes one when it was
+    // arranged by hand) comes back as the arranged order.
+    var night = {};
+    [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
+      if (!Array.isArray(meta[p[1]])) return;
+      var list = meta[p[1]].map(function (nid) {
+        var k = String(nid).toLowerCase();
+        return /^(dusk|minioninfo|demoninfo|dawn)$/.test(k) ? '@' + k : slugOfId[k];
+      }).filter(Boolean);
+      if (list.length) night[p[0]] = list;
+    });
+    if (night.first || night.other) m.nightOrder = night;
+  }
+
+  /* The script a hand-back names (see applyIncoming): the one open here,
+     or a saved one. null when there is none. */
+  function handbackTarget(id) {
+    if (!id) return null;
+    var cur = getMeta();
+    if (cur.libId === id || cur.handoffId === id) return { open: true, meta: cur, chars: order.slice() };
+    var e = libEntry(id);
+    return e ? { open: false, entry: e, meta: JSON.parse(JSON.stringify(e.meta || {})), chars: (e.chars || []).slice() } : null;
+  }
+  /* What Fancy Scripts hands back: {v: 2, id, script}, or (older) the
+     script itself. With an id this builder knows, the roster goes back
+     onto THAT script, as one undoable step; otherwise it is an import. */
+  function applyIncoming(raw) {
+    var obj;
+    try { obj = JSON.parse(raw); } catch (e) { importScript(raw); return; }
+    if (obj && !Array.isArray(obj) && obj.v === 2 && Array.isArray(obj.script)) {
+      var id = obj.id ? String(obj.id) : '';
+      var text = JSON.stringify(obj.script);
+      if (handbackTarget(id)) importScript(text, { into: id });
+      else importScript(text);
+      return;
+    }
+    importScript(raw);
+  }
+
+  function importScript(text, opts) {
+    opts = opts || {};
+    var target = opts.into ? handbackTarget(opts.into) : null;
     var data;
     try { data = JSON.parse(text); } catch (e) { alert('That is not valid JSON.'); return; }
     if (!Array.isArray(data)) { alert('Not a script file. Expected the official script JSON, which is an array.'); return; }
     var ix = importIndex();
     var meta = data.filter(function (e) { return e && e.id === '_meta'; })[0] || null;
     var setName = meta && meta.name;
-    var slugs = [], missing = [], made = {}, slugOfId = Object.create(null);
+    var slugs = [], missing = [], twice = [], byName = [], made = {}, slugOfId = Object.create(null);
+    var used = Object.create(null), seenIds = Object.create(null);
+    // On the way back from Fancy Scripts the script's own roster is asked
+    // first, so a character with this script's own ability (or one made
+    // for this script) comes back as itself.
+    var abKey = window.OfficialRoles ? window.OfficialRoles.abilityKey : slugify;
+    var prefer = !target ? [] : target.chars.map(function (sl) {
+      var own = target.meta.ownChars && target.meta.ownChars[sl];
+      var c = own ? ownEntry(own) : bySlug[sl];
+      if (!c) return null;
+      var ab = (!c.official && target.meta.abilities && typeof target.meta.abilities[sl] === 'string') ? target.meta.abilities[sl] : c.ability;
+      return { slug: sl, name: c.name || '', ab: ab || '', official: sl.indexOf('off-') === 0 };
+    }).filter(Boolean);
+    function preferMatch(entry) {
+      if (!prefer.length) return '';
+      var hit = null;
+      if (typeof entry === 'string') {
+        var k = slugify(entry);
+        prefer.some(function (c) { if (!used[c.slug] && c.official && slugify(c.slug.replace(/^off-/, '')) === k) { hit = c; return true; } return false; });
+      } else {
+        var ab = entry.ability ? abKey(entry.ability) : '', nk = slugify(entry.name), ik = slugify(entry.id);
+        prefer.some(function (c) {
+          if (used[c.slug] || !(slugify(c.name) === nk || slugify(c.slug) === ik)) return false;
+          if (ab && abKey(c.ab) !== ab) return false;
+          hit = c; return true;
+        });
+      }
+      return hit ? hit.slug : '';
+    }
     data.forEach(function (entry) {
       var id = (typeof entry === 'string') ? entry : (entry && entry.id);
       if (!id || id === '_meta') return;
       // Our own credits Fabled is rebuilt on every export, so a script this
       // builder wrote must not come back reported as unrecognised.
       if (slugify(id) === (window.CREDITS_FABLED_ID || 'botchomebrewwiki')) return;
-      var slug = matchEntry(entry, ix, setName);
-      if (slug) { if (slugs.indexOf(slug) === -1) slugs.push(slug); slugOfId[String(id).toLowerCase()] = slug; }
-      else if (entry && typeof entry === 'object' && entry.name && entry.ability) {
-        // A character the file carries whole and this wiki has no page for:
-        // it comes in as one of this script's own, like the ones made here.
+      var label = (entry && entry.name) || id;
+      var idKey = String(id).toLowerCase();
+      if (seenIds[idKey]) { twice.push(label); return; }
+      seenIds[idKey] = 1;
+      var whole = entry && typeof entry === 'object' && entry.name && entry.ability;
+      var pre = preferMatch(entry);
+      var res = pre ? { slug: pre, how: 'same' } : matchEntry(entry, ix, setName, used);
+      // The same official character listed twice under two ids
+      if (res.slug && used[res.slug]) { twice.push(label); return; }
+      if (res.slug) {
+        used[res.slug] = 1;
+        slugs.push(res.slug);
+        slugOfId[idKey] = res.slug;
+        var page = bySlug[res.slug];
+        if (res.how === 'name' && page && !page.official) byName.push(label + (page.name && page.name !== label ? ' (as ' + page.name + ')' : ''));
+      } else if (whole) {
+        // A character the file carries whole and this wiki has no page for
+        // (or a different one under that name): it comes in as one of this
+        // script's own, with its own ability and team.
         var s2 = OWN_PREFIX + uid();
         made[s2] = ownEntry(entry);
         slugs.push(s2);
-        slugOfId[String(id).toLowerCase()] = s2;
-      }
-      else { missing.push((entry && entry.name) || id); }
+        slugOfId[idKey] = s2;
+      } else { missing.push(label); }
     });
     if (!slugs.length) { alert('None of the characters in that script are on this wiki.'); return; }
     var madeN = Object.keys(made).length;
+
+    function report(msg) {
+      var notes = [];
+      function list(a) { return a.slice(0, 10).join(', ') + (a.length > 10 ? '…' : ''); }
+      if (byName.length) notes.push('Matched to a wiki page by name only (' + byName.length + '): ' + list(byName));
+      if (missing.length) notes.push('Skipped, not on this wiki (' + missing.length + '): ' + list(missing));
+      if (twice.length) notes.push('Skipped, listed twice (' + twice.length + '): ' + list(twice));
+      if (notes.length) alert(msg + '\n\n' + notes.join('\n\n'));
+      else toast(msg);
+    }
+
+    if (target) {
+      if (slugs.length > SCRIPT_MAX) { alert('A script holds ' + SCRIPT_MAX + ' characters. Nothing was changed.'); return; }
+      if (!target.open) syncLibrary();       // keep whatever is open
+      mark('update from Fancy Scripts');
+      var tm = target.meta;
+      if (!target.open) tm.libId = target.entry.id;
+      fileMetaInto(tm, meta, slugOfId, true);
+      var keepOwn = {};
+      slugs.forEach(function (sl) {
+        if (made[sl]) keepOwn[sl] = made[sl];
+        else if (tm.ownChars && tm.ownChars[sl]) keepOwn[sl] = tm.ownChars[sl];
+      });
+      if (Object.keys(keepOwn).length) tm.ownChars = keepOwn; else delete tm.ownChars;
+      setMeta(tm);
+      primeForm();
+      replaceOrder(slugs, true);
+      paintLibrary();
+      report('Updated ' + ((tm.name || '').trim() || 'the script') + ' from Fancy Scripts.');
+      return;
+    }
 
     importChoices(order.length > 0).then(function (choice) {
       if (!choice) return;
@@ -2085,27 +2280,7 @@ window.BotcData.toolSession().then(function (session) {
         // its official-app options come with it, and it is NOT an edit of
         // whatever published page happened to be open before.
         var m = {};
-        if (meta) {
-          if (meta.name) m.name = String(meta.name).slice(0, 90);
-          if (meta.author) m.author = String(meta.author).slice(0, 70);
-          if (meta.hideTitle) m.hideTitle = true;
-          if (meta.almanac) m.almanac = String(meta.almanac).slice(0, 300);
-          if (/^https:\/\//i.test(meta.logo || '')) m.exportLogo = String(meta.logo).slice(0, 500);
-          if (/^https:\/\//i.test(meta.background || '')) m.exportBg = String(meta.background).slice(0, 500);
-          if (Array.isArray(meta.bootlegger)) m.bootlegger = meta.bootlegger.slice(0, 20).map(String);
-          // The file's own night order (an export writes one when it was
-          // arranged by hand) comes back as the arranged order.
-          var night = {};
-          [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
-            if (!Array.isArray(meta[p[1]])) return;
-            var list = meta[p[1]].map(function (nid) {
-              var k = String(nid).toLowerCase();
-              return /^(dusk|minioninfo|demoninfo|dawn)$/.test(k) ? '@' + k : slugOfId[k];
-            }).filter(Boolean);
-            if (list.length) night[p[0]] = list;
-          });
-          if (night.first || night.other) m.nightOrder = night;
-        }
+        fileMetaInto(m, meta, slugOfId, false);
         // A new script may keep the file itself as its JSON: publish-script's
         // Custom JSON box, which the published page's JSON box and download
         // then give instead of the wiki-built one.
@@ -2121,16 +2296,9 @@ window.BotcData.toolSession().then(function (session) {
       replaceOrder(next, true);
 
       var offCount = added.filter(function (s) { return s.indexOf('off-') === 0; }).length;
-      var msg = 'Imported ' + added.length + ' character' + (added.length === 1 ? '' : 's') +
+      report('Imported ' + added.length + ' character' + (added.length === 1 ? '' : 's') +
         (offCount ? ' (' + offCount + ' official)' : '') + '.' +
-        (madeN ? ' ' + madeN + ' not on the wiki ' + (madeN === 1 ? 'was' : 'were') + ' kept on this script only.' : '');
-      if (missing.length) {
-        msg += '\n\nNot on this wiki (' + missing.length + '): ' +
-          missing.slice(0, 10).join(', ') + (missing.length > 10 ? '…' : '');
-        alert(msg);
-      } else {
-        toast(msg);
-      }
+        (madeN ? ' ' + madeN + ' kept as written, on this script only.' : ''));
     });
   }
 
@@ -2476,6 +2644,7 @@ window.BotcData.toolSession().then(function (session) {
     // page: keep editSlug and the library id off it.
     delete copy.meta.editSlug;
     delete copy.meta.libId;
+    delete copy.meta.handoffId;
     lib.unshift(copy);
     setLib(lib);
     paintLibrary();
@@ -2525,15 +2694,32 @@ window.BotcData.toolSession().then(function (session) {
     var lib = getLib();
     var q = ($('sbx-lib-q').value || '').trim().toLowerCase();
     var cur = getMeta().libId;
-    $('sbx-lib-n').textContent = lib.length ? '(' + lib.length + ')' : '';
+    /* Three kinds of entry, counted apart: ordinary scripts, the "(older
+       copy)" the account keeps when two devices disagreed (its id is minted
+       by the Worker, 'c…'; the builder's own start with 's'), and, logged
+       in, scripts this browser has not got onto the account yet. Copies
+       count towards the limit on the account, so "full" says so. */
+    var copies = 0, localOnly = 0;
+    lib.forEach(function (e) {
+      if (/^c/.test(String(e.id)) && / \(older copy\)$/.test(String((e.meta && e.meta.name) || ''))) copies++;
+      if (cloud.user && e.saved == null) localOnly++;
+    });
+    var plain = lib.length - copies;
+    $('sbx-lib-n').textContent = lib.length ? '(' + plain + ')' : '';
     var synced = cloud.ok && !lib.some(libDirty) && !readJSON(LIB_GONE_KEY, []).length;
-    $('sbx-lib-count').textContent = lib.length + ' of ' + LIB_MAX + (synced ? ' saved to your account' : ' saved in this browser');
+    var bits = [plain + ' of ' + LIB_MAX + ' scripts'];
+    if (copies) bits.push(copies + ' older ' + (copies === 1 ? 'copy' : 'copies'));
+    if (localOnly) bits.push(localOnly + ' only in this browser');
+    $('sbx-lib-count').textContent = bits.join(', ') + (localOnly || !cloud.user ? '' : (synced ? ', saved to your account' : ''));
     var login = $('sbx-lib-login');
     if (login) {
       login.hidden = !!cloud.user;
       login.href = 'login?next=' + encodeURIComponent(location.pathname + location.search);
     }
-    $('sbx-lib-full').hidden = lib.length < LIB_MAX;
+    var full = $('sbx-lib-full');
+    full.hidden = lib.length < LIB_MAX;
+    full.textContent = copies ? 'Full: new scripts are not saved. Older copies count. Delete one to save another.'
+                              : 'Full: new scripts are not saved. Delete one to save another.';
 
     var shown = lib.filter(function (e) {
       if (!q) return true;
@@ -2596,11 +2782,26 @@ window.BotcData.toolSession().then(function (session) {
      whichever copy of the site this page is on. */
   var SITE_ASSETS = 'https://botchomebrew.wiki/assets/';
   function localImg(v) { return v.indexOf(SITE_ASSETS) === 0 ? SITE_ROOT + 'assets/' + v.slice(SITE_ASSETS.length) : v; }
-  function paintExportImages() {
+  /* A typed link that is not https:// is never exported: the stored image
+     is cleared, the box is marked, and it keeps the text so it can be
+     fixed. `force` (another script opened, an upload) drops the mark. */
+  var IMG_FIELDS = [['sb-logo', 'sb-logo-prev', 'exportLogo', 'sb-logo-err'], ['sb-bg', 'sb-bg-prev', 'exportBg', 'sb-bg-err']];
+  function setImgErr(p, bad) {
+    var box = $(p[0]), err = $(p[3]);
+    box.classList.toggle('sbx-bad', !!bad);
+    if (bad) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
+    if (err) {
+      err.hidden = !bad;
+      err.textContent = bad ? 'Only https:// links work. Nothing is exported for the ' + (p[2] === 'exportLogo' ? 'logo' : 'background') + '.' : '';
+    }
+  }
+  function paintExportImages(force) {
     var m = getMeta();
-    [['sb-logo', 'sb-logo-prev', 'exportLogo'], ['sb-bg', 'sb-bg-prev', 'exportBg']].forEach(function (p) {
+    IMG_FIELDS.forEach(function (p) {
       var v = m[p[2]] || '';
-      if ($(p[0]) !== document.activeElement) $(p[0]).value = v;
+      if (force) setImgErr(p, false);
+      var box = $(p[0]);
+      if (box !== document.activeElement && !box.classList.contains('sbx-bad')) box.value = v;
       var img = $(p[1]);
       img.hidden = !v;
       if (v && img.getAttribute('src') !== localImg(v)) img.src = localImg(v);
@@ -2636,7 +2837,7 @@ window.BotcData.toolSession().then(function (session) {
         var url = SITE_ASSETS + res.j.path;
         patchMeta(function (m) { m[key] = url; if (made) m.hideTitle = true; }, null, key === 'exportLogo' ? 'set the logo' : 'set the background');
         if (made) $('sb-hidetitle').checked = true;
-        paintExportImages();
+        paintExportImages(true);
         paintJsonPreview();
       })
       .catch(function () { done(); toast('The upload failed. Check your connection and try again.', 4000); });
@@ -2829,7 +3030,7 @@ window.BotcData.toolSession().then(function (session) {
   function primeForm() {
     var m = getMeta();
     paintBarName();
-    paintExportImages();
+    paintExportImages(true);
     $('sb-hidetitle').checked = !!m.hideTitle;
     $('sb-marks').checked = !!m.creatorMarks;
     $('sb-almanac').value = m.almanac || '';
@@ -2905,15 +3106,38 @@ window.BotcData.toolSession().then(function (session) {
     if (which === 'lib') paintLibrary();
     if (window.innerWidth <= 900) openSide();
   }
-  function openSide() {
-    $('sbx-side').classList.add('on');
+  /* On a narrow screen the panel is a drawer: shut, it is out of the tab
+     order (inert) as well as off screen. Opened from its button, focus goes
+     into it, and closing it gives focus back to that button. */
+  var sideOpener = null;
+  function syncDrawer() {
+    var side = $('sbx-side');
+    var shut = window.innerWidth <= 900 && !side.classList.contains('on');
+    side.inert = shut;
+    if (shut) side.setAttribute('aria-hidden', 'true'); else side.removeAttribute('aria-hidden');
+  }
+  function openSide(focus) {
+    var side = $('sbx-side');
+    if (focus === true && !side.classList.contains('on')) sideOpener = document.activeElement;
+    side.classList.add('on');
     $('sbx-scrim').classList.add('on');
     document.documentElement.classList.add('sbx-locked');
+    syncDrawer();
+    if (focus === true && window.innerWidth <= 900) $('sbx-close').focus();
   }
   function closeSide() {
-    $('sbx-side').classList.remove('on');
+    var side = $('sbx-side');
+    var wasOpen = side.classList.contains('on');
+    var inside = side.contains(document.activeElement);
+    side.classList.remove('on');
     $('sbx-scrim').classList.remove('on');
     document.documentElement.classList.remove('sbx-locked');
+    syncDrawer();
+    if (wasOpen && window.innerWidth <= 900 && (inside || document.activeElement === document.body)) {
+      var back = sideOpener && sideOpener.isConnected ? sideOpener : $('sbx-open');
+      if (back && back.focus) back.focus();
+    }
+    sideOpener = null;
   }
 
   var SIDE_MIN = 240;
@@ -3224,7 +3448,8 @@ window.BotcData.toolSession().then(function (session) {
       b.addEventListener('click', function () { showSide(b.getAttribute('data-side')); });
     });
     $('sbx-wide').addEventListener('click', function () { applyWide(!prefs.wide); });
-    $('sbx-open').addEventListener('click', openSide);
+    $('sbx-open').addEventListener('click', function () { openSide(true); });
+    window.addEventListener('resize', syncDrawer);
     $('sbx-close').addEventListener('click', closeSide);
     $('sbx-scrim').addEventListener('click', closeSide);
     wireResize();
@@ -3253,14 +3478,20 @@ window.BotcData.toolSession().then(function (session) {
       $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === 'Escape') this.blur(); });
       $(id).addEventListener('input', function () { fitBarBox(id); });
     });
-    [['sb-logo', 'exportLogo'], ['sb-bg', 'exportBg']].forEach(function (p) {
-      $(p[0]).addEventListener('input', debounce(function () {
+    IMG_FIELDS.forEach(function (p) {
+      function apply() {
         var v = $(p[0]).value.trim().slice(0, 500);
-        if (v && !/^https:\/\//i.test(v)) return;
-        patchMeta(function (m) { if (v) m[p[1]] = v; else delete m[p[1]]; }, 'typed');
+        var bad = !!v && !/^https:\/\//i.test(v);
+        setImgErr(p, bad);
+        if (bad) v = '';
+        if ((getMeta()[p[2]] || '') !== v) {
+          patchMeta(function (m) { if (v) m[p[2]] = v; else delete m[p[2]]; }, 'typed');
+        }
         paintExportImages();
         paintJsonPreview();
-      }, 400));
+      }
+      $(p[0]).addEventListener('input', debounce(apply, 400));
+      $(p[0]).addEventListener('change', apply);
     });
     [['sb-logo-up', 'sb-logo-file', 'exportLogo'], ['sb-bg-up', 'sb-bg-file', 'exportBg']].forEach(function (p) {
       $(p[0]).addEventListener('click', function () {
@@ -3387,6 +3618,8 @@ window.BotcData.toolSession().then(function (session) {
     $('sb-export').addEventListener('click', function () { doExport(); });
     $('sb-copy').addEventListener('click', function () { doCopy(this); });
     $('sb-share').addEventListener('click', function () { doShare(this); });
+    $('sb-share-notes').addEventListener('change', paintShareWhat);
+    paintShareWhat();
     $('sb-fancy').addEventListener('click', function () { doFancy(); });
     $('sb-import').addEventListener('click', function () { ACTIONS.import(this); });
     $('sb-randomize').addEventListener('click', randomize);
@@ -3432,6 +3665,7 @@ window.BotcData.toolSession().then(function (session) {
     cd.addEventListener('change', function () {
       try { localStorage.setItem(CREDITS_KEY, this.checked ? '1' : '0'); } catch (e) { /* fine */ }
       paintCredits();
+      paintJsonPreview();
     });
 
     // ── the library panel ──
@@ -3485,29 +3719,86 @@ window.BotcData.toolSession().then(function (session) {
       else if (act === 'del') deleteEntry(id);
     });
 
-    // Another tab of the wiki adding a character to the script (the button on
-    // a /c/ page writes the same key) should show up here rather than be
-    // overwritten by whatever this tab last wrote.
     window.addEventListener('storage', function (e) {
-      if (e.key !== SCRIPT_KEY) return;
-      loadCurrent();
-      Object.keys(rowBySlug).forEach(paintRow);
-      afterChange();
+      if (e.key === LIB_KEY) { paintLibrary(); return; }
+      if (e.key === SCRIPT_KEY || e.key === META_KEY) shareChanged(e.key);
     });
+    // Back to this tab: the shared copy is this tab's script again, so a
+    // character page's "Add to Script" and Publish both reach it.
+    function claim() {
+      if (document.visibilityState === 'hidden') return;
+      var own = shareOwner();
+      if (own.tab && own.tab !== TAB_ID) writeShared();
+    }
+    document.addEventListener('visibilitychange', claim);
+    window.addEventListener('focus', claim);
     // A search result's Add to Script button (assets/card-actions.js) writes
-    // the same key in THIS tab, where no storage event fires, and says so
-    // with botc-script-change. It goes through replaceOrder so it can be
-    // undone like any other add.
+    // the shared key in THIS tab, where no storage event fires, and says so
+    // with botc-script-change. The change is applied to this tab's own
+    // roster (the shared key may hold another tab's script), through
+    // replaceOrder so it can be undone like any other add.
     window.addEventListener('botc-script-change', function (e) {
-      var arr = readJSON(SCRIPT_KEY, []);
-      var list = Array.isArray(arr) ? arr.filter(function (s) { return typeof s === 'string'; }) : [];
-      if (list.join('\n') === order.join('\n')) return;
       var d = (e && e.detail) || {};
+      var list;
+      if (d.slug) {
+        list = order.filter(function (s) { return s !== d.slug; });
+        if (d.on) list.push(d.slug);
+      } else {
+        var arr = readJSON(SCRIPT_KEY, []);
+        list = Array.isArray(arr) ? arr.filter(function (s) { return typeof s === 'string'; }) : [];
+      }
+      if (list.join('\n') === order.join('\n')) { writeShared(); return; }
       var c = d.slug && bySlug[d.slug];
       replaceOrder(list, false, (d.on ? 'add ' : 'remove ') + (c ? c.name : 'a character'));
+      writeShared();
     });
   }
 
+  /* The shared copy changed in another tab (see writeShared). */
+  var foreignSaid = '';
+  function shareChanged(key) {
+    var own = shareOwner();
+    var m = readJSON(META_KEY, {});
+    if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
+    var arr = readJSON(SCRIPT_KEY, []);
+    var list = Array.isArray(arr) ? arr.filter(function (s) { return typeof s === 'string'; }) : [];
+    var cur = getMeta();
+    if (own.tab && own.tab !== TAB_ID) {
+      // Another builder tab. The same saved script: take all of it.
+      if (own.lib && cur.libId && own.lib === cur.libId) {
+        if (JSON.stringify(m) === metaStr && list.join('\n') === order.join('\n')) return;
+        adoptShared(m, list, 'changes from another tab', 'Updated from another tab.');
+        return;
+      }
+      // A different script: this tab keeps its own, and says so once.
+      if (foreignSaid !== (own.lib || '-') && document.visibilityState !== 'hidden') {
+        foreignSaid = own.lib || '-';
+        toast('Another tab opened a different script. This tab keeps ' + ((cur.name || '').trim() || 'its own') + '.', 3600);
+      }
+      return;
+    }
+    // A page that is not the builder (a character page's Add to Script, the
+    // publish page) changed this tab's script.
+    if (key === SCRIPT_KEY) {
+      if (list.join('\n') === order.join('\n')) return;
+      replaceOrder(list, false, 'add from another page');
+      toast('The script changed on another page.');
+    } else if (JSON.stringify(m) !== metaStr && (!m.libId || !cur.libId || m.libId === cur.libId)) {
+      adoptShared(m, order.slice(), 'changes from another page', 'The script changed on another page.');
+    }
+  }
+  function adoptShared(m, list, label, msg) {
+    mark(label);
+    metaStr = JSON.stringify(m);
+    syncOwnChars(m);
+    primeForm();
+    replaceOrder(list, true);
+    paintLibrary();
+    toast(msg);
+  }
+
+  // What a script may change about a wiki character, as the Token Tool reads it.
+  var TOKEN_FIELDS = ['ability', 'name', 'reminders', 'remindersGlobal', 'firstNightReminder', 'otherNightReminder'];
   var ACTIONS = {
     details: function () { showTab('meta'); },
     tokens: function () {
@@ -3521,6 +3812,19 @@ window.BotcData.toolSession().then(function (session) {
       var data = { slugs: slugs, extra: own.map(function (c) {
         return Object.assign({}, window.buildSchema(c), { id: c.slug });
       }) };
+      // A wiki character this script rewrote travels as the fields that
+      // differ from its page (the Token Tool reads `overrides`).
+      var overrides = {};
+      withAbilities(rosterChars().filter(function (c) { return !c.own; })).forEach(function (c) {
+        var page = bySlug[c.slug];
+        if (!page || page === c) return;
+        var diff = {};
+        TOKEN_FIELDS.forEach(function (k) {
+          if (c[k] !== undefined && JSON.stringify(c[k]) !== JSON.stringify(page[k])) diff[k] = c[k];
+        });
+        if (Object.keys(diff).length) overrides[c.slug] = diff;
+      });
+      if (Object.keys(overrides).length) data.overrides = overrides;
       try { localStorage.setItem(session.key('botc_tokens_' + key), JSON.stringify(data)); }
       catch (e) { alert('The browser blocked storage.'); return; }
       window.open('tokens?from=' + key, '_blank');
@@ -3552,12 +3856,34 @@ window.BotcData.toolSession().then(function (session) {
      rows never carry data-source="homebrew", so visibleSidebarChars()
      leaves them out whatever the Source chip says.) The draw goes to the
      script's SHAPE — see SBTools.randomPlan. */
+  function shapeWanted() {
+    var sh = shape();
+    return sh && window.SBTools ? window.SBTools.shapeTotal(sh) : 0;
+  }
+  /* Random needs a target to draw to: with "No targets" it would empty the
+     script. The button says so instead (paintRandom keeps it in step). */
+  function paintRandom() {
+    var b = $('sb-randomize');
+    if (!b) return;
+    var none = !shapeWanted();
+    b.setAttribute('aria-disabled', none ? 'true' : 'false');
+    b.classList.toggle('sbx-off', none);
+    b.title = none ? 'Random needs a shape: set how many of each team' : 'Random: draw a script to the shape';
+  }
   function randomize() {
     if (!allChars.length || !window.SBTools) return;
+    if (!shapeWanted()) {
+      toast('Set a shape first: how many of each team.');
+      // After this click has finished, or the outside-click rule shuts it.
+      setTimeout(function () { paintShape(); openPop('sbx-shape', $('sbx-shape-btn')); }, 0);
+      return;
+    }
     var pool = visibleSidebarChars();
     if (!pool.length) { alert('No homebrew characters match your current filters.'); return; }
-    if (order.length && !confirm('Replace this script with a random one?')) return;
     var plan = window.SBTools.randomPlan(pool, shape());
+    var n = plan.slugs.length;
+    if (!n) { toast('Nothing in the panel fits this shape.'); return; }
+    if (order.length && !confirm('Replace this script with ' + n + ' random character' + (n === 1 ? '' : 's') + '?')) return;
     replaceOrder(plan.slugs, false, 'random script');
     var shortBits = Object.keys(plan.short).map(function (t) { return plan.short[t] + ' ' + window.SBTools.TEAM_LABEL[t]; });
     if (shortBits.length) toast('The panel is short of ' + shortBits.join(', ') + ' for this shape.', 3200);
@@ -3705,11 +4031,12 @@ window.BotcData.toolSession().then(function (session) {
         var handed = '';
         try { handed = localStorage.getItem(session.key('botc_builder_incoming')) || ''; localStorage.removeItem(session.key('botc_builder_incoming')); } catch (e) { handed = ''; }
         history.replaceState(null, '', location.pathname);
-        if (handed) setTimeout(function () { importScript(handed); }, 0);
+        if (handed) setTimeout(function () { applyIncoming(handed); }, 0);
       }
 
       rosterCache = null;
       paintCounts();
+      paintRandom();
       paintRoster();
       paintPicks();
       paintLibrary();
@@ -3839,6 +4166,7 @@ window.BotcData.toolSession().then(function (session) {
 
     function releaseWaiters() {
       cardReady = true;
+      paintJsonSoon();
       var w = cardWaiters; cardWaiters = [];
       w.forEach(function (fn) { try { fn(); } catch (e) { /* one waiter must not stop the rest */ } });
     }
@@ -3944,6 +4272,7 @@ window.BotcData.toolSession().then(function (session) {
     if (prefs.tab && prefs.tab !== 'script') showTab(prefs.tab);
     // showSide opens the drawer on a phone; on load it should stay shut.
     if (window.innerWidth <= 900) closeSide();
+    syncDrawer();
   }
 
   loadCurrent();

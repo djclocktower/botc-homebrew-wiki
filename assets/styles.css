@@ -5106,6 +5106,12 @@ html.sbx-page .nav-dropdown { z-index: 80; }
 .sbx-by { flex: none; font-size: .84rem; color: var(--fg-ece1c8-a60); font-family: 'Libre Franklin', sans-serif; font-style: italic; }
 .sbx-author { flex: none; font-size: .84rem; color: var(--fg-ece1c8-a82); font-family: 'Libre Franklin', sans-serif; font-style: italic; }
 .sbx-img-prev[hidden] { display: none; }
+.sbx-field-err { margin: 4px 0 0; font-size: .76rem; color: var(--evil); }
+.sbx-field-err[hidden] { display: none; }
+.sbx-img-row input.sbx-bad { border-color: var(--evil-bd); outline: 1px solid var(--evil-bd); }
+.sbx-shape-btn { flex: none; }
+#sb-randomize.sbx-off { opacity: .55; }
+.sbx-share-what { margin: 0 0 12px; font-size: .76rem; color: var(--fg-6b5d49); }
 .sbx-img-row { display: flex; gap: 6px; align-items: stretch; }
 .sbx-img-row input { flex: 1; min-width: 0; }
 .sbx-img-row .sbx-b-sm { flex: none; }
@@ -5113,6 +5119,12 @@ html.sbx-page .nav-dropdown { z-index: 80; }
 
 /* the background maker (assets/bg-maker.js) */
 .bgm { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+/* the action row stays in view however far the dialog is scrolled */
+.bgm .sbx-dlg-btns {
+  position: sticky; bottom: -14px; z-index: 2; flex-wrap: wrap;
+  margin: 14px -16px -14px; padding: 10px 16px 12px;
+  background: var(--parch); border-top: 1px solid var(--parch-frame);
+}
 .bgm-prev { border: 1px solid var(--parch-frame); background: var(--bg-1a0a1f); line-height: 0; }
 .bgm-prev canvas { width: 100%; height: auto; display: block; }
 .bgm-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
@@ -5399,6 +5411,7 @@ html.sbx-page .nav-dropdown { z-index: 80; }
     width: min(88%, 380px); border-right-width: 2px;
     transform: translateX(-100%); transition: transform .2s ease;
   }
+  .sbx-side:not(.on) { visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
   .sbx-side.on { transform: none; box-shadow: 6px 0 26px rgba(0,0,0,.55); }
   .sbx-grip { display: none; }
   /* Nothing to widen: the drawer's width is the screen's. */
@@ -5441,7 +5454,11 @@ html.sbx-page .nav-dropdown { z-index: 80; }
     position: sticky; top: var(--sbx-top, 56px); z-index: 20;
     background: var(--bg-1a0a1f-a96);
     backdrop-filter: blur(8px);
+    /* every tab on screen: a phone wraps the strip rather than cutting a
+       label off at the edge with nothing to say there is more */
+    flex-wrap: wrap; overflow: visible; padding: 0 4px;
   }
+  .sbx-tab { padding: 7px 9px; font-size: .82rem; }
   /* The drawer is fixed over a page that now scrolls, so hold the page still
      while it is open — otherwise a finger on the scrim drags the script
      about behind it. */

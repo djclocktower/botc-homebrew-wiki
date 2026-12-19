@@ -84,13 +84,14 @@
   function showLoad(text) { var el = $('tt-load'); el.classList.remove('done'); $('tt-load-text').textContent = text || 'Loading…'; }
   function hideLoad() { $('tt-load').classList.add('done'); }
   var msgTimer = 0;
-  function showMsg(kind, html) {
+  function showMsg(kind, html, tag) {
     var el = $('tt-msg'); el.className = 'tt-msg ' + kind; el.innerHTML = html;
+    el.dataset.tag = tag || '';
     // good news does not need to stay on the page
     clearTimeout(msgTimer);
     if (kind === 'ok') msgTimer = setTimeout(clearMsg, 6000);
   }
-  function clearMsg() { var el = $('tt-msg'); el.className = 'tt-msg'; el.innerHTML = ''; }
+  function clearMsg() { var el = $('tt-msg'); el.className = 'tt-msg'; el.innerHTML = ''; el.dataset.tag = ''; }
 
   /* ---- state ---- */
   var charBySlug = {}, allChars = [], setSlugs = [];
@@ -167,6 +168,59 @@
     var p = adjState.per[sl];
     var v = p && p.rems ? p.rems[text] : null;
     return Math.max(0, Math.min(50, v == null ? (def == null ? 1 : def) : v));
+  }
+
+  /* Print quantities belong to one job. A character coming into the set, or a
+     set being cleared or replaced, starts again from the defaults; its look
+     (adjustments, kerning, which icons) is kept. */
+  function resetCounts(slugs) {
+    slugs.forEach(function (sl) {
+      var p = adjState.per[sl];
+      if (p) { delete p.count; delete p.rems; }
+    });
+    saveAdj();
+  }
+
+  /* A script's own wording for a wiki character, handed over by the Script
+     Builder's "Print tokens" as `overrides`. It is used for this set only:
+     never written back to the character, dropped with the character, and
+     dropped when the set is cleared or replaced. */
+  var OVR_KEY = 'botc_token_ovr_v1';
+  var ovrBySlug = {};
+  var OVR_TEXT = ['name', 'ability', 'firstNightReminder', 'otherNightReminder'];
+  var OVR_LIST = ['reminders', 'remindersGlobal'];
+  function cleanOverride(o) {
+    if (!o || typeof o !== 'object') return null;
+    var out = {}, n = 0;
+    OVR_TEXT.forEach(function (k) {
+      if (typeof o[k] !== 'string' || (k === 'name' && !o[k].trim())) return;
+      out[k] = o[k].slice(0, 2000); n++;
+    });
+    OVR_LIST.forEach(function (k) {
+      if (!Array.isArray(o[k])) return;
+      out[k] = o[k].filter(function (x) { return typeof x === 'string' && x; })
+        .slice(0, 40).map(function (x) { return x.slice(0, 200); });
+      n++;
+    });
+    return n ? out : null;
+  }
+  function loadOvr() {
+    try { var o = JSON.parse(localStorage.getItem(OVR_KEY)); ovrBySlug = (o && typeof o === 'object') ? o : {}; }
+    catch (e) { ovrBySlug = {}; }
+  }
+  function saveOvr() {
+    try {
+      if (Object.keys(ovrBySlug).length) localStorage.setItem(OVR_KEY, JSON.stringify(ovrBySlug));
+      else localStorage.removeItem(OVR_KEY);
+    } catch (e) {}
+  }
+  function hasOvr(sl) { return !!ovrBySlug[sl]; }
+  // The character as this job prints it: the wiki's record, with the script's
+  // wording laid over a copy.
+  function charOf(sl) {
+    var c = charBySlug[sl];
+    if (!c || !ovrBySlug[sl]) return c;
+    return Object.assign({}, c, ovrBySlug[sl], { scriptVersion: true });
   }
 
   function loadSet() { try { return JSON.parse(localStorage.getItem(SET_KEY)) || []; } catch (e) { return []; } }
@@ -367,37 +421,54 @@
   function ingestUrl(session) {
     var q = new URLSearchParams(location.search);
     var hasScript = !!q.get('script'), hasColl = !!q.get('collection');
-    var incoming = [];
+    var incoming = [], failures = [], handoffOvr = {};
     if (/^s[a-z0-9]+$/.test(q.get('from') || '')) {
       var key = session.key('botc_tokens_' + q.get('from'));
-      var handoff = JSON.parse(localStorage.getItem(key) || 'null');
-      if (handoff) {
-        var parsed = parseScriptJson(JSON.stringify(handoff.extra));
-        parsed.ext.forEach(function (c) { charBySlug[c.slug] = c; });
-        incoming = handoff.slugs.concat(parsed.ext.map(function (c) { return c.slug; }));
-        saveExt();
+      var handoff = null;
+      try { handoff = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { handoff = null; }
+      if (handoff && typeof handoff === 'object') {
+        var parsed = { ext: [] };
+        try { parsed = parseScriptJson(JSON.stringify(Array.isArray(handoff.extra) ? handoff.extra : [])); } catch (e) {}
+        parsed.ext.forEach(function (c) { if (!charBySlug[c.slug] || charBySlug[c.slug].ext) charBySlug[c.slug] = c; });
+        var hs = Array.isArray(handoff.slugs) ? handoff.slugs.filter(function (s) { return typeof s === 'string' && s; }) : [];
+        incoming = hs.concat(parsed.ext.map(function (c) { return c.slug; }));
+        var ov = handoff.overrides;
+        if (ov && typeof ov === 'object') {
+          hs.forEach(function (sl) {
+            var o = cleanOverride(ov[sl]);
+            if (o) handoffOvr[sl] = o;
+          });
+        }
         q.set('replace', '1');
-        localStorage.removeItem(key);
-        history.replaceState(null, '', location.pathname);
+      } else {
+        failures.push('the Script Builder\u2019s tokens were not found (open Print tokens again)');
       }
+      try { localStorage.removeItem(key); } catch (e) {}
+      history.replaceState(null, '', location.pathname);
     }
     if (q.get('chars')) incoming = incoming.concat(q.get('chars').split(',').map(function (x) { return x.trim(); }).filter(Boolean));
     var jobs = [];
+    function okJson(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }
     if (hasScript) {
-      jobs.push(fetch('scripts.json').then(function (r) { return r.json(); }).then(function (scripts) {
-        var sc = scripts.filter(function (x) { return x.slug === q.get('script'); })[0];
-        if (sc && sc.characters) incoming = incoming.concat(sc.characters);
-      }).catch(function () {}));
+      jobs.push(fetch('scripts.json').then(okJson).then(function (scripts) {
+        var sc = (Array.isArray(scripts) ? scripts : []).filter(function (x) { return x.slug === q.get('script'); })[0];
+        if (sc && Array.isArray(sc.characters)) incoming = incoming.concat(sc.characters);
+        else failures.push('that script was not found');
+      }).catch(function () { failures.push('the script could not be loaded'); }));
     }
     if (hasColl) {
-      jobs.push(fetch('collections.json').then(function (r) { return r.json(); }).catch(function () { return []; }).then(function (collData) {
-        var list = (collData || []).map(function (c) {
+      jobs.push(fetch('collections.json').then(okJson).then(function (collData) {
+        var list = (Array.isArray(collData) ? collData : []).map(function (c) {
           return { id: c.id, slug: c.slug, displayName: c.displayName || c.slug, match: c.match || [] };
         });
         list.push({ id: 'standalone', slug: 'Standalone', displayName: 'Standalone Characters', match: [], standalone: true });
         var coll = findCollection(list, q.get('collection'));
         if (coll) allChars.forEach(function (c) { if (charInCollection(c, coll, list)) incoming.push(c.slug); });
-      }));
+        else failures.push('that collection was not found');
+      }).catch(function () { failures.push('the collection could not be loaded'); }));
     }
     // ?edit={identity}: the character editors' "Edit in the Token Tool" door.
     // The card feed holds PUBLISHED characters only, and the page most likely
@@ -437,13 +508,38 @@
         if (rec) { charBySlug[rec.slug] = rec; madeOff = true; }
       });
       if (madeOff) saveExt();
-      var valid = incoming.filter(function (sl) { return charBySlug[sl]; });
-      if (hasScript || hasColl || q.get('replace')) setSlugs = [];
-      valid.forEach(function (sl) { if (setSlugs.indexOf(sl) < 0) setSlugs.push(sl); });
+      var valid = uniq(incoming.filter(function (sl) { return charBySlug[sl]; }));
+      var skipped = uniq(incoming.filter(function (sl) { return !charBySlug[sl]; }));
+      var replacing = hasScript || hasColl || !!q.get('replace');
+      if (replacing) {
+        /* The new set is worked out first, and the old one is only swapped
+           out for a good one: a feed that failed, or a list where nothing
+           matched, leaves the reader's set exactly as it was. */
+        if (failures.length || !valid.length) {
+          var why = failures.length ? failures.join('; ') : 'none of those characters could be found';
+          showMsg('err', esc(why.charAt(0).toUpperCase() + why.slice(1)) + '. Your set was left as it was.' + skippedHTML(skipped));
+        } else if (skipped.length && setSlugs.length &&
+                   !confirm('Only ' + valid.length + ' of ' + (valid.length + skipped.length) + ' characters were found.\n\nNot found: ' +
+                            skipped.slice(0, 20).join(', ') + (skipped.length > 20 ? ', \u2026' : '') +
+                            '\n\nReplace your current set with the ones that were found?')) {
+          showMsg('warn', 'Your set was left as it was.' + skippedHTML(skipped));
+        } else {
+          resetCounts(setSlugs.concat(valid));
+          setSlugs = valid.slice();
+          ovrBySlug = handoffOvr; saveOvr();
+          saveExt();
+          if (skipped.length) showMsg('warn', 'Added ' + valid.length + ' character' + (valid.length === 1 ? '' : 's') + '.' + skippedHTML(skipped));
+        }
+      } else {
+        valid.forEach(function (sl) {
+          if (setSlugs.indexOf(sl) < 0) { resetCounts([sl]); setSlugs.push(sl); }
+        });
+        if (skipped.length) showMsg('warn', skippedHTML(skipped).trim());
+      }
       // ADDS to the set (never replaces — the reader may be mid-sheet) and
       // opens the per-token editor once everything is wired.
       if (ed && charBySlug[ed]) {
-        if (setSlugs.indexOf(ed) < 0) setSlugs.push(ed);
+        if (setSlugs.indexOf(ed) < 0) { resetCounts([ed]); setSlugs.push(ed); }
         pendingEdit = ed;
       } else if (ed) {
         showMsg('err', 'Could not open that character. If it is a draft, log in on the account that made it.');
@@ -451,6 +547,15 @@
     });
   }
   var pendingEdit = null;
+  function uniq(list) {
+    var seen = {};
+    return list.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; });
+  }
+  // " Not found: a, b, c." for a message (escaped), or nothing.
+  function skippedHTML(list) {
+    if (!list.length) return '';
+    return ' Not found: ' + list.slice(0, 20).map(esc).join(', ') + (list.length > 20 ? ' and ' + (list.length - 20) + ' more' : '') + '.';
+  }
 
   /* ---- the character panel (the Script Builder's rows) ----
      Built ONCE: 3,700 rows rebuilt per keystroke, or per character added,
@@ -539,10 +644,31 @@
       if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     });
   }
-  function sideOpen(on) {
+  /* On a narrow screen the panel is a drawer: while it is shut it is out of
+     the keyboard's way (inert), opening it moves focus into it, and Escape
+     shuts it and hands focus back to whatever opened it. */
+  var drawerMQ = window.matchMedia ? matchMedia('(max-width: 900px)') : { matches: false };
+  var sideOpener = null;
+  function syncSideInert() {
+    var side = $('sbx-side');
+    var shut = drawerMQ.matches && !side.classList.contains('on');
+    if (shut) side.setAttribute('inert', ''); else side.removeAttribute('inert');
+  }
+  function sideIsOpen() { return drawerMQ.matches && $('sbx-side').classList.contains('on'); }
+  function sideOpen(on, opener) {
     $('sbx-side').classList.toggle('on', on);
     $('sbx-scrim').classList.toggle('on', on);
     document.documentElement.classList.toggle('sbx-locked', on);
+    syncSideInert();
+    if (!drawerMQ.matches) return;
+    if (on) {
+      sideOpener = opener || document.activeElement;
+      $('sb-filter').focus();
+    } else if (sideOpener) {
+      var back = sideOpener; sideOpener = null;
+      if (back && back.isConnected && back.focus) back.focus();
+      else if ($('sbx-open').focus) $('sbx-open').focus();
+    }
   }
 
   function wireSidebar() {
@@ -568,9 +694,16 @@
       $('sb-add-list').classList.toggle('abil', this.checked);
       filterSidebar();
     });
-    $('sbx-open').addEventListener('click', function () { sideOpen(true); });
+    $('sbx-open').addEventListener('click', function () { sideOpen(true, this); });
     $('sbx-close').addEventListener('click', function () { sideOpen(false); });
     $('sbx-scrim').addEventListener('click', function () { sideOpen(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !sideIsOpen() || editorSlug || $('tt-import').classList.contains('open')) return;
+      e.preventDefault(); sideOpen(false);
+    });
+    if (drawerMQ.addEventListener) drawerMQ.addEventListener('change', syncSideInert);
+    else if (drawerMQ.addListener) drawerMQ.addListener(syncSideInert);
+    syncSideInert();
   }
 
   /* ---- the tabs ---- */
@@ -615,6 +748,7 @@
       if (rec) { charBySlug[sl] = rec; saveExt(); }
     }
     if (!charBySlug[sl] || setSlugs.indexOf(sl) >= 0) return;
+    resetCounts([sl]);
     setSlugs.push(sl); saveSet(); renderAll(); schedulePreview(); refreshGenerate();
     // art hosted elsewhere is fetched into the engine the first time it is needed
     var c = charBySlug[sl];
@@ -622,6 +756,8 @@
   }
   function removeSlug(sl) {
     setSlugs = setSlugs.filter(function (x) { return x !== sl; });
+    if (ovrBySlug[sl]) { delete ovrBySlug[sl]; saveOvr(); }
+    resetCounts([sl]);
     saveSet(); renderAll(); schedulePreview(); refreshGenerate();
   }
   function stepperHTML(cls, sl, val, extra) {
@@ -647,11 +783,11 @@
 
   function renderSet() {
     var box = $('tt-set');
-    $('tt-count').textContent = setSlugs.length + ' character' + (setSlugs.length === 1 ? '' : 's');
-    var chars = setSlugs.map(function (sl) { return charBySlug[sl]; }).filter(Boolean);
+    var chars = setSlugs.map(charOf).filter(Boolean);
     if (!chars.length) {
       box.innerHTML = '<div class="tt-empty"><p>Add characters from the panel, or import a script.</p>' +
         '<button type="button" class="tt-btn-sm" id="tt-empty-open">Add characters</button></div>';
+      refreshGenerate();
       return;
     }
     var html = '';
@@ -664,13 +800,16 @@
       html += '<div class="sbx-panel tt-team"><h3 class="tt-team-head">' + esc(label) + ' <span>(' + group.length + ')</span></h3><div class="tt-team-rows">';
       group.forEach(function (c) {
         var edited = adjState.per[c.slug] && Object.keys(adjState.per[c.slug].adj || {}).length > 0;
-        html += '<div class="tt-item">' +
+        var n = charCount(c.slug);
+        html += '<div class="tt-item' + (n === 0 ? ' is-zero' : '') + '" data-slug="' + esc(c.slug) + '">' +
           '<img class="tt-item-img" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
           '<div class="tt-item-txt"><span class="tt-item-name">' + esc(c.name) + (edited ? '<span class="tt-edited-dot" title="Has its own adjustments"></span>' : '') + '</span>' +
+          (c.scriptVersion ? '<span class="tt-tag">Script version</span>' : '') +
+          '<span class="tt-tag tt-tag-zero">Not printed</span>' +
           '<span class="tt-item-ab">' + esc(c.ability || '') + '</span>' +
           versionChipsHTML(c) + '</div>' +
           '<div class="tt-item-btns">' +
-          stepperHTML('tt-step-char', c.slug, charCount(c.slug)) +
+          stepperHTML('tt-step-char', c.slug, n, ' role="group" aria-label="Copies of ' + esc(c.name) + '"') +
           '<button type="button" class="sbx-icon tt-edit-btn" data-slug="' + esc(c.slug) + '" title="Edit this token" aria-label="Edit token">' + ico('pencil') + '</button>' +
           '<button type="button" class="sbx-icon tt-rm" data-slug="' + esc(c.slug) + '" title="Remove" aria-label="Remove">' + ico('close') + '</button>' +
           '</div></div>';
@@ -678,11 +817,12 @@
       html += '</div></div>';
     });
     box.innerHTML = html;
+    refreshGenerate();
   }
   function renderAll() { renderSet(); paintSidebarOn(); refreshMainTf(); }
   function wireSet() {
     $('tt-set').addEventListener('click', function (e) {
-      if (e.target.closest('#tt-empty-open')) { if (window.innerWidth <= 900) sideOpen(true); else $('sb-filter').focus(); return; }
+      if (e.target.closest('#tt-empty-open')) { if (drawerMQ.matches) sideOpen(true, $('sbx-open')); else $('sb-filter').focus(); return; }
       var rm = e.target.closest('.tt-rm');
       if (rm) { removeSlug(rm.dataset.slug); return; }
       var ed = e.target.closest('.tt-edit-btn');
@@ -693,7 +833,7 @@
         setVersionOn(vr.dataset.slug, vr.dataset.ver, von);
         vr.classList.toggle('is-on', von);
         vr.setAttribute('aria-pressed', von ? 'true' : 'false');
-        schedulePreview();
+        schedulePreview(); refreshGenerate();
         return;
       }
       var up = e.target.closest('.tt-step-up'), dn = e.target.closest('.tt-step-dn');
@@ -703,9 +843,16 @@
         p.count = Math.max(0, Math.min(50, charCount(sl) + (up ? 1 : -1)));
         saveAdj();
         step.querySelector('.tt-step-val').textContent = p.count;
+        var item = step.closest('.tt-item');
+        if (item) item.classList.toggle('is-zero', p.count === 0);
+        refreshGenerate();
       }
     });
-    $('tt-clear').onclick = function () { setSlugs = []; saveSet(); renderAll(); schedulePreview(); refreshGenerate(); };
+    $('tt-clear').onclick = function () {
+      resetCounts(setSlugs);
+      setSlugs = []; ovrBySlug = {}; saveOvr();
+      saveSet(); renderAll(); schedulePreview(); refreshGenerate();
+    };
   }
 
   /* ---- adjustment slider panels (shared builder: global card + per-token editor) ---- */
@@ -828,7 +975,7 @@
       box.hidden = !box.hidden;
       gear.setAttribute('aria-expanded', String(!box.hidden));
     };
-    var nm = stripCreditMarks(charBySlug[sl].name).toUpperCase();
+    var nm = stripCreditMarks(charOf(sl).name).toUpperCase();
     var gaps = (adjState.per[sl] && adjState.per[sl].gaps) || {};
     var html = '';
     for (var i = 0; i < nm.length - 1; i++) {
@@ -875,9 +1022,9 @@
   /* ---- per-token editor modal ---- */
   var editorSlug = null;
   function openEditor(sl) {
-    var c = charBySlug[sl]; if (!c) return;
+    var c = charOf(sl); if (!c) return;
     editorSlug = sl;
-    $('tte-title').textContent = c.name;
+    $('tte-title').textContent = c.name + (c.scriptVersion ? ' (script version)' : '');
     $('tte-count-val').textContent = charCount(sl);
     buildAdjPanel($('tte-adj-panel'), 'ta-',
       function (k) { return mergedAdj(sl)[k]; },
@@ -908,7 +1055,8 @@
   function renderEditorSave(sl) {
     var box = $('tte-save'); if (!box) return;
     var c = charBySlug[sl];
-    if (!c || c.ext) { box.style.display = 'none'; return; }
+    // A script's own wording is this job's, never the character page's.
+    if (!c || c.ext || hasOvr(sl)) { box.style.display = 'none'; return; }
     box.style.display = '';
     $('tte-save-msg').textContent = c.token
       ? 'This character already has a saved token. Saving replaces it.'
@@ -926,7 +1074,7 @@
   }
   function saveEditorToken() {
     var sl = editorSlug; if (!sl) return;
-    var c = charBySlug[sl]; if (!c || c.ext) return;
+    var c = charBySlug[sl]; if (!c || c.ext || hasOvr(sl)) return;
     // Pressing Save before the engine is up used to do nothing at all.
     if (!pyReady) {
       $('tte-save-msg').textContent = engineErr
@@ -983,6 +1131,7 @@
         // The saved bytes go straight into the worker FS, so this session's
         // previews and sheets print the new token without refetching it.
         callWorker('artBytes', { slug: sl + '-premade', b64: pngB64 }).catch(function () {});
+        artChanged();
         btn.disabled = false; btn.textContent = 'Save to page';
         msg.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Saved to the character’s page.';
         schedulePreview();
@@ -1007,7 +1156,7 @@
     return order.map(function (t) { return { text: t, def: map[t] }; });   // duplicates in the JSON = default count
   }
   function renderEditorRems(sl) {
-    var c = charBySlug[sl];
+    var c = charOf(sl);
     var rems = remEntries(c);
     var box = $('tte-rems');
     if (!rems.length) { box.innerHTML = '<p class="tte-none">No reminder tokens for this character.</p>'; return; }
@@ -1027,6 +1176,7 @@
       var p = perOf(editorSlug);
       p.count = Math.max(0, Math.min(50, charCount(editorSlug) + (up ? 1 : -1)));
       saveAdj(); $('tte-count-val').textContent = p.count;
+      refreshGenerate();
     });
     $('tte-rems').addEventListener('click', function (e) {
       var up = e.target.closest('.tt-step-up'), dn = e.target.closest('.tt-step-dn');
@@ -1037,6 +1187,7 @@
       var next = Math.max(0, Math.min(50, remCount(editorSlug, r, def) + (up ? 1 : -1)));
       if (next === def) delete p.rems[r]; else p.rems[r] = next;
       saveAdj(); step.querySelector('.tt-step-val').textContent = next;
+      refreshGenerate();
     });
     $('tte-reset').onclick = function () {
       if (!editorSlug) return;
@@ -1047,6 +1198,7 @@
       renderKernGaps(editorSlug);
       renderEditorRems(editorSlug);
       scheduleEditorPreview(); if (editorGizmo) editorGizmo.sync();
+      refreshGenerate();
     };
     $('tte-save-go').onclick = saveEditorToken;
     $('tte-save-show').onchange = function () { this.dataset.touched = '1'; };
@@ -1056,6 +1208,7 @@
   var edPrevTimer = null, edPrevSeq = 0;
   function scheduleEditorPreview() { if (!editorSlug) return; clearTimeout(edPrevTimer); edPrevTimer = setTimeout(doEditorPreview, 260); }
   function doEditorPreview() {
+    checkStale();
     if (!editorSlug) return;
     var box = $('tte-preview');
     if (!pyReady) { box.innerHTML = '<span class="ph">Preview will appear once loading finishes…</span>'; return; }
@@ -1265,8 +1418,8 @@
     bar.innerHTML = '<span class="tt-tf-label">Transform ' + note + ':</span>' + chips +
       (a ? '<span class="tt-tf-hint">Drag to move &middot; corner to resize &middot; top handle to rotate</span>' : '');
   }
-  function refreshMainTf() { if (mainGizmo) { buildTfBar('tt-tf-bar', mainGizmo, function () { return charBySlug[renderSlugs()[0]]; }, '(all tokens)'); mainGizmo.sync(); } }
-  function refreshEditorTf() { if (editorGizmo) { buildTfBar('tte-tf-bar', editorGizmo, function () { return editorSlug ? charBySlug[editorSlug] : null; }, '(this token)'); editorGizmo.sync(); } }
+  function refreshMainTf() { if (mainGizmo) { buildTfBar('tt-tf-bar', mainGizmo, function () { return charOf(renderSlugs()[0]); }, '(all tokens)'); mainGizmo.sync(); } }
+  function refreshEditorTf() { if (editorGizmo) { buildTfBar('tte-tf-bar', editorGizmo, function () { return editorSlug ? charOf(editorSlug) : null; }, '(this token)'); editorGizmo.sync(); } }
 
   function wireTransform() {
     mainGizmo = createGizmo($('preview'), globalCtx());
@@ -1324,7 +1477,7 @@
   }
   function applyAsset(kind, b64) {
     return callWorker('asset', { kind: kind, b64: b64 }).then(function () {
-      customAssets[kind] = b64; saveAssets();
+      customAssets[kind] = b64; saveAssets(); artChanged();
       $('as-' + kind).innerHTML = assetStatusHTML(kind);
       schedulePreview(); scheduleEditorPreview();
     });
@@ -1337,7 +1490,7 @@
       var rm = e.target.closest('.tt-asset-rm');
       if (rm) {
         var kind = rm.dataset.kind;
-        delete customAssets[kind]; saveAssets();
+        delete customAssets[kind]; saveAssets(); artChanged();
         (style.assets[kind] ? callWorker('asset', { kind: kind, b64: style.assets[kind] })
                             : callWorker('assetClear', { kind: kind })).then(function () {
           $('as-' + kind).innerHTML = assetStatusHTML(kind);
@@ -1371,6 +1524,7 @@
       ' and ' + a + ' piece' + (a === 1 ? '' : 's') + ' of custom art, used on every token you make.';
   }
   function refreshStyleUI(msg) {
+    artChanged();
     $('tt-style-msg').textContent = msg || styleSummary();
     $('tt-style-reset').disabled = !hasStyle();
     ASSET_SLOTS.forEach(function (s) { var el = $('as-' + s[0]); if (el) el.innerHTML = assetStatusHTML(s[0]); });
@@ -1585,7 +1739,7 @@
         fileToB64(f).then(function (b64) {
           return callWorker('artBytes', { slug: sl, b64: b64 });
         }).then(function () {
-          extArtStatus[sl] = 'ok';
+          extArtStatus[sl] = 'ok'; artChanged();
           renderArtWarnings(); schedulePreview(); scheduleEditorPreview();
         }).catch(function (e) { showMsg('err', 'Upload failed: ' + esc(e.message)); });
       });
@@ -1612,9 +1766,25 @@
       var parsed;
       try { parsed = parseScriptJson(text); }
       catch (e) { showMsg('err', 'Could not read that JSON: ' + esc(e.message)); closeImport(); return; }
+      // Worked out in full before anything changes: nothing found keeps the
+      // set as it is, and a partial file replacing a set asks first.
+      var next = uniq(parsed.wiki.concat(parsed.ext.map(function (c) { return c.slug; })));
+      var unknown = uniq(parsed.unknown.map(String));
+      if (!next.length) {
+        closeImport();
+        showMsg('err', 'Nothing in that JSON matched a character, so your set was left as it was.' + skippedHTML(unknown));
+        return;
+      }
+      if (unknown.length && setSlugs.length &&
+          !confirm('Only ' + next.length + ' of ' + (next.length + unknown.length) + ' characters were found.\n\nNot found: ' +
+                   unknown.slice(0, 20).join(', ') + (unknown.length > 20 ? ', \u2026' : '') +
+                   '\n\nReplace your current set with the ones that were found?')) {
+        return;
+      }
       parsed.ext.forEach(function (c) { charBySlug[c.slug] = c; });
-      setSlugs = parsed.wiki.slice();
-      parsed.ext.forEach(function (c) { if (setSlugs.indexOf(c.slug) < 0) setSlugs.push(c.slug); });
+      resetCounts(setSlugs.concat(next));
+      setSlugs = next;
+      ovrBySlug = {}; saveOvr();
       saveExt(); saveSet(); renderAll(); refreshGenerate(); closeImport();
       var bits = [];
       if (parsed.wiki.length) bits.push(parsed.wiki.length + ' from this wiki');
@@ -1622,9 +1792,8 @@
       var extCount = parsed.ext.length - parsed.official.length;
       if (extCount > 0) bits.push(extCount + ' external');
       var title = parsed.meta && parsed.meta.name ? ' \u201C' + esc(parsed.meta.name) + '\u201D' : '';
-      var msg = 'Imported' + title + ': ' + setSlugs.length + ' characters (' + bits.join(', ') + ').';
-      if (parsed.unknown.length) msg += ' Skipped ' + parsed.unknown.length + ' unknown character' + (parsed.unknown.length === 1 ? '' : 's') + '.';
-      showMsg('ok', msg);
+      var msg = 'Imported' + title + ': ' + plural(setSlugs.length, 'character', 'characters') + ' (' + bits.join(', ') + ').';
+      showMsg(unknown.length ? 'warn' : 'ok', msg + skippedHTML(unknown));
       fetchExtArt(parsed.ext).then(function () { schedulePreview(); });
     };
   }
@@ -1729,14 +1898,14 @@
   /* One printed token. `ver` says which icon (null = the character's first),
      and `o` how many copies and whether this payload carries the reminders. */
   function payloadFor(sl, ver, o) {
-    var c = charBySlug[sl];
+    var c = charOf(sl);
     o = o || {};
     var v = ver || leadVersion(sl);
     /* The saved token replaces the LEAD token only (the payload carrying the
        reminders): it is one finished image, and a traveller's extra good/evil
        versions are exactly the tokens it is not. Missing from the worker FS
        (fetch failed) the Python quietly falls back to generating. */
-    var pm = (o.rems === false) ? null : premadeUrl(c);
+    var pm = (o.rems === false || c.scriptVersion) ? null : premadeUrl(c);
     return {
       _premade: pm ? ('art/' + sl + '-premade.png') : undefined,
       name: stripCreditMarks(c.name), ability: c.ability, team: c.team,
@@ -1778,7 +1947,8 @@
       var vs = printVersions(sl);
       if (!vs.length) vs = charVersions(c).slice(0, 1);
       vs.forEach(function (v) { out.push({ slug: v.fsSlug, url: v.url }); });
-      var pm = premadeUrl(c);
+      // A script's wording is drawn live: the saved token carries the wiki's.
+      var pm = hasOvr(sl) ? null : premadeUrl(c);
       if (pm) out.push({ slug: sl + '-premade', url: pm });
     });
     return out;
@@ -1788,6 +1958,7 @@
   var previewTimer = null, previewSeq = 0;
   function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(doPreview, 280); }
   function doPreview() {
+    checkStale();
     var box = $('preview');
     var slugs = renderSlugs();
     if (!slugs.length) { box.innerHTML = '<span class="ph">Add a character to preview a token</span>'; if (mainGizmo) mainGizmo.sync(); return; }
@@ -1796,7 +1967,7 @@
     return callWorker('preview', { payload: payloadFor(sl), opts: opts, art: artList([sl]) })
       .then(function (res) {
         if (mySeq !== previewSeq) return; // a newer preview superseded this one
-        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charBySlug[sl].name) + '</span>'; }
+        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charOf(sl).name) + '</span>'; }
         else { box.innerHTML = '<img alt="token preview" src="data:image/png;base64,' + res.png + '">'; }
         if (mainGizmo) mainGizmo.sync();
       })
@@ -1804,33 +1975,99 @@
   }
 
   /* ---- generate ---- */
+  /* What a sheet run would print now: the same payloads the run sends. */
+  function tally() {
+    var ch = 0, rem = 0;
+    renderSlugs().forEach(function (sl) {
+      payloadsFor(sl).forEach(function (p) {
+        ch += p._count || 0;
+        (p._rem || []).forEach(function (r) { rem += r.count || 0; });
+      });
+    });
+    return { chars: ch, rems: rem, char: opts.want_char ? ch : 0, rem: opts.want_rem ? rem : 0 };
+  }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function refreshGenerate() {
-    $('generate').disabled = !(pyReady && renderSlugs().length && (opts.want_char || opts.want_rem));
+    var t = tally(), total = t.char + t.rem, n = setSlugs.length;
+    var head = plural(n, 'character', 'characters');
+    if (n) head += ', ' + plural(t.char, 'token', 'tokens') + (t.rem ? ' + ' + plural(t.rem, 'reminder', 'reminders') : '');
+    $('tt-count').textContent = head;
+    var line = $('tt-will-print'), why = '';
+    if (!n) why = 'Add characters to print.';
+    else if (!opts.want_char && !opts.want_rem) why = 'Nothing to print: tick a sheet above.';
+    else if (!total) why = 'Nothing to print: every copy count is zero.';
+    else if (!renderSlugs().length) why = 'Nothing to print: the set is all official characters, which are switched off.';
+    if (line) {
+      line.classList.toggle('warn', !!why && n > 0);
+      line.textContent = why || ('Prints ' + plural(t.char, 'character token', 'character tokens') +
+        ' and ' + plural(t.rem, 'reminder token', 'reminder tokens') + '.');
+    }
+    var btn = $('generate');
+    btn.disabled = generating || !(pyReady && total > 0);
+    btn.title = why || (total + ' token' + (total === 1 ? '' : 's'));
+    checkStale();
+  }
+
+  /* A sheet is only shown while it matches what would be printed now: any
+     change to the set, a count, an adjustment, the paper or the art takes
+     the old one away, so nobody prints a version that is out of date. */
+  var outSig = null, artVer = 0, generating = false;
+  function jobSig() {
+    var slugs = renderSlugs(), payloads = [], art = {};
+    slugs.forEach(function (sl) {
+      payloads = payloads.concat(payloadsFor(sl));
+      if (extArtStatus[sl]) art[sl] = extArtStatus[sl];
+    });
+    return JSON.stringify([opts, payloads, artList(slugs), art, artVer]);
+  }
+  function artChanged() { artVer++; checkStale(); }
+  function clearOutput(note) {
+    $('output').innerHTML = '';
+    $('thumbs').innerHTML = '<p class="tt-hint">' + (note || 'Press Generate sheets.') + '</p>';
+    if ($('tt-msg').dataset.tag === 'gen') clearMsg();
+  }
+  function checkStale() {
+    if (outSig == null || generating) return;
+    if (jobSig() === outSig) return;
+    outSig = null;
+    clearOutput('Changed since the last sheets. Press Generate sheets again.');
   }
   function showGenLoad() { $('tt-load-gen').classList.remove('done'); }
   function hideGenLoad() { $('tt-load-gen').classList.add('done'); }
   function wireGenerate() {
     $('generate').onclick = function () {
       var slugs = renderSlugs();
-      if (!pyReady || !slugs.length) return;
+      if (!pyReady || !slugs.length || generating) return;
+      var t = tally();
+      if (!(t.char + t.rem)) { refreshGenerate(); showTab('print'); return; }
+      generating = true; outSig = null;
       var btn = this; btn.disabled = true;
       $('output').innerHTML = ''; $('thumbs').innerHTML = ''; clearMsg();
       showTab('print');
       showGenLoad();
       var payloads = [];
       slugs.forEach(function (sl) { payloads = payloads.concat(payloadsFor(sl)); });
+      var sig = jobSig();
       callWorker('render', { payloads: payloads, opts: opts, art: artList(slugs) })
         .then(function (res) {
-          hideGenLoad(); showOutput(res);
-          showMsg('ok', 'Done: ' + res.counts.char + ' character + ' + res.counts.rem + ' reminder tokens.');
+          hideGenLoad();
+          var c = (res && res.counts) || { char: 0, rem: 0 };
+          if (!res || !res.files || !res.files.length || !(c.char + c.rem)) {
+            clearOutput();
+            showMsg('err', 'Nothing was printed. Check the copy counts and which sheets are ticked.');
+            return;
+          }
+          showOutput(res);
+          outSig = sig;
+          showMsg('ok', 'Done: ' + plural(c.char, 'character token', 'character tokens') + ' and ' +
+            plural(c.rem, 'reminder token', 'reminder tokens') + '.', 'gen');
         })
-        .catch(function (e) { hideGenLoad(); console.error(e); showMsg('err', 'Could not make the sheets: ' + esc(e.message)); })
-        .then(function () { btn.disabled = false; refreshGenerate(); });
+        .catch(function (e) { hideGenLoad(); clearOutput(); console.error(e); showMsg('err', 'Could not make the sheets: ' + esc(e.message)); })
+        .then(function () { generating = false; refreshGenerate(); });
     };
   }
   function showOutput(res) {
     var out = $('output'), thumbs = $('thumbs');
-    if (!res.files.length) { showMsg('err', 'Nothing to print. Check which sheets are ticked.'); return; }
     res.files.forEach(function (f) {
       var url = 'data:' + f.mime + ';base64,' + f.b64;
       var a = document.createElement('a'); a.href = url; a.download = f.name;
@@ -1854,8 +2091,10 @@
     ADJ_KEY = session.key(ADJ_KEY);
     ASSET_KEY = session.key(ASSET_KEY);
     loadStyle(); loadAdj(); loadAssets();
-    loadExt();
+    OVR_KEY = session.key(OVR_KEY);
+    loadExt(); loadOvr();
     setSlugs = loadSet().filter(function (sl) { return charBySlug[sl]; });
+    Object.keys(ovrBySlug).forEach(function (sl) { if (setSlugs.indexOf(sl) < 0) delete ovrBySlug[sl]; });
     return ingestUrl(session);
   }).then(function () {
     saveSet(); renderSidebar(); renderAll(); wireSidebar(); wireTabs(); wireSet(); wireOptions(); wireGenerate();

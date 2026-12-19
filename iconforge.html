@@ -293,6 +293,15 @@ details.if-sec > summary:hover { background: var(--bg-fff); }
 .if-stage-empty { text-align: center; color: var(--fg-ece1c8-a60); padding: 30px 16px; }
 .if-stage-empty b { display: block; font-family: 'Dumbledor2', serif; font-size: 1.25rem; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-ece1c8-a72); margin-bottom: 6px; }
 .if-stage-empty span { font-size: .9rem; }
+.if-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.if-empty-acts .sb-btn { min-height: 40px; padding: 8px 16px; font-size: .86rem; }
+.if-export-size { font-variant-numeric: tabular-nums; }
+.if-export-size:empty { display: none; }
+/* The settings, while shut as a drawer, are out of Tab's reach as well as
+   out of sight (app.js sets inert too); visibility waits for the slide out. */
+@media (max-width: 900px) {
+  .sbx-side[inert] { visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
+}
 
 /* Bucket pins: numbered so the list in the Paint bucket section matches. */
 .if-pin {
@@ -862,7 +871,7 @@ details.if-sec > summary:hover { background: var(--bg-fff); }
               <option value="1024">1024 px</option>
               <option value="2048">2048 px</option>
             </select>
-          <button type="button" class="sbx-b if-b-go" id="if-export" disabled><i class="sbi-i" data-icon="download"></i> PNG</button>
+          <button type="button" class="sbx-b if-b-go" id="if-export" disabled aria-label="Download PNG"><i class="sbi-i" data-icon="download"></i> <span id="if-export-text">PNG</span> <span class="if-export-size" id="if-export-size"></span></button>
         </div>
       </div>
       <div class="sbx-scroll" id="if-scroll">
@@ -871,7 +880,11 @@ details.if-sec > summary:hover { background: var(--bg-fff); }
         <div class="if-token-ring" id="if-ring" hidden></div>
         <div class="if-stage-empty" id="if-stage-empty">
           <b>The forge is cold</b>
-          <span>Open artwork or draw one. Your icon appears here.</span>
+          <span>Your icon appears here.</span>
+          <div class="if-empty-acts">
+            <button type="button" class="sb-btn if-btn-go" id="if-empty-open">Open artwork</button>
+            <button type="button" class="sb-btn if-btn-quiet" id="if-empty-draw">Draw your own</button>
+          </div>
         </div>
         <div class="if-stage-inner" id="if-stage-inner" hidden>
           <canvas id="if-canvas" width="591" height="591" aria-label="Icon preview"></canvas>

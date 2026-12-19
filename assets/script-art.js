@@ -117,7 +117,7 @@
       '<div class="sbx-dlg-btns">' +
         '<button type="button" class="sbx-b-sm" data-v="close">Close</button>' +
         '<button type="button" class="sbx-b-sm" data-v="download">Download</button>' +
-        '<button type="button" class="sbx-b-sm sbx-dlg-go" data-v="use">Use this</button>' +
+        '<button type="button" class="sbx-b-sm sbx-dlg-go" data-v="use">' + (opts.canUse ? 'Use this' : 'Log in to use this') + '</button>' +
       '</div>';
     document.body.appendChild(dlg);
     var q = function (s) { return dlg.querySelector(s); };
@@ -185,7 +185,6 @@
     });
 
     function note(t) { var n = q('.bgm-note'); n.textContent = t || ''; n.hidden = !t; }
-    if (!opts.canUse) note('Log in to use it in your script. You can download it now.');
 
     function close() { cancelAnimationFrame(raf); dlg.close(); dlg.remove(); dlg = null; }
     dlg.addEventListener('click', function (e) {

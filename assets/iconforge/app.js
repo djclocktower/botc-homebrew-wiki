@@ -295,6 +295,7 @@ function syncControls() {
   renderFills();
 
   $('if-export').disabled = !source || aiBusy;
+  syncExportLabel();
   $('if-edit').hidden = !source;
   $('if-save').disabled = !source || aiBusy || !$('if-save-pick').value;
 }
@@ -431,8 +432,12 @@ function setSource(img, name, kind) {
   const thumb = thumbDataUrl(img, 128);
   if (thumb) $('if-loaded-thumb').src = thumb;
   $('if-loaded-name').textContent = sourceName || 'untitled';
-  $('if-loaded-sub').textContent =
-    (img.naturalWidth || img.width) + '×' + (img.naturalHeight || img.height) + ' · before the forge';
+  const rw = img.naturalWidth || img.width, rh = img.naturalHeight || img.height;
+  // A vector has no pixels of its own: say its size, and the size it is drawn at.
+  const vs = sourceKind === 'svg' ? img.vectorSize : null;
+  $('if-loaded-sub').textContent = sourceKind === 'svg'
+    ? (vs ? 'SVG ' + Math.round(vs.w) + '×' + Math.round(vs.h) + ' · ' : 'SVG · ') + 'drawn at ' + rw + '×' + rh + ' px'
+    : rw + '×' + rh + ' px';
   $('if-drop').classList.add('is-compact');
   $('if-drop').querySelector('b').textContent = 'Drop different artwork, tap to browse, or paste';
 
@@ -809,10 +814,20 @@ $('if-tex-random').addEventListener('click', () =>
 $('if-tex-reset').addEventListener('click', () =>
   setOpts({ texScale: 1, texRotation: 0, texOffsetX: 0, texOffsetY: 0 })
 );
+/* Every setting, as the label says: the forge's options, the character type,
+   the download size and the preview's backdrop and zoom. The artwork stays. */
 $('if-reset-all').addEventListener('click', () => {
   opts = startingOptions();
   bucketMode = 'off';
+  $('if-size').value = '591';
+  backdropSeg.set('dark');
+  $('if-stage').classList.remove('is-checker');
+  $('if-ring').hidden = true;
+  zoom = 0.86;
+  $('if-zoom').value = String(zoom);
+  if (colorTexId !== 'blue') pickTexture('blue');
   setBgMode('keep');
+  sizeStage();
 });
 
 /* ── stage furniture ────────────────────────────────────────────── */
@@ -824,30 +839,90 @@ window.addEventListener('resize', sizeStage);
 
 /* ── the frame (iconforge.html sits in the Script Builder's .sbx frame) ──
    On a phone the settings open as a sheet over the lower half and the icon
-   is pinned above it (html.if-split), so every change shows as it is made. */
-function side(on) {
+   is pinned above it (html.if-split), so every change shows as it is made.
+   While shut on a narrow screen the settings are inert (out of Tab's way);
+   opening them moves focus in, Escape shuts them and gives focus back. */
+const drawerMQ = window.matchMedia('(max-width: 900px)');
+let sideOpener = null;
+function syncSideInert() {
+  const el = $('sbx-side');
+  if (drawerMQ.matches && !el.classList.contains('on')) el.setAttribute('inert', '');
+  else el.removeAttribute('inert');
+}
+function side(on, opener) {
   $('sbx-side').classList.toggle('on', on);
   $('sbx-scrim').classList.toggle('on', on);
-  document.documentElement.classList.toggle('if-split', on && window.innerWidth <= 900);
+  document.documentElement.classList.toggle('if-split', on && drawerMQ.matches);
+  syncSideInert();
   sizeStage();
+  if (!drawerMQ.matches) return;
+  if (on) {
+    sideOpener = opener || document.activeElement;
+    const first = $('if-side-scroll').querySelector('button:not([hidden]), input:not([hidden]), select, summary');
+    if (first) first.focus();
+  } else if (sideOpener) {
+    const back = sideOpener;
+    sideOpener = null;
+    (back.isConnected ? back : $('sbx-open')).focus();
+  }
 }
-$('sbx-open').addEventListener('click', () => side(true));
+$('sbx-open').addEventListener('click', (e) => side(true, e.currentTarget));
 $('sbx-close').addEventListener('click', () => side(false));
 $('sbx-scrim').addEventListener('click', () => side(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !drawerMQ.matches || !$('sbx-side').classList.contains('on')) return;
+  // a window over the page (the art editor, the export dialog) closes first
+  if (document.querySelector('.if-editor, .if-modal')) return;
+  e.preventDefault();
+  side(false);
+});
+drawerMQ.addEventListener('change', syncSideInert);
+syncSideInert();
 window.addEventListener('resize', () => {
   if (window.innerWidth > 900) document.documentElement.classList.remove('if-split');
   else if ($('sbx-side').classList.contains('on')) document.documentElement.classList.add('if-split');
 });
 $('if-bar-upload').addEventListener('click', () => $('if-file').click());
+// The empty preview's own buttons: the same two doors as the settings card.
+$('if-empty-open').addEventListener('click', () => $('if-file').click());
+$('if-empty-draw').addEventListener('click', () => openArtEditor('draw'));
 
 /* ── export ─────────────────────────────────────────────────────── */
 /** Render the finished icon at full quality. size 0 = match the artwork. */
-function renderFinal(size) {
+function finalSize(size) {
+  if (size > 0) return size;
   const src = effectiveSource();
+  if (!src) return 0;
   const sw = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
   const sh = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
-  const px = size > 0 ? size : Math.min(4096, Math.max(sw, sh) || 591);
-  return renderIcon(src, opts, textures, px, 2);
+  return Math.min(4096, Math.max(sw, sh) || 591);
+}
+function renderFinal(size) {
+  return renderIcon(effectiveSource(), opts, textures, finalSize(size), 2);
+}
+function chosenSize() { return parseInt($('if-size').value, 10) || 0; }
+
+/* The download button says the size of the file it will make. Icons are
+   square, so "Match my artwork" means its longest side. */
+function syncExportLabel() {
+  const btn = $('if-export');
+  if (btn.dataset.busy) return;
+  const px = source ? finalSize(chosenSize()) : 0;
+  $('if-export-size').textContent = px ? px + '×' + px : '';
+  btn.setAttribute('aria-label', px ? 'Download PNG, ' + px + ' by ' + px + ' pixels' : 'Download PNG');
+}
+$('if-size').addEventListener('change', syncExportLabel);
+
+/* A file name keeps the artwork's own name in any script (月夜, Ólafur),
+   taking out only what a file system will not have. */
+function safeFileName(name) {
+  const clean = String(name || '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 80);
+  return clean || 'custom';
 }
 
 function canvasToBlob(canvas) {
@@ -860,14 +935,15 @@ $('if-export').addEventListener('click', () => {
   if (!effectiveSource() || !textures || aiBusy) return;
   const btn = $('if-export');
   btn.disabled = true;
-  btn.textContent = 'Forging…';
+  btn.dataset.busy = '1';
+  $('if-export-text').textContent = 'Forging…';
+  $('if-export-size').textContent = '';
   // Let the button paint its busy state before the heavy render.
   requestAnimationFrame(async () => {
     try {
-      const size = parseInt($('if-size').value, 10) || 0;
-      const out = renderFinal(size);
+      const out = renderFinal(chosenSize());
       const blob = await canvasToBlob(out);
-      const fileName = 'Icon_' + (sourceName || 'custom').replace(/[^\w-]+/g, '_') + '_' + out.width + 'px.png';
+      const fileName = 'Icon_' + safeFileName(sourceName) + '_' + out.width + 'px.png';
       if (exportUrl) URL.revokeObjectURL(exportUrl);
       exportUrl = URL.createObjectURL(blob);
       // Programmatic download works in a normal tab; in-app browsers sometimes
@@ -882,8 +958,10 @@ $('if-export').addEventListener('click', () => {
     } catch (e) {
       toast('Export failed: ' + (e && e.message ? e.message : e), 'err');
     } finally {
-      btn.textContent = 'Download PNG';
-      btn.disabled = false;
+      delete btn.dataset.busy;
+      $('if-export-text').textContent = 'PNG';
+      btn.disabled = !source || aiBusy;
+      syncExportLabel();
     }
   });
 });
