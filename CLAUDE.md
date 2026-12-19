@@ -3919,7 +3919,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   `panel`, an official edition's own colour, else the wiki's purple; only
   the hue is taken, the field is always dark; the owner's ask), warm
   paper for what carries information (tokens, the sheets), near-black for
-  controls that come and go (`--gm-temp`, black 80%). Seat 1 is at twelve
+  controls that come and go (`--gm-temp`). Nothing is black: the owner asked
+  for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
+  windows, the shroud and shadows all use it). Seat 1 is at twelve
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
   Nights; a press opens the short index, a second the full sheet, a third
   closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk

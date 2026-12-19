@@ -25,11 +25,11 @@
   --gm-field: #2a1538 /*keep*/; --gm-damask: #4a2a61 /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
   --gm-hi: #e5bc77 /*keep*/; --gm-gold: #ffc240 /*keep*/; --gm-goldlo: #805700 /*keep*/; --gm-goldhi: #ffe29a /*keep*/;
   --gm-purple: #5a2d82 /*keep*/; --gm-purplelo: #2f1548 /*keep*/; --gm-purplehi: #8a5cb4 /*keep*/;
-  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #000000 /*keep*/;
+  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #1c0d2e /*keep*/;
   --gm-good: #006f9b /*keep*/; --gm-evil: #85171a /*keep*/; --gm-trav: #5b2a86 /*keep*/; --gm-fab: #805700 /*keep*/; --gm-lor: #2f6b3a /*keep*/;
   --gm-h-townsfolk: #1f65ff /*keep*/; --gm-c-townsfolk: #6f9bff /*keep*/; --gm-c-demon: #ff5a52 /*keep*/; --gm-h-outsider: #46d5ff /*keep*/; --gm-h-minion: #ff6900 /*keep*/; --gm-h-demon: #ce0100 /*keep*/;
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
-  --gm-temp: rgba(0,0,0,.8) /*keep*/; --gm-veil: rgba(0,0,0,.3) /*keep*/; --gm-shade: rgba(0,0,0,.55) /*keep*/;
+  --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/;
   --gm-line: rgba(229,188,119,.35) /*keep*/; --gm-wash: rgba(255,255,255,.08) /*keep*/; --gm-wash2: rgba(255,255,255,.16) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
@@ -123,7 +123,7 @@
 .gm-shroud i {
   position: absolute; left: 0; right: 0; top: 0; height: 155%; background: var(--gm-black); opacity: 0; pointer-events: none;
   clip-path: polygon(0 0, 100% 0, 100% 88%, 84% 100%, 68% 90%, 50% 100%, 32% 90%, 16% 100%, 0 88%);
-  box-shadow: inset 3px 0 0 var(--gm-dark), inset -3px 0 0 var(--gm-dark);
+  box-shadow: inset 3px 0 0 var(--gm-purple), inset -3px 0 0 var(--gm-purple);
 }
 .gm-shroud:hover i, .gm-shroud:focus-visible i { opacity: .3; }
 .gm-seat.dead .gm-shroud i { opacity: 1; }
