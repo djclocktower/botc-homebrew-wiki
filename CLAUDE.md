@@ -3933,9 +3933,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   is the current event** (`centreHTML()`): the setup prompt, a choice in
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
-  when idle the script's own logo (`logo`, else `header`), or just the script's name over the line-art logo
-  with the script's name under it (the owner's ask; a logo that will not
-  load falls back the same way). The clock hands are artwork the owner
+  when idle the script's own logo (`logo`, else `header`), or just
+  the script's name over the line-art logo (a logo that will not load falls
+  back the same way). The clock hands are artwork the owner
   supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and
   `hand-short-v1.webp` (`HANDS` holds each one's pivot and shape). In a
   vote the short hand points at the nominee and the long one at the
