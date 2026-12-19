@@ -1286,14 +1286,17 @@ h1 .dropcap, h2 .dropcap, h3 .dropcap, h4 .dropcap, td .dropcap, th .dropcap {
    ════════════════════════════════════════════════════════════════ */
 .gen-title {
   font-family: 'Dumbledor2', serif; text-transform: uppercase; font-weight: 700; color: var(--parch-fg);
-  /* Sizing is done in JS (fitCharTitle in render.js): the title is measured and
-     scaled so the single line always fits its width. white-space:nowrap
-     guarantees it never wraps. The font-size below is only a pre-JS fallback. */
+  /* Sizing is done in JS (fitCharTitle in reader.js): the title is measured and
+     scaled so the single line fits its width, and a name too long for one
+     line at a readable size wraps (.gen-title-wrap). The font-size below is
+     only a pre-JS fallback; render.js marks a very long name to wrap from
+     the start so it never pushes the page sideways before the JS runs. */
   white-space: nowrap;
   font-size: clamp(2rem, calc(110cqi / var(--nch, 8)), 9rem);
   letter-spacing: .04em; line-height: .98;
   margin: 2px 0 4px; text-shadow: 0 4px 18px rgba(0,0,0,.7), 0 2px 4px rgba(0,0,0,.5);
 }
+.gen-title.gen-title-wrap { white-space: normal; text-wrap: balance; }
 /* Header-less script titles (script-view) don't run the JS title-fitter, so
    they must wrap on their own instead of overflowing the screen on mobile. */
 .script-title-fallback {

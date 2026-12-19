@@ -249,8 +249,9 @@
   /* ── Fit the character title to its width ──
      Glyph widths vary too much between names for a CSS char-count formula to be
      safe (e.g. "MOON" is ~0.76/char, "ENLIGHTENED ONE" ~0.57), so measure the
-     rendered text and scale the font down until the single line fits. Never
-     wraps (white-space:nowrap in CSS); short names stay at the cap. */
+     rendered text and scale the font down until the single line fits; short
+     names stay at the cap. A name that would need to go below a readable
+     size wraps instead (.gen-title-wrap). */
   /* The measuring is done on a hidden copy, never on the title itself. The
      title is white-space:nowrap, so blowing it up to the cap size to measure
      made it wider than a phone screen: the document reflowed around the
@@ -287,13 +288,22 @@
     fitCharTitle._w = vw;
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      el.style.whiteSpace = 'nowrap';
       var maxPx = vw <= 420 ? 66 : vw <= 640 ? 78 : 144;   // "large & in charge", bounded on mobile
+      // A name too long to sit on one line at a readable size wraps instead,
+      // at WRAP_PX. Shrinking it without limit left a sentence-long name
+      // wider than a phone even at the floor, and the nowrap line dragged the
+      // whole page sideways.
+      var minPx = vw <= 640 ? 20 : 30;
+      var wrapPx = vw <= 640 ? 26 : 44;
       var avail = el.clientWidth;                            // block fills its container
       var wide = textWidthAt(el, maxPx);
       var size = (avail && wide > avail)                     // single line overflows → shrink to fit
-        ? Math.max(maxPx * (avail * 0.99) / wide, 14)
+        ? maxPx * (avail * 0.99) / wide
         : maxPx;
+      var wrap = size < minPx;
+      if (wrap) size = wrapPx;
+      el.style.whiteSpace = wrap ? 'normal' : 'nowrap';
+      el.classList.toggle('gen-title-wrap', wrap);
       // Write only when it actually changes: an unchanged font-size is a
       // reflow the page does not need.
       var next = size.toFixed(1) + 'px';
@@ -301,8 +311,8 @@
       // The probe is a copy, so trust it but verify: now that the fitted size
       // is on the real title it can be measured directly and trimmed once.
       // This only ever shrinks, so it can never blow the page out sideways.
-      if (avail && el.scrollWidth > avail) {
-        var exact = Math.max(size * (avail * 0.99) / el.scrollWidth, 14).toFixed(1) + 'px';
+      if (!wrap && avail && el.scrollWidth > avail) {
+        var exact = Math.max(size * (avail * 0.99) / el.scrollWidth, minPx).toFixed(1) + 'px';
         if (el.style.fontSize !== exact) el.style.fontSize = exact;
       }
     }

@@ -1598,7 +1598,7 @@
     var titleName = stripCreatorMark(d.name, splitCreators(d.creator)[0] || '') || d.name || 'Unnamed';
     var nch = Math.max(String(titleName).replace(/\s+/g, ' ').trim().length, 4);
 
-    return '<div class="title-row"><h1 class="gen-title" style="--nch:' + nch + '">' + esc(titleName) + '</h1></div>' +
+    return '<div class="title-row"><h1 class="gen-title' + (nch > 30 ? ' gen-title-wrap' : '') + '" style="--nch:' + nch + '">' + esc(titleName) + '</h1></div>' +
       '<div class="char-layout">' +
       '<section class="char-parchment card">' + almSwitch + parchBody +
       (jinxMode === 'dropdown' ? jinxDrop : '') +

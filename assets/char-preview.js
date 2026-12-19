@@ -49,9 +49,12 @@
       'window.__cpEmb=function(){try{parent.mountEmblemGallery(document);' +
         'parent.hydrateEmblems(document);}catch(e){}};window.__cpEmb();' +
       'window.__cpFit=function(){var e=document.querySelector(".gen-title");if(!e)return;' +
-        'e.style.whiteSpace="nowrap";var vw=window.innerWidth||800,m=vw<=420?66:vw<=640?78:144;' +
+        'e.style.whiteSpace="nowrap";e.classList.remove("gen-title-wrap");' +
+        'var vw=window.innerWidth||800,m=vw<=420?66:vw<=640?78:144,lo=vw<=640?20:30;' +
         'e.style.fontSize=m+"px";var a=e.clientWidth;' +
-        'if(a&&e.scrollWidth>a){e.style.fontSize=Math.max(m*(a*0.99)/e.scrollWidth,14).toFixed(1)+"px";}};' +
+        'if(a&&e.scrollWidth>a){var s=m*(a*0.99)/e.scrollWidth;' +
+        'if(s<lo){e.style.whiteSpace="normal";e.classList.add("gen-title-wrap");s=vw<=640?26:44;}' +
+        'e.style.fontSize=s.toFixed(1)+"px";}};' +
       'window.addEventListener("resize",window.__cpFit);' +
       'if(document.fonts&&document.fonts.ready)document.fonts.ready.then(window.__cpFit);' +
       '<\/scr' + 'ipt>';
