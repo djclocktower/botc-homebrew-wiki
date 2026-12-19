@@ -147,6 +147,7 @@
     return {
       kind: 'custom', json: entries,
       name: (got.meta && got.meta.name) || name || 'Custom script', author: (got.meta && got.meta.author) || '',
+      logo: (got.meta && got.meta.logo) || '',
       roles: got.roles.map(wrap), fabled: got.fabled.map(wrap)
     };
   }
@@ -160,7 +161,7 @@
         try { slugs = JSON.parse(localStorage.getItem('botc_script')) || []; } catch (e) {}
         var meta = {};
         try { meta = JSON.parse(localStorage.getItem('botc_script_meta')) || {}; } catch (e) {}
-        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '',
+        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', theme: meta.theme || null,
           nightOrder: meta.nightOrder || null, jinxEdits: meta.jinxEdits || null }, slugs);
       });
     }
@@ -176,6 +177,7 @@
         if (!row && !(full && full.characters)) throw new Error('That script is not on the wiki.');
         row = row || full;
         return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
+          logo: (full && (full.logo || full.header)) || row.logo || row.header || '', theme: (full && full.theme) || null,
           nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters);
       });
     }
@@ -259,11 +261,22 @@
     next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
     seal: svg(12, '<path d="M10 1l6.4 2.6L19 10l-2.6 6.4L10 19l-6.4-2.6L1 10l2.6-6.4z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/>')
   };
-  /* The wiki's own mark for this tool: a keyhole in an eight-sided seal. The
-     small seal in the sheets' dividers is the same shape. */
-  var CREST = '<svg class="gm-crest" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="currentColor">' +
-    '<path stroke-width="2.4" d="M60 5l39 16 16 39-16 39-39 16-39-16L5 60l16-39z"/><path stroke-width="1" d="M60 14l32.500 13.500L106 60 92.500 92.500 60 106 27.500 92.500 14 60l13.500-32.500z"/></g>' +
-    '<path fill="currentColor" d="M60 34a14 14 0 0 1 8 25.500L73 88H47l5-28.500A14 14 0 0 1 60 34z"/></svg>';
+  /* The clock hand of a vote: a spade tip, scrolls either side of the shaft,
+     a ring, more scrolls and a lozenge. Drawn pointing up, 80 by 400. */
+  var HAND = (function () {
+    var half = '<path d="M40 74C22 68 8 80 12 96c3 13 20 15 23 3 2-8-7-12-11-6"/>' +
+      '<path d="M40 150C16 146 2 166 9 184c6 15 27 15 28 0 1-10-11-13-14-5"/>' +
+      '<path d="M40 150c-9 10-22 6-22-4"/>' +
+      '<path d="M40 214c-14-9-27 0-24 12 2 9 14 10 16 2 1-5-4-7-7-4"/>' +
+      '<path d="M40 262c-10 2-16 12-12 20 3 6 11 5 11-1"/>' +
+      '<path d="M40 330c-8-6-17-2-16 6 1 6 8 7 10 2"/>';
+    return '<svg viewBox="0 0 80 400" preserveAspectRatio="none" aria-hidden="true"><g fill="currentColor">' +
+      '<path fill-rule="evenodd" d="M40 0c5 20 20 30 20 46 0 13-11 19-20 10-9 9-20 3-20-10C20 30 35 20 40 0zm0 22c-3 9-9 14-9 22 0 5 5 7 9 2 4 5 9 3 9-2 0-8-6-13-9-22z"/>' +
+      '<path d="M38 54h4l2.500 346h-9z"/><path fill-rule="evenodd" d="M40 106a14 14 0 1 1 0 28 14 14 0 0 1 0-28zm0 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/>' +
+      '<path d="M40 288l9 15-9 15-9-15z"/><circle cx="40" cy="238" r="5"/><circle cx="40" cy="352" r="4"/></g>' +
+      '<g fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round">' + half +
+      '<g transform="translate(80 0) scale(-1 1)">' + half + '</g></g></svg>';
+  })();
   var CLOCK = '<svg class="gm-clock" viewBox="0 0 100 100" aria-hidden="true"><g stroke="currentColor" fill="none">' +
     '<circle cx="50" cy="50" r="46" stroke-width="2"/>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (k) {
       return '<path stroke-width="' + (k % 3 ? 1.6 : 3.4) + '" d="M50 8v' + (k % 3 ? 7 : 11) + '" transform="rotate(' + k * 30 + ' 50 50)"/>';
@@ -312,6 +325,31 @@
   var sweep = null;                      // {k, timer}: the clock hand going round a vote
   function wide() { return $('gm-app').clientWidth >= 900; }
 
+  var WIKI_LOGO = ROOT + 'assets/logo/hero.webp';
+  function logoSrc(v) {
+    if (Array.isArray(v)) v = v[0];
+    if (typeof v !== 'string' || !v) return '';
+    if (/^https:\/\//i.test(v)) return v;
+    return /^[a-z0-9][\w\-./]*\.(png|jpe?g|webp|gif)$/i.test(v) && v.indexOf('..') < 0 ? ROOT + 'assets/' + v.replace(/^assets\//, '') : '';
+  }
+  /* The field takes the colour of the script being played: its theme's
+     background or accent, an edition's own colour, else the wiki's purple.
+     Always dark, whatever the colour, so tokens and labels read on it. */
+  var EDITION_COLOUR = { tb: '#9b1c1c', bmr: '#b8791a', snv: '#3f3aa8' };
+  function paintField() {
+    var th = script.theme || {};
+    var hex = [th.bgColor, th.accent, th.panel, script.kind === 'edition' ? EDITION_COLOUR[script.id] : '', '#5b2a86']
+      .filter(function (c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); })[0];
+    var r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = Math.round((h * 60 + 360) % 360);
+    var l = (max + min) / 2, sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    sat = Math.round(Math.min(sat, 0.6) * 100);
+    var app = $('gm-app');
+    app.style.setProperty('--gm-field', 'hsl(' + h + ',' + sat + '%,13%)');
+    app.style.setProperty('--gm-damask', 'hsl(' + h + ',' + sat + '%,23%)');
+  }
   var geo = { d: 90 };
   function measure() {
     var app = $('gm-app'), b = $('gm-board');
@@ -384,7 +422,10 @@
         (enough ? btn('assign', 'Assign characters', 'gm-gold') + btn('add', 'Add seat', 'gm-purple') : btn('add', 'Add seat', 'gm-gold')) +
         (n > 2 ? btn('x-shuffle', 'Shuffle seats', enough ? '' : 'gm-purple') : '') + (n ? btn('x-clear', 'Clear all') : '') + '</div>' };
     }
-    return { busy: false, html: CREST + '<div class="gm-script" data-user-content>' + esc(script.name) + '</div>' +
+    // Idle: the script's own logo, or the wiki's with the script's name under it.
+    var own = logoSrc(script.logo);
+    return { busy: false, html: '<img class="gm-logo" src="' + esc(own || WIKI_LOGO) + '" alt="' + (own ? esc(script.name) : '') + '"' + (own ? ' data-own="1"' : '') + '>' +
+      '<div class="gm-script" data-user-content' + (own ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       (t.enough ? '<div class="gm-comp"><span class="gm-c-townsfolk" title="Townsfolk">' + t.townsfolk + '</span><span class="gm-c-outsider" title="Outsiders">' + t.outsider +
         '</span><span class="gm-c-minion" title="Minions">' + t.minion + '</span><span class="gm-c-demon" title="Demons">' + t.demon + '</span>' +
@@ -448,8 +489,9 @@
     if (S.nomination && S.players.length) {
       var to = seatXY(sweep ? sweepOrder()[sweep.k] : S.nomination[1]);
       var hx = to.x - geo.cx, hy = to.y - geo.cy, hl = Math.max(Math.sqrt(hx * hx + hy * hy) - geo.d / 2 - 8, 20);
-      html += '<div class="gm-hand" style="left:' + geo.cx.toFixed(1) + 'px;top:' + (geo.cy - hl).toFixed(1) + 'px;height:' + hl.toFixed(1) +
-        'px;transform:rotate(' + (Math.atan2(hx, -hy) * 180 / Math.PI).toFixed(1) + 'deg)"></div>';
+      var hw = Math.max(hl * 0.2, 22);
+      html += '<div class="gm-hand" style="left:' + (geo.cx - hw / 2).toFixed(1) + 'px;top:' + (geo.cy - hl).toFixed(1) + 'px;width:' + hw.toFixed(1) + 'px;height:' + hl.toFixed(1) +
+        'px;transform:rotate(' + (Math.atan2(hx, -hy) * 180 / Math.PI).toFixed(1) + 'deg)">' + HAND + '</div>';
     }
     var c = centreHTML();
     var cw = Math.max(Math.min(2 * geo.rx - geo.d - 20, 360), 150);
@@ -563,7 +605,7 @@
     el.dataset.id = sheet.id;
     el.scrollTop = top;
   }
-  function draw() { drawBoard(); drawEdges(); }
+  function draw() { paintField(); drawBoard(); drawEdges(); }
 
   /* ── windows ── */
   var lastFocus = null;
@@ -1041,6 +1083,7 @@
   document.addEventListener('error', function (e) {
     var img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.closest || !img.closest('.gm-app, .gm-modal')) return;
+    if (img.dataset.own) { img.removeAttribute('data-own'); img.src = WIKI_LOGO; img.alt = ''; if (img.nextElementSibling) img.nextElementSibling.hidden = false; return; }
     if (img.dataset.fb) { var fb = img.dataset.fb; img.removeAttribute('data-fb'); img.src = fb; }
     else img.style.visibility = 'hidden';
   }, true);

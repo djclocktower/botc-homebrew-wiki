@@ -3913,8 +3913,11 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   ids only, rebuilt against the script on load). Nothing is on the account.
 - **Look**: three earlier looks were rejected; this one follows a study of
   botc.app the owner supplied (2026-12) and he asked for it to be followed
-  completely. Three surfaces: the violet field (the wiki's own `bg-*.webp`,
-  with the top bar's damask as a worn band along the top and bottom), warm
+  completely. Three surfaces: the field, which is the top bar's damask
+  (`ribbon-damask-v2.webp` as a mask, tiled) in the colour of the script
+  being played (`paintField()`: the script's `theme.bgColor`, `accent` or
+  `panel`, an official edition's own colour, else the wiki's purple; only
+  the hue is taken, the field is always dark; the owner's ask), warm
   paper for what carries information (tokens, the sheets), near-black for
   controls that come and go (`--gm-temp`, black 80%). Seat 1 is at twelve
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
@@ -3927,8 +3930,11 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   is the current event** (`centreHTML()`): the setup prompt, a choice in
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
-  the idle crest (a keyhole in an eight-sided seal, the tool's own mark;
-  the same seal is the sheets' divider). **Click map**: nameplate renames,
+  when idle the script's own logo (`logo`, else `header`), or the wiki's logo
+  with the script's name under it (the owner's ask; a logo that will not
+  load falls back the same way). The vote's clock hand is `HAND`, an inline
+  SVG with scrolls (the owner asked for an ornate one). The small
+  eight-sided seal is the sheets' divider. **Click map**: nameplate renames,
   the middle of a disc opens that seat's menu (only what applies now), the
   top of a disc is the shroud, the dashed circle towards the centre adds a
   reminder; every one of them is also in the seat menu, for touch and

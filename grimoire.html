@@ -16,12 +16,13 @@
 <link rel="stylesheet" href="assets/styles.css">
 <link rel="stylesheet" href="assets/header-redesign.css">
 <style>
-/* Grimoire: page-local styles. Three surfaces: a violet field (the wiki's own
-   background sheet), warm paper for what carries information (tokens, the
-   sheets from the right edge), and near-black for controls that come and go.
-   The same in the light and dark themes, so every colour is a --gm-* value. */
+/* Grimoire: page-local styles. Three surfaces: a damask field in the colour
+   of the script being played, warm paper for what carries information
+   (tokens, the sheets from the right edge), and near-black for controls that
+   come and go. The same in the light and dark themes, so every colour is a
+   --gm-* value. */
 .gm-app, .gm-modal, .gm-toast, .gm-loading, .gm-credit {
-  --gm-field: #3a1f4d /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
+  --gm-field: #2a1538 /*keep*/; --gm-damask: #4a2a61 /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
   --gm-hi: #e5bc77 /*keep*/; --gm-gold: #ffc240 /*keep*/; --gm-goldlo: #805700 /*keep*/; --gm-goldhi: #ffe29a /*keep*/;
   --gm-purple: #5a2d82 /*keep*/; --gm-purplelo: #2f1548 /*keep*/; --gm-purplehi: #8a5cb4 /*keep*/;
   --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #000000 /*keep*/;
@@ -35,24 +36,24 @@
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .gm-loading { text-align: center; color: var(--gm-text); padding: 60px 16px; }
 .gm-app {
-  position: relative; overflow: hidden; height: calc(100svh - 60px); min-height: 520px; color: var(--gm-text);
-  background: var(--gm-field) url('assets/bg-wide.webp') center / cover no-repeat;
+  position: relative; isolation: isolate; overflow: hidden; height: calc(100svh - 60px); min-height: 520px; color: var(--gm-text);
+  background: var(--gm-field); transition: background-color .6s ease-in-out;
   user-select: none; -webkit-user-select: none;
 }
-@media (max-width: 700px) { .gm-app { background-image: url('assets/bg-m.webp'); } }
-/* Night: the field goes blue-black; tokens and paper stay as bright as by day. */
+/* The field is the top bar's damask, in the colour of the script being
+   played (grimoire.js sets --gm-field and --gm-damask from it). */
 .gm-app::before {
-  content: ''; position: absolute; inset: 0; background: var(--gm-nightwash); opacity: 0; pointer-events: none;
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--gm-damask); transition: background-color .6s ease-in-out;
+  -webkit-mask: url('assets/topbar/ribbon-damask-v2.webp') -180px 0 / 3180px 210px repeat;
+  mask: url('assets/topbar/ribbon-damask-v2.webp') -180px 0 / 3180px 210px repeat;
+}
+/* Night: the field goes blue-black; tokens and paper stay as bright as by day. */
+.gm-app::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; background: var(--gm-nightwash); opacity: 0; pointer-events: none;
   transition: opacity .6s ease-in-out;
 }
-.gm-app.gm-night::before { opacity: 1; }
-/* Worn ornament along the top and bottom edges. */
-.gm-app::after {
-  content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; opacity: .16;
-  background: var(--gm-hi);
-  -webkit-mask: url('assets/topbar/ribbon-damask-v2.webp') left top / auto 30px repeat-x, url('assets/topbar/ribbon-damask-v2.webp') left bottom / auto 30px repeat-x;
-  mask: url('assets/topbar/ribbon-damask-v2.webp') left top / auto 30px repeat-x, url('assets/topbar/ribbon-damask-v2.webp') left bottom / auto 30px repeat-x;
-}
+.gm-app.gm-night::after { opacity: 1; }
 .gm-app :focus-visible, .gm-modal :focus-visible { outline: 2px solid var(--gm-gold); outline-offset: 2px; }
 
 /* controls */
@@ -140,6 +141,7 @@
 .gm-n {
   position: absolute; top: 2%; min-width: 19px; height: 19px; padding: 0 3px; line-height: 19px; border-radius: 50%;
   font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-weight: 700; font-size: .72rem; color: var(--gm-white); pointer-events: none; z-index: 2;
+  box-shadow: 0 0 0 1.5px var(--gm-paper);
 }
 .gm-n1 { left: -5px; background: var(--gm-good); }
 .gm-n2 { right: -5px; background: var(--gm-evil); }
@@ -170,16 +172,16 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-rem-add { background: none; border: 1px dashed var(--gm-hi); color: var(--gm-hi); opacity: .55; filter: none; }
 .gm-rem-add:hover, .gm-rem-add:focus-visible { opacity: 1; background: var(--gm-temp); }
 .gm-hand {
-  position: absolute; width: 26px; margin-left: -13px; background: var(--gm-hi); pointer-events: none; z-index: 1;
-  transform-origin: 50% 100%; clip-path: polygon(50% 0, 100% 34%, 62% 30%, 56% 52%, 44% 52%, 38% 30%, 0 34%);
-  transition: transform .5s ease-in-out; filter: drop-shadow(0 0 4px var(--gm-shade));
+  position: absolute; color: var(--gm-hi); pointer-events: none; z-index: 1;
+  transform-origin: 50% 100%; transition: transform .5s ease-in-out; filter: drop-shadow(0 2px 3px var(--gm-shade));
 }
+.gm-hand svg { display: block; width: 100%; height: 100%; }
 /* The centre belongs to whatever is happening now. */
 .gm-centre { position: absolute; transform: translate(-50%, -50%); text-align: center; z-index: 4; }
 .gm-centre.idle { pointer-events: none; z-index: 0; }
 .gm-centre.busy { background: var(--gm-temp); border: 1px solid var(--gm-line); box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; }
-.gm-crest { display: block; width: min(46%, 150px); margin: 0 auto 6px; color: var(--gm-hi); opacity: .32; }
-.gm-centre.busy .gm-crest { display: none; }
+.gm-logo { display: block; max-width: min(78%, 260px); max-height: min(24vh, 190px); width: auto; height: auto; margin: 0 auto 6px; object-fit: contain; filter: drop-shadow(0 3px 5px var(--gm-shade)); }
+.gm-script[hidden] { display: none; }
 .gm-script { font-family: 'Dumbledor2', serif; font-size: clamp(1.05rem, 2.6vw, 1.9rem); line-height: 1.05; letter-spacing: .04em; color: var(--gm-hi); overflow-wrap: anywhere; }
 .gm-by { font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: .9rem; color: var(--gm-dim); overflow-wrap: anywhere; }
 .gm-comp { display: inline-flex; justify-content: center; gap: 12px; margin-top: 6px; padding: 1px 10px; background: var(--gm-black); font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-weight: 700; font-size: 1.15rem; }
@@ -353,7 +355,7 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-centre .gm-btn { font-size: .88rem; padding: 6px 9px; min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gm-app::before, .gm-paper, .gm-tray, .gm-hand { transition: none; }
+  .gm-app, .gm-app::before, .gm-app::after, .gm-paper, .gm-tray, .gm-hand { transition: none; }
 }
 </style>
 </head>
