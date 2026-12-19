@@ -3911,8 +3911,19 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   players; a character the new script lacks leaves its seat.
 - **The game is kept in the browser** (localStorage `botc_grimoire`, role
   ids only, rebuilt against the script on load). Nothing is on the account.
-- **Look**: page-local CSS in grimoire.html (`gm-*`), parchment tokens drawn
-  in CSS, no Town Square artwork or fonts (theirs were licensed to them).
+- **Look**: the owner rejected a parchment-and-buttons first version and
+  asked for it "much closer to botc.app" (2026-12): a dark table filling the
+  screen, tokens as the official ones are printed, dark windows. Page-local
+  CSS in grimoire.html (`gm-*`); it is the same in both themes, so every
+  colour is a `--gm-*` value marked `/*keep*/`. **The token art is the Token
+  Tool's own**, in 300px copies under `assets/grimoire/` (frame, first-night
+  and other-night leaves, one top-leaf picture per reminder count up to six,
+  the setup flower, the reminder token), each a full-token layer made by
+  calling deco.py's own placing functions on an empty canvas, so they sit
+  where a printed token has them. `tokenHTML()` stacks them and curves the
+  name along the bottom on the shared `#gm-arc` SVG path. The files are
+  cached for a year: a changed picture takes a new `-v2` name. Nothing of
+  Town Square's own artwork or fonts is used (licensed to them).
   Seats are placed on an ellipse and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle.
   Every question is an in-page window (`ask()`, `sure()`), never

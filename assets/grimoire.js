@@ -252,10 +252,23 @@
     return '<img class="' + (cls || 'gm-ticon') + '" src="' + esc(role.icon) + '" alt="" decoding="async"' +
       (role.fallback ? ' data-fb="' + esc(role.fallback) + '"' : '') + '>';
   }
+  /* A token as the official ones are printed: the frame, a leaf on the left
+     if it acts on the first night and on the right if it acts on other
+     nights, a leaf along the top per reminder, the flower if it changes the
+     setup, and the name curved along the bottom edge. The art is the Token
+     Tool's, in small copies (assets/grimoire/, made from assets/tokens/). */
+  var ART = ROOT + 'assets/grimoire/';
+  function leaf(name) { return '<img class="gm-leaf" src="' + ART + 'leaf-' + name + '-v1.webp" alt="" decoding="async">'; }
   function tokenHTML(role, hidden) {
     if (hidden || !role) return '<span class="gm-tface gm-blank"></span>';
-    return '<span class="gm-tface ' + esc(role.team) + '">' + iconImg(role) +
-      '<span class="gm-tname">' + esc(role.name) + '</span></span>';
+    var n = Math.min(role.reminders.length, 6);
+    var len = Math.max(String(role.name).length, 1);
+    var size = Math.max(8.5, Math.min(17, 300 / len));
+    return '<span class="gm-tface">' +
+      (role.firstNight ? leaf('first') : '') + (role.otherNight ? leaf('other') : '') +
+      (n ? leaf('top' + n) : '') + (role.setup ? leaf('setup') : '') + iconImg(role) +
+      '<svg class="gm-tsvg" viewBox="0 0 150 150" aria-hidden="true"><text font-size="' + size.toFixed(1) +
+      '"><textPath href="#gm-arc" startOffset="50%" text-anchor="middle">' + esc(role.name) + '</textPath></text></svg></span>';
   }
   function reminderIcon(rem) {
     var role = byId[rem.role];
@@ -270,18 +283,18 @@
   function measure() {
     var b = $('gm-board');
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
-    var name = 30, d = Math.min(Math.min(W, H) * 0.24, 150), rx, ry;
+    var name = 30, d = Math.min(Math.min(W, H) * 0.3, 190), rx, ry;
     // Shrink the tokens until no seat (token plus name plate) touches its
     // neighbour: side by side they need the plate's width, stacked they need
     // the token and the plate.
     for (var tries = 0; tries < 40; tries++) {
-      ry = Math.max((H - d - name) / 2 - 6, 10);
+      ry = Math.max((H - d - name) / 2 - 12, 10);
       rx = Math.max(Math.min((W - d * 1.3) / 2 - 4, ry * 1.7), 10);
       var fits = true;
       for (var i = 0; i < n && fits && n > 1; i++) {
         var a1 = 2 * Math.PI * i / n, a2 = 2 * Math.PI * (i + 1) / n;
         var dx = Math.abs(rx * (Math.sin(a2) - Math.sin(a1))), dy = Math.abs(ry * (Math.cos(a2) - Math.cos(a1)));
-        if (dx < d * 1.34 && dy < d + name) fits = false;
+        if (dx < d * 1.12 && dy < d + name) fits = false;
       }
       if (fits || d <= 40) break;
       d *= 0.95;
@@ -321,12 +334,12 @@
         '</button>' +
         (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" title="First night">' + n.first + '</span>' : '') +
         (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" title="Other nights">' + n.other + '</span>' : '') +
-        '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '"><span data-user-content>' + esc(p.name) + '</span>' +
-        (p.pronouns ? '<small data-user-content>' + esc(p.pronouns) + '</small>' : '') + '</button></div>';
+        '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
+        (p.pronouns ? '<small data-user-content>' + esc(p.pronouns) + '</small>' : '') + '</span></button></div>';
       if (!grim) return;
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-      var rs = Math.max(26, geo.d * 0.44);
+      var rs = Math.max(30, geo.d * 0.5);
       var room = Math.max(len - geo.d / 2 - rs * 0.6 - Math.max(dy / len, 0) * 34, rs);
       var step = Math.min(rs * 1.04, room / (p.reminders.length + 1));
       function spot(k) {
@@ -338,20 +351,21 @@
         html += '<button type="button" class="gm-rem" style="' + spot(k) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
           '" title="Remove">' + reminderIcon(rem) + '<span data-user-content>' + esc(rem.name) + '</span></button>';
       });
-      html += '<button type="button" class="gm-rem gm-rem-add" style="' + spot(p.reminders.length) + '" data-act="addrem" data-i="' + i +
+      html += '<button type="button" class="gm-rem gm-rem-add" style="' + spot(p.reminders.length).replace(/width:[\d.]+px$/, 'width:' + (rs * 0.5).toFixed(1) + 'px') + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder">' + ICON.plus + '</button>';
     });
     var t = L.teams(S.players);
     html += '<div class="gm-centre"><div class="gm-script" data-user-content>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
-      (S.players.length ? '<div class="gm-counts">' + S.players.length + ' players · ' + t.alive + ' alive · ' + t.votes + ' votes</div>' : '') +
-      (t.enough ? '<div class="gm-comp"><b class="townsfolk">' + t.townsfolk + '</b><b class="outsider">' + t.outsider +
-        '</b><b class="minion">' + t.minion + '</b><b class="demon">' + t.demon + '</b>' +
-        (t.traveller ? '<b class="traveller">' + t.traveller + '</b>' : '') + '</div>'
-        : '<div class="gm-counts">' + (S.players.length ? 'Add more players.' : 'Add players to begin.') + '</div>') +
-      '<div class="gm-phase">' + (S.isNight ? 'Night' : 'Day') + '</div></div>';
+      (S.players.length ? '<div class="gm-counts"><span><b>' + S.players.length + '</b> players</span><span><b>' + t.alive +
+        '</b> alive</span><span><b>' + t.votes + '</b> votes</span></div>' : '') +
+      (t.enough ? '<div class="gm-comp"><b class="gm-c-townsfolk" title="Townsfolk">' + t.townsfolk + '</b><b class="gm-c-outsider" title="Outsiders">' + t.outsider +
+        '</b><b class="gm-c-minion" title="Minions">' + t.minion + '</b><b class="gm-c-demon" title="Demons">' + t.demon + '</b>' +
+        (t.traveller ? '<b class="gm-c-traveller" title="Travellers">' + t.traveller + '</b>' : '') + '</div>'
+        : '<div class="gm-counts">' + (S.players.length ? 'Add more players' : 'Add players to begin') + '</div>') +
+      (S.isNight ? '<div class="gm-phase">Night</div>' : '') + '</div>';
     $('gm-board').innerHTML = html;
-    $('gm-board').classList.toggle('gm-night', S.isNight);
+    $('gm-app').classList.toggle('gm-night', S.isNight);
   }
   function drawBars() {
     var bar = $('gm-status'), html = '';
@@ -401,8 +415,8 @@
       return '<button type="button" class="gm-token gm-small" data-act="unfable" data-i="' + i + '" title="Remove">' + tokenHTML(r) + '</button>';
     }).join('') + '<button type="button" class="gm-token gm-small gm-add" data-act="fable" aria-label="Add a Fabled">' + ICON.plus + '</button></div></section>';
     var found = S.isPublic ? [] : jinxes(inPlay());
-    if (found.length) html += '<section class="gm-panel gm-wide"><h2>Jinxes in play</h2><ul class="gm-jinx">' + jinxHTML(found) + '</ul></section>';
     $('gm-panels').innerHTML = html;
+    $('gm-jinxes').innerHTML = found.length ? '<section class="gm-panel"><h2>Jinxes in play</h2><ul class="gm-jinx">' + jinxHTML(found) + '</ul></section>' : '';
   }
   function draw() { drawBoard(); drawBars(); drawPanels(); }
 
@@ -508,7 +522,6 @@
         '<div class="gm-grid">' + mine.map(function (e) {
           return '<button type="button" class="gm-pick' + (e.selected ? ' on' : '') + '" data-act="sel" data-id="' + esc(e.role.id) +
             '" title="' + esc(e.role.ability) + '"><span class="gm-token gm-small">' + tokenHTML(e.role) + '</span>' +
-            (e.role.setup ? '<span class="gm-setup" title="Changes the setup">!</span>' : '') +
             (e.selected > 1 ? '<span class="gm-times">x' + e.selected + '</span>' : '') + '</button>';
         }).join('') + '</div>';
     }).join('');
