@@ -3911,22 +3911,44 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   players; a character the new script lacks leaves its seat.
 - **The game is kept in the browser** (localStorage `botc_grimoire`, role
   ids only, rebuilt against the script on load). Nothing is on the account.
-- **Look**: the owner rejected a parchment-and-buttons first version and
-  asked for it "much closer to botc.app" (2026-12): a table filling the
-  screen, tokens as the official ones are printed, dark controls and
-  windows. The table is the parchment sheet (the owner's ask after a dark
-  one; ink text on it comes from the `.gm-board` colour overrides). Page-local
-  CSS in grimoire.html (`gm-*`); it is the same in both themes, so every
+- **Look**: three earlier looks were rejected; this one follows a study of
+  botc.app the owner supplied (2026-12) and he asked for it to be followed
+  completely. Three surfaces: the violet field (the wiki's own `bg-*.webp`,
+  with the top bar's damask as a worn band along the top and bottom), warm
+  paper for what carries information (tokens, the sheets), near-black for
+  controls that come and go (`--gm-temp`, black 80%). Seat 1 is at twelve
+  o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
+  Nights; a press opens the short index, a second the full sheet, a third
+  closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk
+  and Dawn. **Left edge**: Bluffs and Fabled trays. Top left is the view
+  (Grimoire / Town Square, which draws clock faces and nothing private), top
+  right the menu, bottom right the phase (`S.day` + `S.isNight`:
+  Setup, First Night, First Day, Night 2…) and the alive count. **The centre
+  is the current event** (`centreHTML()`): the setup prompt, a choice in
+  progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
+  votes", Start sends the clock hand round a seat a second, Mark, Close), or
+  the idle crest (a keyhole in an eight-sided seal, the tool's own mark;
+  the same seal is the sheets' divider). **Click map**: nameplate renames,
+  the middle of a disc opens that seat's menu (only what applies now), the
+  top of a disc is the shroud, the dashed circle towards the centre adds a
+  reminder; every one of them is also in the seat menu, for touch and
+  keyboard. Pickers are dark windows: 64px tokens, a halo in the team's
+  colour on a selected one, counts per team down the left, tabs and a search
+  box (`openPicker()`). Type: Dumbledor2 for short titles and buttons, IM
+  Fell English for prompts, Trade Gothic 16/21 for rules text. Square
+  corners and flat fills as everywhere on the wiki: a pressable control gets
+  a 1px light top edge and a 3px dark bottom edge instead of a gradient.
+  Escape closes the newest thing; reduced motion switches at once.
+  Page-local CSS in grimoire.html (`gm-*`); the same in both themes, so every
   colour is a `--gm-*` value marked `/*keep*/`. **The token art is the Token
   Tool's own**, in 300px copies under `assets/grimoire/` (frame, first-night
   and other-night leaves, one top-leaf picture per reminder count up to six,
   the setup flower, the reminder token), each a full-token layer made by
-  calling deco.py's own placing functions on an empty canvas, so they sit
-  where a printed token has them. `tokenHTML()` stacks them and curves the
-  name along the bottom on the shared `#gm-arc` SVG path. The files are
-  cached for a year: a changed picture takes a new `-v2` name. Nothing of
-  Town Square's own artwork or fonts is used (licensed to them).
-  Seats are placed on an ellipse and shrunk until none touches its
+  calling deco.py's own placing functions on an empty canvas. `tokenHTML()`
+  stacks them and curves the name along the bottom on the shared `#gm-arc`
+  SVG path. The files are cached for a year: a changed picture takes a new
+  `-v2` name. Nothing of Town Square's or botc.app's own artwork or fonts is
+  used. Seats are placed on an ellipse and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle.
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
