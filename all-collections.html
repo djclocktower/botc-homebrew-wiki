@@ -76,13 +76,10 @@
             title="Curata: collections the wiki admins have picked out.">Curata only</button>
         </div>
       </div>
-      <!-- Your saved collections (assets/favorites.js). Shown only once you
-           have saved one; logged-out readers never see it. -->
+      <!-- Your favorite lists (assets/favorites.js). Shown only once a
+           collection is on one; logged-out readers never see it. -->
       <div class="filter-group" hidden><span class="filter-group-label">Saved</span>
-        <div class="filter-chips">
-          <button type="button" class="filter-chip filter-chip-fav" id="fc-fav"
-            title="Collections you added to your favorites.">Favorites</button>
-        </div>
+        <div class="filter-chips"><span class="fc-favs" id="fc-favs" hidden></span></div>
       </div>
     </div>
   </div>
@@ -158,20 +155,20 @@
         return (a.coll.displayName||'').localeCompare(b.coll.displayName||'');
       });
 
-      var curataOnly = false, favOnly = false, FAV = {};
+      var curataOnly = false, FAVST = {}, FAVDATA = null;
       function draw(){
         var rows = SHOWN.filter(function(x){
           if (curataOnly && !x.coll.curata) return false;
           // Saved collections are keyed on the PK slug; a legacy row's kebab
           // id can differ from it, so either matches.
-          if (favOnly && !(FAV[x.coll.slug] || FAV[x.coll.id])) return false;
+          if (FAVDATA && !window.Favorites.passes(FAVST, collList(FAVDATA, x.coll))) return false;
           return true;
         });
         grid.innerHTML = rows.map(function(x){
           var coll = x.coll;
           return collectionTileHTML(coll.displayName || coll.slug, coll.id || coll.slug,
             x.count, x.icons, coll.header||'', coll.tagline||'', coll);
-        }).join('') || ((curataOnly || favOnly)
+        }).join('') || ((curataOnly || Object.keys(FAVST).length)
           ? '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No collections match those filters.</p>'
           : '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No collections yet. <a href="publish-collection" style="color:var(--fg-7fb2e6)">Create the first one →</a></p>');
       }
@@ -190,27 +187,39 @@
           toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
       }
-      // Favorites: mounted once the reader's saved list arrives
-      // (assets/favorites.js); the chip and its group stay hidden until one
-      // of these collections is in it. ?favorites=1 opens the page on it.
-      if (window.Favorites) {
-        window.Favorites.lists().then(function(fav){
-          FAV = {};
-          ((fav && fav.collections) || []).forEach(function(s){ FAV[s] = true; });
-          ((fav && fav.collectionIds) || []).forEach(function(s){ FAV[s] = true; });
-          var n = SHOWN.filter(function(x){ return FAV[x.coll.slug] || FAV[x.coll.id]; }).length;
-          var fb = document.getElementById('fc-fav');
-          if (!fb || !n) return;
-          fb.closest('.filter-group').hidden = false;
-          fb.innerHTML = window.Favorites.heartSVG() + ' Favorites (' + n + ')';
-          showBar();
-          fb.addEventListener('click', function(){
-            favOnly = !favOnly;
-            fb.classList.toggle('active', favOnly);
-            draw();
-          });
-          if (/[?&]favorites=1(&|$)/.test(location.search)) fb.click();
+      // Saved collections are keyed on the PK slug; a legacy row's kebab
+      // id can differ from it, so either answers.
+      function collList(d, coll){
+        var at = window.Favorites.listOf(d, 'collection', coll.slug);
+        return at !== -1 ? at : window.Favorites.listOf(d, 'collection', coll.id);
+      }
+      // Favorite lists: drawn once the reader's lists arrive
+      // (assets/favorites.js); the chips and their group stay hidden until
+      // one of these collections is on a list. ?favorites=1 opens the page
+      // on Favorites.
+      var favBox = document.getElementById('fc-favs');
+      if (window.Favorites && window.Favorites.listChips && favBox) {
+        var favChips = window.Favorites.listChips(favBox, {
+          state: function(){ return FAVST; },
+          load: function(){ return window.Favorites.lists().then(function(d){ FAVDATA = d; return d; }); },
+          count: function(d, id){
+            return SHOWN.filter(function(x){ return collList(d, x.coll) === id; }).length;
+          },
+          onPick: draw
         });
+        var favOpened = false;
+        var favLoad = function(){
+          favChips.refresh().then(function(r){
+            favBox.closest('.filter-group').hidden = !r.any;
+            if (r.any) showBar();
+            if (!favOpened && r.any && /[?&]favorites=1(&|$)/.test(location.search) && favBox.querySelector('[data-fav-list="0"]')) {
+              favOpened = true; FAVST[0] = 1; favChips.paint(); r.active = true;
+            }
+            if (r.was || r.active) draw();
+          });
+        };
+        favLoad();
+        window.Favorites.onChange(favLoad);
       }
 
       // The chip only appears once something has actually been given the

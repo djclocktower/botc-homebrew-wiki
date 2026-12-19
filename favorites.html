@@ -42,6 +42,20 @@
     color:var(--parch-fg); overflow-wrap:anywhere; }
   .fav-tile-meta { display:block; font-size:.78rem; color:var(--fg-ece1c8-a65); margin-top:3px; }
   .fav-via { margin-top:34px; }
+  /* The lists: one tab each, square and flat like the filter chips. */
+  .fav-lists { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:0 0 24px; }
+  .fav-list-tab, .fav-list-act {
+    font-family:'Roboto',sans-serif; font-size:.85rem; letter-spacing:.03em; cursor:pointer;
+    background:var(--bg-140712-a42); color:var(--fg-ece1c8-a92);
+    border:1px solid var(--bd-ece1c8-a22); border-radius:0; padding:6px 12px;
+    touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+  }
+  .fav-list-tab:hover, .fav-list-act:hover { border-color:var(--bd-ece1c8-a40); }
+  .fav-list-tab.on { background:var(--parch-fg); color:var(--maroon); border-color:var(--parch-fg); }
+  .fav-list-n { opacity:.7; margin-left:4px; }
+  .fav-list-act { background:none; }
+  .fav-list-input { font:inherit; font-size:.85rem; padding:5px 8px; border-radius:0;
+    border:1px solid var(--parch-fg); background:var(--bg-fffdf8); color:var(--maroon); width:12em; }
 </style>
 </head>
 <body>
@@ -97,6 +111,8 @@
     </div>
     <div id="favs" style="display:none">
       <p class="fav-count" id="fav-count"></p>
+      <div class="fav-lists" id="fav-lists"></div>
+      <p class="fav-empty" id="list-empty" style="display:none">Nothing on this list yet.</p>
       <div id="other-favs"></div>
       <div id="char-section" style="display:none">
         <h2 class="type-header">Characters you saved</h2>
@@ -108,8 +124,8 @@
       <div id="via-section" class="fav-via" style="display:none">
         <h2 class="type-header">On your saved scripts &amp; collections</h2>
         <div class="type-rule"></div>
-        <p class="fav-section-note">The <strong>Favorites</strong> filter on
-          <a href="all-characters?favorites=1" style="color:var(--fg-9fc4ee)">All Characters</a> and in the Script Builder includes these too.</p>
+        <p class="fav-section-note">The list's filter on
+          <a href="all-characters" style="color:var(--fg-9fc4ee)">All Characters</a> and in the Script Builder includes these too.</p>
         <div id="via-grid"></div>
       </div>
     </div>
@@ -168,74 +184,179 @@
       window.Favorites.me().then(function (m) { show(m ? 'error' : 'gate'); });
     }
     if (!window.Favorites) { hide('loading'); show('error'); return; }
-    window.Favorites.expanded()
-      .then(function (fav) {
-        if (!fav) { failed(); return; }
-        var items = fav.items || { characters: [], scripts: [], collections: [] };
-        var total = (fav.characters || []).length + (fav.scripts || []).length + (fav.collections || []).length;
-        hide('loading');
-        if (!total) { show('empty'); return; }
-        show('favs');
-        $('fav-count').textContent = total + ' favorite' + (total === 1 ? '' : 's');
+    var F = window.Favorites;
 
-        var others = items.scripts.map(function (d) { return tile(d, 's/' + encodeURIComponent(d.slug), 'Script'); })
-          .concat(items.collections.map(function (d) { return tile(d, 'collection/' + encodeURIComponent(d.key || d.slug), 'Collection'); }));
-        if (others.length) {
-          $('other-favs').innerHTML =
-            '<h2 class="type-header">Scripts &amp; collections</h2>' +
-            '<div class="type-rule"></div>' +
-            '<div class="fav-tiles">' + others.join('') + '</div>';
-        }
+    // The character cards are the public feed, read once. If it fails, the
+    // tiles still stand; the card sections say so instead of the page
+    // turning into a log-in prompt. The official characters a reader saved
+    // are not in the feed.
+    var FEED = null;
+    function feed() {
+      if (!FEED) FEED = Promise.all([BotcData.json('characters.json?fields=grid'), BotcData.officials()])
+        .then(function (r) { return r[1].concat(r[0]); })
+        .catch(function () { FEED = null; return null; });
+      return FEED;
+    }
 
-        var direct = {};
-        (fav.characters || []).forEach(function (s) { direct[s] = true; });
-        var admitted = {};
-        (fav.characterSlugs || []).forEach(function (s) { admitted[s] = true; });
+    var current = null;   // the list on show
+    function counts(items) {
+      var n = {};
+      ['characters', 'scripts', 'collections'].forEach(function (k) {
+        (items[k] || []).forEach(function (d) { n[d.list || 0] = (n[d.list || 0] || 0) + 1; });
+      });
+      return n;
+    }
 
-        // The cards are the public feed. If it fails, the list above it still
-        // stands; the card sections say so instead of the page turning into
-        // a log-in prompt.
-        // The official characters a reader saved are not in the feed.
-        return Promise.all([BotcData.json('characters.json?fields=grid'), BotcData.officials()])
-          .then(function (r) { return r[1].concat(r[0]); }).catch(function () {
+    /* The tabs. A double click on one of the reader's own lists renames it
+       where it stands; "+ New list" turns into a box the same way. */
+    function inlineBox(where, value, onDone) {
+      var input = document.createElement('input');
+      input.type = 'text'; input.className = 'fav-list-input';
+      input.maxLength = 40; input.value = value || '';
+      input.setAttribute('aria-label', 'List name');
+      where.replaceWith(input);
+      input.focus(); input.select();
+      var done = false;
+      function finish(save) {
+        if (done) return; done = true;
+        var v = input.value.trim();
+        onDone(save && v && v !== value ? v : null, input);
+      }
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener('blur', function () { finish(true); });
+    }
+    function fail(err) { alert((err && err.message) || 'Could not update your lists.'); reload(); }
+    function drawTabs(fav) {
+      var lists = F.listsIn(fav), n = counts(fav.items || {});
+      var bar = $('fav-lists');
+      bar.innerHTML = lists.map(function (l) {
+        return '<button type="button" class="fav-list-tab' + (l.id === current ? ' on' : '') + '" data-list="' + l.id + '"' +
+          (l.id ? ' title="Double click to rename"' : '') + '>' + esc(l.name) +
+          '<span class="fav-list-n">' + (n[l.id] || 0) + '</span></button>';
+      }).join('') +
+        '<button type="button" class="fav-list-act" id="fav-new">+ New list</button>' +
+        (current ? '<button type="button" class="fav-list-act" id="fav-del">Delete list</button>' : '');
+      bar.querySelectorAll('[data-list]').forEach(function (b) {
+        var id = Number(b.getAttribute('data-list'));
+        var l = lists.filter(function (x) { return x.id === id; })[0];
+        b.addEventListener('click', F.onTap(b, function () {
+          if (current === id) return;
+          current = id; drawTabs(fav); drawList(fav);
+        }, function () {
+          inlineBox(b, l.name, function (name) {
+            if (!name) { drawTabs(fav); return; }
+            F.renameList(id, name).catch(fail);
+          });
+        }, function () { return id !== 0; }));
+      });
+      $('fav-new').addEventListener('click', function () {
+        inlineBox($('fav-new'), '', function (name) {
+          if (!name) { drawTabs(fav); return; }
+          F.createList(name).then(function (out) {
+            if (out && out.list && out.list.id) current = out.list.id;
+          }).catch(fail);
+        });
+      });
+      var del = $('fav-del');
+      if (del) del.addEventListener('click', function () {
+        var name = (lists.filter(function (x) { return x.id === current; })[0] || {}).name || 'this list';
+        if (!confirm('Delete "' + name + '"? The pages on it are taken off your favorites.')) return;
+        var id = current;
+        current = 0;
+        F.deleteList(id).catch(fail);
+      });
+    }
+
+    function drawList(fav) {
+      var items = fav.items || { characters: [], scripts: [], collections: [] };
+      function onList(d) { return (d.list || 0) === current; }
+      ['char-section', 'via-section', 'list-empty'].forEach(hide);
+      $('other-favs').innerHTML = '';
+      $('char-grid').innerHTML = ''; $('via-grid').innerHTML = ''; $('char-filters').innerHTML = '';
+      var scripts = items.scripts.filter(onList), colls = items.collections.filter(onList);
+      var chars = items.characters.filter(onList);
+      if (!scripts.length && !colls.length && !chars.length) { show('list-empty'); return; }
+
+      var others = scripts.map(function (d) { return tile(d, 's/' + encodeURIComponent(d.slug), 'Script'); })
+        .concat(colls.map(function (d) { return tile(d, 'collection/' + encodeURIComponent(d.key || d.slug), 'Collection'); }));
+      if (others.length) {
+        $('other-favs').innerHTML =
+          '<h2 class="type-header">Scripts &amp; collections</h2>' +
+          '<div class="type-rule"></div>' +
+          '<div class="fav-tiles">' + others.join('') + '</div>';
+      }
+      var direct = {};
+      chars.forEach(function (d) { direct[d.slug] = true; });
+      var admitted = {};
+      (((fav.characterLists || {})[current]) || (current ? [] : fav.characterSlugs || [])).forEach(function (s) { admitted[s] = true; });
+      var shownFor = current;
+      return feed().then(function (all) {
+        if (shownFor !== current) return;
+        if (!all) {
           $('other-favs').insertAdjacentHTML('beforeend',
             '<p class="fav-section-note">The character cards could not be loaded just now. <a href="favorites" style="color:var(--fg-9fc4ee)">Try again</a></p>');
-          return null;
-        }).then(function (all) {
-          if (!all) return;
-          var mine = [], via = [];
-          (all || []).forEach(function (c) {
-            if (!c || !c.slug) return;
-            if (direct[c.slug]) mine.push(c);
-            else if (admitted[c.slug]) via.push(c);
-          });
-          // Newest-saved first, which is the order the API returns them in.
-          var rank = {};
-          (fav.characters || []).forEach(function (s, i) { rank[s] = i; });
-          mine.sort(function (a, b) { return (rank[a.slug] || 0) - (rank[b.slug] || 0); });
-          if (mine.length) {
-            show('char-section');
-            var order = {};
-            mine.forEach(function (c, i) { order[c.slug] = mine.length - i; });
-            $('char-filters').innerHTML = PR.filterBoxHTML('fv', 'Filter favorites');
-            $('char-grid').innerHTML = PR.renderRosterCards(mine, '', order);
-            if (window.mountCardFilters) {
-              var ok = window.mountCardFilters({
-                grid: 'char-grid', bar: 'fv-filter-bar',
-                toggle: 'fv-filter-toggle', count: 'char-count',
-                label: 'Filter favorites', noun: 'character', minCards: 2,
-                partialChip: true, curataChip: true
-              });
-              if (!ok) $('char-filters').style.display = 'none';
-            }
-          }
-          if (via.length) {
-            show('via-section');
-            $('via-grid').innerHTML = PR.renderRosterCards(via, '', {});
-          }
+          return;
+        }
+        var mine = [], via = [];
+        all.forEach(function (c) {
+          if (!c || !c.slug) return;
+          if (direct[c.slug]) mine.push(c);
+          else if (admitted[c.slug]) via.push(c);
         });
-      })
-      .catch(failed);
+        // Newest-saved first, which is the order the API returns them in.
+        var rank = {};
+        chars.forEach(function (d, i) { rank[d.slug] = i; });
+        mine.sort(function (a, b) { return (rank[a.slug] || 0) - (rank[b.slug] || 0); });
+        if (mine.length) {
+          show('char-section');
+          var order = {};
+          mine.forEach(function (c, i) { order[c.slug] = mine.length - i; });
+          $('char-filters').style.display = '';
+          $('char-filters').innerHTML = PR.filterBoxHTML('fv', 'Filter favorites');
+          $('char-grid').innerHTML = PR.renderRosterCards(mine, '', order);
+          if (window.mountCardFilters) {
+            var ok = window.mountCardFilters({
+              grid: 'char-grid', bar: 'fv-filter-bar',
+              toggle: 'fv-filter-toggle', count: 'char-count',
+              label: 'Filter favorites', noun: 'character', minCards: 2,
+              partialChip: true, curataChip: true
+            });
+            if (!ok) $('char-filters').style.display = 'none';
+          }
+        }
+        if (via.length) {
+          show('via-section');
+          $('via-grid').innerHTML = PR.renderRosterCards(via, '', {});
+        }
+      });
+    }
+
+    function render(fav) {
+      if (!fav) { failed(); return; }
+      var items = fav.items || { characters: [], scripts: [], collections: [] };
+      var total = (fav.characters || []).length + (fav.scripts || []).length + (fav.collections || []).length;
+      var lists = F.listsIn(fav);
+      hide('loading');
+      if (!total && lists.length < 2) { hide('favs'); show('empty'); return; }
+      hide('empty');
+      show('favs');
+      $('fav-count').textContent = total + ' favorite' + (total === 1 ? '' : 's');
+      // Open on the first list that has anything on it.
+      if (current == null || !lists.some(function (l) { return l.id === current; })) {
+        var n = counts(items);
+        current = (lists.filter(function (l) { return n[l.id]; })[0] || lists[0]).id;
+      }
+      drawTabs(fav);
+      return drawList(fav);
+    }
+    function reload() { return F.expanded().then(render).catch(failed); }
+    reload();
+    // A list made, renamed or deleted here (or a heart moved a page to
+    // another list) redraws the page from a fresh read.
+    F.onChange(function (b) { if (b && (b.type === 'lists' || b.list != null)) reload(); });
   })();
   </script>
   <script src="assets/site.js"></script>

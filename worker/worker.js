@@ -213,11 +213,18 @@
  *                                `characterSlugs` — the saved characters PLUS
  *                                every character on a saved script or
  *                                collection, which is what the Favorites
- *                                filter on the browse pages admits
- *   POST /api/favorite        -> {type, slug, on}: save or unsave one page.
- *                                Published pages only, capped per account,
- *                                and not a content write (no feed changes,
- *                                nothing logged — a bookmark is not an edit)
+ *                                filter on the browse pages admits. Also
+ *                                `lists` (Favorites first, id 0, then the
+ *                                reader's own), `where` (which list a page is
+ *                                on, when not Favorites) and, expanded,
+ *                                `characterLists` (characterSlugs per list)
+ *   POST /api/favorite        -> {type, slug, on, list?}: save or unsave one
+ *                                page; `list` moves it onto that list.
+ *                                Published pages only, and not a content
+ *                                write (no feed changes, nothing logged — a
+ *                                bookmark is not an edit)
+ *   POST /api/favorite-lists  -> {action: create|rename|delete, id, name}:
+ *                                a reader's own lists (Favorites is fixed)
  *   GET  /api/official-tags   -> tags saved on /tag-officials, by roles.json id
  *   POST /api/official-tags   -> {id, tags[]}: save one official character's tags
  *   GET  /api/account-lookup  -> does this username exist? (the editor picker)
@@ -1226,7 +1233,8 @@ async function accountBackup(env, u, keepPages) {
     pageComments: keepPages ? [] : await rows(`SELECT * FROM comments WHERE ${onPages}`, u.id),
     pageRevisions: keepPages ? [] : await rows(`SELECT * FROM revisions WHERE ${onPages}`, u.id),
     creatorMarks: await rows('SELECT * FROM creator_marks WHERE user_id=?', u.id),
-    favorites: await rows('SELECT * FROM favorites WHERE user_id=?', u.id)
+    favorites: await rows('SELECT * FROM favorites WHERE user_id=?', u.id),
+    favLists: await rows('SELECT * FROM fav_lists WHERE user_id=?', u.id).catch(() => [])
   };
   const pages = data.characters.length + data.scripts.length + data.collections.length + data.pages.length;
   const key = ACCOUNT_BACKUP_PREFIX + u.id + '-' + Date.now() + '.json';
@@ -2290,6 +2298,7 @@ const FIELD_LABELS = {
   // scripts + collections
   displayName: 'name', author: 'author', description: 'description',
   tagline: 'tagline', version: 'version', difficulty: 'difficulty',
+  stComplexity: 'Storyteller complexity', playerComplexity: 'player complexity',
   synopsis: 'synopsis', gameplay: 'gameplay', strategyGood: 'good strategy',
   strategyEvil: 'evil strategy', characters: 'roster', logo: 'logo',
   header: 'header image', theme: 'appearance', match: 'membership rules',
@@ -2425,25 +2434,51 @@ const SUGGEST_NOTE_MAX = 600;
 // either on the way in). Nothing is stored on the page itself and nothing
 // public reads the table: who saved what is that reader's business.
 // See "Favorites" in CLAUDE.md.
+/* A reader's own lists beside Favorites. A favorites row says which list it
+   is on (`list_id`, 0 = Favorites, the list everyone has and nobody can
+   rename or delete), so a page is on ONE list at a time: the heart's double
+   click moves it along. The lists themselves are `fav_lists` rows, in the
+   order they were made. */
 let _favoritesReady = false;
 async function ensureFavoritesTable(env) {
   if (_favoritesReady) return;
-  if (await schemaHas(env, { tables: { favorites: [] }, indexes: ['idx_favorites_page'] })) { _favoritesReady = true; return; }
+  if (await schemaHas(env, { tables: { favorites: ['list_id'], fav_lists: [] }, indexes: ['idx_favorites_page'] })) {
+    _favoritesReady = true; return;
+  }
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS favorites (
        user_id     INTEGER NOT NULL,
        entity_type TEXT NOT NULL,
        slug        TEXT NOT NULL,
        ts          TEXT NOT NULL DEFAULT (datetime('now')),
+       list_id     INTEGER NOT NULL DEFAULT 0,
        PRIMARY KEY (user_id, entity_type, slug)
      )`
   ).run();
   await env.DB.prepare(
     'CREATE INDEX IF NOT EXISTS idx_favorites_page ON favorites(entity_type, slug)'
   ).run();
+  // A table made before lists existed has no column: add it (fails harmlessly
+  // when another isolate got there first).
+  await env.DB.prepare('ALTER TABLE favorites ADD COLUMN list_id INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS fav_lists (
+       id      INTEGER PRIMARY KEY AUTOINCREMENT,
+       user_id INTEGER NOT NULL,
+       name    TEXT NOT NULL,
+       ts      TEXT NOT NULL DEFAULT (datetime('now'))
+     )`
+  ).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_fav_lists_user ON fav_lists(user_id)').run();
   _favoritesReady = true;
 }
 const FAVORITE_TYPES = ['character', 'script', 'collection'];
+const FAV_LIST_DEFAULT = 'Favorites';
+const FAV_LISTS_MAX = 10;        // lists of a reader's own, beside Favorites
+const FAV_LIST_NAME_MAX = 40;
+function favListName(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, FAV_LIST_NAME_MAX);
+}
 
 // ---- official character tags (/tag-officials) ----
 // Tags members propose for the OFFICIAL characters, one row per roles.json id,
@@ -2901,14 +2936,29 @@ async function favoriteTarget(env, type, key, origin) {
    Every row is listed, or a bookmark nobody can see could never be removed. */
 async function favoritesPayload(env, userId, expand, origin) {
   await ensureFavoritesTable(env);
-  const { results } = await env.DB.prepare(
-    'SELECT entity_type, slug, ts FROM favorites WHERE user_id=? ORDER BY ts DESC'
-  ).bind(userId).all().catch(() => ({ results: [] }));
-  const rows = results || [];
+  const [{ results }, own] = await Promise.all([
+    env.DB.prepare(
+      'SELECT entity_type, slug, ts, list_id FROM favorites WHERE user_id=? ORDER BY ts DESC'
+    ).bind(userId).all().catch(() => ({ results: [] })),
+    env.DB.prepare('SELECT id, name FROM fav_lists WHERE user_id=? ORDER BY id')
+      .bind(userId).all().catch(() => ({ results: [] }))
+  ]);
+  const favLists = [{ id: 0, name: FAV_LIST_DEFAULT }, ...((own.results) || []).map(r => ({ id: r.id, name: r.name }))];
+  const known = new Set(favLists.map(l => l.id));
+  // A row whose list was deleted underneath it reads as Favorites.
+  const rows = (results || []).map(r => ({ ...r, list_id: known.has(Number(r.list_id)) ? Number(r.list_id) : 0 }));
+  // The type arrays are everything saved, on any list: that is what fills a
+  // heart. `where` says which list, for the pages on a list of the reader's
+  // own (Favorites is everything not in it).
   const lists = { characters: [], scripts: [], collections: [] };
   const listOf = { character: 'characters', script: 'scripts', collection: 'collections' };
-  for (const r of rows) if (listOf[r.entity_type]) lists[listOf[r.entity_type]].push(r.slug);
-  const out = { ...lists, total: rows.length };
+  const where = { character: {}, script: {}, collection: {} };
+  for (const r of rows) {
+    if (!listOf[r.entity_type]) continue;
+    lists[listOf[r.entity_type]].push(r.slug);
+    if (r.list_id) where[r.entity_type][r.slug] = r.list_id;
+  }
+  const out = { ...lists, total: rows.length, lists: favLists, where };
 
   // A flat 90 per IN (...) chunk, like everything else here that binds
   // nothing beside the chunk (see D1_MAX_BINDS).
@@ -2930,7 +2980,15 @@ async function favoritesPayload(env, userId, expand, origin) {
     ? await fetchRows("SELECT slug, display_name AS name, status, data FROM collections WHERE slug IN (%IN%)", lists.collections)
     : [];
   out.collectionIds = colls.filter(r => r.status !== 'deleted').map(r => { const d = parseData(r); return d.id || r.slug; });
+  // The button on a collection page knows the kebab id, so `where` answers to
+  // that too.
+  for (const r of colls) {
+    const id = parseData(r).id;
+    if (id && id !== r.slug && where.collection[r.slug]) where.collection[id] = where.collection[r.slug];
+  }
   if (!expand) return out;
+  const listAt = {};
+  for (const r of rows) listAt[r.entity_type + ':' + r.slug] = r.list_id;
 
   const savedAt = {};
   for (const r of rows) savedAt[r.entity_type + ':' + r.slug] = r.ts;
@@ -2946,6 +3004,9 @@ async function favoritesPayload(env, userId, expand, origin) {
   const charMap = bySlug(chars), scriptMap = bySlug(scripts), collMap = bySlug(colls);
 
   const via = new Set();
+  // The same, list by list: one Favorites-style chip per list.
+  const viaList = {};
+  const addVia = (listId, slugs) => { const set = viaList[listId] || (viaList[listId] = new Set()); slugs.forEach(s => set.add(s)); };
   const cache = {};
   const items = { characters: [], scripts: [], collections: [] };
   // A deleted page (or one gone from the table) is listed so it can be
@@ -2971,25 +3032,35 @@ async function favoritesPayload(env, userId, expand, origin) {
     const r = scriptMap[slug]; if (gone('scripts', 'script', slug, r)) continue;
     const roster = await rosterCharacterSlugs(env, 'script', r, cache);
     if (r.status === 'published') {
-      roster.forEach(s => via.add(s));
-      // The roster above is this wiki's pages; the script's official
-      // characters are listed on All Characters too, so they count here.
-      (parseData(r).characters || []).forEach(s => { if (officialBySlug.has(s)) via.add(s); });
+      // The roster is this wiki's pages; the script's official characters
+      // are listed on All Characters too, so they count here.
+      const all = [...roster, ...(parseData(r).characters || []).filter(s => officialBySlug.has(s))];
+      all.forEach(s => via.add(s));
+      addVia(listAt['script:' + slug] || 0, all);
     }
     items.scripts.push({ slug, key: slug, name: r.name || slug, status: r.status, count: roster.length,
-      savedAt: savedAt['script:' + slug] });
+      savedAt: savedAt['script:' + slug], list: listAt['script:' + slug] || 0 });
   }
   for (const slug of lists.collections) {
     const r = collMap[slug]; if (gone('collections', 'collection', slug, r)) continue;
     const d = parseData(r);
     const roster = await rosterCharacterSlugs(env, 'collection', r, cache);
-    if (r.status === 'published') roster.forEach(s => via.add(s));
+    if (r.status === 'published') { roster.forEach(s => via.add(s)); addVia(listAt['collection:' + slug] || 0, roster); }
     items.collections.push({ slug, key: d.id || slug, name: r.name || d.displayName || slug, status: r.status,
-      count: roster.length, savedAt: savedAt['collection:' + slug] });
+      count: roster.length, savedAt: savedAt['collection:' + slug], list: listAt['collection:' + slug] || 0 });
   }
-  const direct = items.characters.filter(c => c.status === 'published').map(c => c.slug);
+  for (const c of items.characters) c.list = listAt['character:' + c.slug] || 0;
+  const direct = items.characters.filter(c => c.status === 'published');
   out.items = items;
-  out.characterSlugs = [...new Set([...direct, ...via])];
+  // Every list's characters: its saved ones plus the rosters of its saved
+  // scripts and collections. characterSlugs (Favorites, the old chip) stays.
+  out.characterLists = {};
+  for (const l of favLists) {
+    out.characterLists[l.id] = [...new Set([
+      ...direct.filter(c => c.list === l.id).map(c => c.slug), ...(viaList[l.id] || [])
+    ])];
+  }
+  out.characterSlugs = out.characterLists[0];
   return out;
 }
 
@@ -4305,7 +4376,7 @@ const CREDIT_DISOWNED_COUNT = `SUM(CASE WHEN ${CREDIT_UNLINKED_SQL} THEN 1 ELSE 
    per-name fix above looked broken for half an hour after it went live.
    Bump this whenever the rule changes and the old answers die with the
    deploy. */
-const CREDIT_RULE_V = 4;
+const CREDIT_RULE_V = 5;
 
 /* Which names a tick gives up. On a credit naming one person it is that name.
    On a credit naming several ("Luis S, TheDarkArtist") the tick cannot say
@@ -4360,6 +4431,36 @@ function creditSpelling(name, ...rowSets) {
   return '';
 }
 
+/* Proof by ownership for one name, from rows already read: {owner_id, c (the
+   credit), dis (ticked)} per published page, characters and scripts apart.
+   The account owning the most pages credited to the name wins, ties on the
+   lowest id; one disown takes an account out of the running (disownTally);
+   characters win over scripts. resolveCreatorAccount and creatorNamesFor both
+   decide through this, so a profile can never claim a name that /author?a=
+   sends to somebody else. Returns the owner id or null. */
+function creditOwner(key, charRows, scriptRows) {
+  const dis = disownTally();
+  for (const r of [...(charRows || []), ...(scriptRows || [])]) {
+    dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
+  }
+  const pick = rows => {
+    // The segment match is creditHas(), which SQL cannot do for an accented
+    // name (see creditProbe); the query only narrowed.
+    const by = new Map();
+    for (const r of rows || []) {
+      if (!creditHas(r.c, [key])) continue;
+      by.set(r.owner_id, (by.get(r.owner_id) || 0) + 1);
+    }
+    let best = null, bestN = 0;
+    for (const [ownerId, n] of by) {
+      if (dis.has(ownerId, key)) continue;
+      if (best === null || n > bestN || (n === bestN && ownerId < best)) { best = ownerId; bestN = n; }
+    }
+    return best;
+  };
+  return pick(charRows) ?? pick(scriptRows);
+}
+
 // A creator name -> the user row that owns it, or null when nobody does.
 async function resolveCreatorAccount(env, name) {
   const key = normCreator(name);
@@ -4387,18 +4488,6 @@ async function resolveCreatorAccount(env, name) {
   // has to reach a decision the characters would otherwise settle on their
   // own; the whole answer is behind cachedCreatorAccount either way.
   try {
-    // Per row, then tallied here: the segment match is creditHas(), which SQL
-    // cannot do for an accented name (see creditProbe).
-    const tally = rows => {
-      const by = new Map();
-      for (const r of rows || []) {
-        if (!creditHas(r.c, [key])) continue;
-        const o = by.get(r.owner_id) || { owner_id: r.owner_id, n: 0 };
-        o.n++;
-        by.set(r.owner_id, o);
-      }
-      return [...by.values()];
-    };
     const [chars, scripts] = await Promise.all([
       env.DB.prepare(
         `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
@@ -4409,22 +4498,7 @@ async function resolveCreatorAccount(env, name) {
           WHERE owner_id IS NOT NULL AND status='published' AND ${creditProbeSQL('author')}`
       ).bind(creditProbe(key)).all()
     ]);
-    const charRows = tally(chars.results), scriptRows = tally(scripts.results);
-    // One disown anywhere takes the account out of the running for this name.
-    const dis = disownTally();
-    for (const r of [...(chars.results || []), ...(scripts.results || [])]) {
-      dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
-    }
-    const pick = rows => {
-      let best = null;
-      for (const r of rows) {
-        if (dis.has(r.owner_id, key)) continue;
-        if (!best || r.n > best.n || (r.n === best.n && r.owner_id < best.owner_id)) best = r;
-      }
-      return best ? best.owner_id : null;
-    };
-    // Characters still win over scripts, exactly as they did before.
-    const ownerId = pick(charRows) || pick(scriptRows);
+    const ownerId = creditOwner(key, chars.results, scripts.results);
     if (!ownerId) return null;
     return await env.DB.prepare(
       'SELECT id, username, display_name, bio, avatar_url, created_at FROM users WHERE id=?'
@@ -4480,11 +4554,40 @@ async function creatorNamesFor(env, userId, username) {
     // A disown beats any number of pages that did not tick it.
     for (const n of seen) if (dis.has(userId, n)) { disowned.add(n); names.delete(n); }
   } catch { /* leave whatever we got */ }
+  let aliasRows = [];
   try {
-    const { results } = await env.DB.prepare(
+    aliasRows = (await env.DB.prepare(
       `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
-    ).all();
-    for (const r of results || []) {
+    ).all()).results || [];
+  } catch { /* no aliases set */ }
+  /* Being credited on a page is not owning the name. "Gobinator, Questionably"
+     on one of Gobinator's pages made Gobinator's profile claim "questionably"
+     and gather all of Questionably's pages onto it, while /author?a= sent the
+     name to Questionably. Keep a proven name only when the ownership rule
+     picks THIS account for it; an aliased name is settled by the alias below. */
+  try {
+    const aliased = new Set(aliasRows.map(r => String(r.key).slice('creator_alias:'.length)));
+    const check = [...names].filter(n => !aliased.has(n));
+    for (let i = 0; i < check.length; i += 90) {
+      const part = check.slice(i, i + 90);
+      const probes = part.map(creditProbe);
+      const [chars, scripts] = await Promise.all([
+        env.DB.prepare(
+          `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('creator', part.length)}`
+        ).bind(...probes).all(),
+        env.DB.prepare(
+          `SELECT owner_id, author AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM scripts
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('author', part.length)}`
+        ).bind(...probes).all()
+      ]);
+      for (const n of part) {
+        if (creditOwner(n, chars.results, scripts.results) !== Number(userId)) names.delete(n);
+      }
+    }
+  } catch { /* leave the proven names as they are */ }
+  try {
+    for (const r of aliasRows) {
       const n = String(r.key).slice('creator_alias:'.length);
       if (!n) continue;
       // The alias is the last word on a name, in both directions: it grants the
@@ -6703,7 +6806,7 @@ function parseData(row) {
 }
 
 // ---- shared validation for script/collection page fields ----
-// Caps text lengths, whitelists difficulty, constrains image paths to the
+// Caps text lengths, drops the retired difficulty, constrains image paths to the
 // scripts/ and collections/ R2 areas, and runs the theme through the shared
 // sanitizer (hex colors, preset fonts, own -bg image slot only).
 const PAGE_FIELD_CAPS = {
@@ -6759,8 +6862,14 @@ function sanitizePageFields(o, themeBase) {
   for (const k of Object.keys(PAGE_FIELD_CAPS)) {
     if (o[k] != null) o[k] = String(o[k]).slice(0, PAGE_FIELD_CAPS[k]);
   }
-  if (o.difficulty != null && !['', 'beginner', 'intermediate', 'veteran'].includes(o.difficulty)) {
-    o.difficulty = '';
+  // Difficulty was replaced by the two complexity ratings below: a save
+  // drops it (old values stay in the page history).
+  delete o.difficulty;
+  // Storyteller / player complexity: 0 to 5 in halves, or no key at all.
+  for (const k of ['stComplexity', 'playerComplexity']) {
+    if (!(k in o)) continue;
+    const n = PageRender.complexityValue(o[k]);
+    if (n === null) delete o[k]; else o[k] = n;
   }
   for (const k of ['header', 'logo']) {
     if (o[k] != null && !(typeof o[k] === 'string' && (o[k] === '' || PAGE_IMG_RE.test(o[k])))) {
@@ -14489,6 +14598,7 @@ const app = {
           await run("UPDATE comments SET status='removed' WHERE user_id=? AND status='visible'", id);
         }
         await run('DELETE FROM favorites WHERE user_id=?', id);
+        await run('DELETE FROM fav_lists WHERE user_id=?', id).catch(() => {});
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM dm_blocks WHERE user_id=? OR blocked_id=?', id, id);
         // An admin link from a creator name to this handle would hand those
@@ -16137,7 +16247,24 @@ const app = {
           }
           return jsonResponse({ error: 'No such page' }, { status: 404 });
         }
-        if (on) {
+        // `list` moves the page onto one of the reader's lists (0 = Favorites);
+        // without it a save keeps whatever list the page is already on.
+        let list = null;
+        if (on && b.list != null) {
+          list = Number(b.list);
+          if (!Number.isInteger(list) || list < 0) return jsonResponse({ error: 'Unknown list' }, { status: 400 });
+          if (list) {
+            const own = await env.DB.prepare('SELECT id FROM fav_lists WHERE id=? AND user_id=?')
+              .bind(list, sess.userId).first().catch(() => null);
+            if (!own) return jsonResponse({ error: 'That list no longer exists.' }, { status: 404 });
+          }
+        }
+        if (on && list !== null) {
+          await env.DB.prepare(
+            `INSERT INTO favorites (user_id, entity_type, slug, list_id) VALUES (?,?,?,?)
+             ON CONFLICT(user_id, entity_type, slug) DO UPDATE SET list_id=excluded.list_id`
+          ).bind(sess.userId, b.type, target.slug, list).run();
+        } else if (on) {
           await env.DB.prepare(
             'INSERT OR IGNORE INTO favorites (user_id, entity_type, slug) VALUES (?,?,?)'
           ).bind(sess.userId, b.type, target.slug).run();
@@ -16145,7 +16272,50 @@ const app = {
           await env.DB.prepare('DELETE FROM favorites WHERE user_id=? AND entity_type=? AND slug=?')
             .bind(sess.userId, b.type, target.slug).run();
         }
-        return jsonResponse({ ok: true, on, type: b.type, slug: target.slug, key: target.key, name: target.name });
+        if (on && list === null) {
+          const r = await env.DB.prepare('SELECT list_id FROM favorites WHERE user_id=? AND entity_type=? AND slug=?')
+            .bind(sess.userId, b.type, target.slug).first().catch(() => null);
+          list = r ? Number(r.list_id) || 0 : 0;
+        }
+        return jsonResponse({ ok: true, on, list: on ? list : null, type: b.type, slug: target.slug, key: target.key, name: target.name });
+      }
+
+      /* A reader's own lists: make one, rename it, delete it. Favorites (id 0)
+         is not a row and can be none of those. Deleting a list takes the
+         pages on it off with it. */
+      if (path === '/api/favorite-lists') {
+        if (await rateLimited(env, request, 'fav', 300, 3600, { sess })) {
+          return tooManyResponse('Too many favorite changes in the last hour. Try again later.', 3600);
+        }
+        const b = await request.json().catch(() => null) || {};
+        await ensureFavoritesTable(env);
+        const action = String(b.action || '');
+        if (action === 'create') {
+          const name = favListName(b.name);
+          if (!name) return jsonResponse({ error: 'Give the list a name.' }, { status: 400 });
+          const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM fav_lists WHERE user_id=?').bind(sess.userId).first();
+          if (Number(n && n.n) >= FAV_LISTS_MAX) {
+            return jsonResponse({ error: 'You have ' + FAV_LISTS_MAX + ' lists already. Delete one first.' }, { status: 400 });
+          }
+          const res = await env.DB.prepare('INSERT INTO fav_lists (user_id, name) VALUES (?,?)').bind(sess.userId, name).run();
+          return jsonResponse({ ok: true, list: { id: Number(res.meta.last_row_id), name } });
+        }
+        const id = Number(b.id);
+        if (!Number.isInteger(id) || id <= 0) return jsonResponse({ error: 'Favorites cannot be changed.' }, { status: 400 });
+        const row = await env.DB.prepare('SELECT id FROM fav_lists WHERE id=? AND user_id=?').bind(id, sess.userId).first();
+        if (!row) return jsonResponse({ error: 'No such list' }, { status: 404 });
+        if (action === 'rename') {
+          const name = favListName(b.name);
+          if (!name) return jsonResponse({ error: 'Give the list a name.' }, { status: 400 });
+          await env.DB.prepare('UPDATE fav_lists SET name=? WHERE id=?').bind(name, id).run();
+          return jsonResponse({ ok: true, list: { id, name } });
+        }
+        if (action === 'delete') {
+          await env.DB.prepare('DELETE FROM favorites WHERE user_id=? AND list_id=?').bind(sess.userId, id).run();
+          await env.DB.prepare('DELETE FROM fav_lists WHERE id=?').bind(id).run();
+          return jsonResponse({ ok: true, deleted: id });
+        }
+        return jsonResponse({ error: 'Unknown action' }, { status: 400 });
       }
 
       /* ---------- TAG SUGGESTIONS (worker/autotag.js) ----------

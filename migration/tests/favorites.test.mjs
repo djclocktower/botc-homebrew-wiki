@@ -47,7 +47,7 @@ test('favorites: save by address or id, list, expand through rosters, unsave', a
   assert.equal((await f.request('/api/favorite', post(1, { type: 'script', slug: 'demo', on: true }))).status, 200);
   r = await f.request('/api/favorite', post(1, { type: 'collection', slug: 'coll-id', on: true }));
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, on: true, type: 'collection', slug: 'coll', key: 'coll-id', name: 'Coll' });
+  assert.deepEqual(await r.json(), { ok: true, on: true, list: 0, type: 'collection', slug: 'coll', key: 'coll-id', name: 'Coll' });
   // Saving twice is one row.
   assert.equal((await f.request('/api/favorite', post(1, { type: 'character', slug: 'a', on: true }))).status, 200);
 
@@ -156,4 +156,60 @@ test('favorites: the server-rendered pages load favorites.js before the scripts 
   assert.ok(before(coll, 'favorites', 'pageview') && before(coll, 'favorites', 'card-filters'), 'collection page order: ' + coll);
   // Roster cards carry the identity the Favorites chip filters on.
   assert.match(collHTML, /data-slug="c"/);
+});
+
+test('favorite lists: make, move onto, filter by, rename, delete', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  users(f); seed(f);
+
+  // Favorites is list 0 and cannot be renamed or deleted.
+  let r = await f.request('/api/favorite-lists', post(1, { action: 'rename', id: 0, name: 'X' }));
+  assert.equal(r.status, 400);
+  r = await f.request('/api/favorite-lists', post(1, { action: 'create', name: '  ' }));
+  assert.equal(r.status, 400);
+  r = await f.request('/api/favorite-lists', post(1, { action: 'create', name: 'Not for me' }));
+  assert.equal(r.status, 200);
+  const nope = (await r.json()).list;
+  assert.equal(nope.name, 'Not for me');
+
+  // A page goes onto a list, and onto one only.
+  assert.equal((await f.request('/api/favorite', post(1, { type: 'character', slug: 'a', on: true }))).status, 200);
+  r = await f.request('/api/favorite', post(1, { type: 'character', slug: 'd', on: true, list: nope.id }));
+  assert.equal((await r.json()).list, nope.id);
+  r = await f.request('/api/favorite', post(1, { type: 'script', slug: 'demo', on: true, list: nope.id }));
+  assert.equal(r.status, 200);
+  // A save without `list` keeps the list the page is on.
+  r = await f.request('/api/favorite', post(1, { type: 'character', slug: 'd', on: true }));
+  assert.equal((await r.json()).list, nope.id);
+  // Somebody else's list is not one to save to.
+  r = await f.request('/api/favorite', post(2, { type: 'character', slug: 'a', on: true, list: nope.id }));
+  assert.equal(r.status, 404);
+
+  let exp = await (await f.request('/api/favorites?expand=1', member(1))).json();
+  assert.deepEqual(exp.lists, [{ id: 0, name: 'Favorites' }, { id: nope.id, name: 'Not for me' }]);
+  assert.deepEqual(exp.where.character, { d: nope.id });
+  // Favorites holds only its own; the list holds its character and the
+  // roster of its script.
+  assert.deepEqual(exp.characterSlugs, ['a']);
+  assert.deepEqual(new Set(exp.characterLists[nope.id]), new Set(['d', 'b', 'off-imp']));
+  assert.equal(exp.items.scripts[0].list, nope.id);
+
+  // Another account cannot touch the list.
+  r = await f.request('/api/favorite-lists', post(2, { action: 'rename', id: nope.id, name: 'Mine' }));
+  assert.equal(r.status, 404);
+
+  r = await f.request('/api/favorite-lists', post(1, { action: 'rename', id: nope.id, name: 'Skip' }));
+  assert.equal((await r.json()).list.name, 'Skip');
+  // Moving back to Favorites.
+  r = await f.request('/api/favorite', post(1, { type: 'character', slug: 'd', on: true, list: 0 }));
+  assert.equal((await r.json()).list, 0);
+
+  // Deleting a list takes the pages on it off.
+  r = await f.request('/api/favorite-lists', post(1, { action: 'delete', id: nope.id }));
+  assert.equal(r.status, 200);
+  exp = await (await f.request('/api/favorites?expand=1', member(1))).json();
+  assert.deepEqual(exp.lists, [{ id: 0, name: 'Favorites' }]);
+  assert.deepEqual(exp.characters.sort(), ['a', 'd']);
+  assert.deepEqual(exp.scripts, []);
 });

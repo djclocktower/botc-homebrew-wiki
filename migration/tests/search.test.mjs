@@ -304,3 +304,25 @@ test('grouping by script or collection files a character where its address is fi
   assert.equal(JSON.stringify(laid.groups.map(g => g.items.map(c => c.name))), JSON.stringify([['Y'], ['Z'], ['X']]));
   assert.match(laid.html, /Not in a script or collection <span class="coll-team-count">\(1\)/);
 });
+
+test('favorite-list chips: on keeps any of theirs, struck leaves theirs out', async () => {
+  const context = vm.createContext({ window: {} });
+  vm.runInContext(await read('assets/creators.js'), context);
+  vm.runInContext(await read('assets/char-filters.js'), context);
+  const CF = context.window.CharFilters;
+  const list = ['a', 'b', 'c', 'd'].map(slug => ({ slug, name: slug, team: 'townsfolk' }));
+  const favLists = { 0: new Set(['a', 'b']), 7: new Set(['b', 'c']) };
+  const names = st => CF.applyState(list, st, { favLists }).map(c => c.slug).sort().join();
+  const st = CF.blankState();
+  assert.equal(names(st), 'a,b,c,d');
+  st.fav = { 0: 1 };
+  assert.equal(names(st), 'a,b');
+  st.fav = { 7: -1 };
+  assert.equal(names(st), 'a,d');
+  st.fav = { 0: 1, 7: -1 };
+  assert.equal(names(st), 'a');
+  st.fav = { 0: 1, 7: 1 };
+  assert.equal(names(st), 'a,b,c');
+  // Before the lists arrive, a list switched on holds nothing.
+  assert.equal(CF.applyState(list, { ...st, fav: { 0: 1 } }, {}).length, 0);
+});

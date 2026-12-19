@@ -1088,7 +1088,10 @@ script.html            Script Builder — roster only (localStorage botc_script;
                        the script's JSON) are one in-page dialog with real
                        buttons, never confirm(): Cancel there cancels.
 publish-script.html    Script publishing page: name/author/tagline/version/
-                       difficulty/description (only name and author are
+                       Storyteller and player complexity (0-5 in halves,
+                       `stComplexity` / `playerComplexity`, shown as pips in
+                       the info box; they replaced Difficulty, which a save
+                       now drops)/description (only name and author are
                        required — the description is optional, and on
                        publish-collection.html only the name is) + wiki
                        sections (synopsis, gameplay,
@@ -1414,7 +1417,7 @@ ensure: list its tables, columns and indexes in its `schemaHas()` line, or it
 will keep issuing its CREATEs.
 
 Scripts and collections carry rich page fields in their `data` JSON (all
-optional, no migration): `tagline, version, difficulty, synopsis, gameplay,
+optional, no migration): `tagline, version, stComplexity, playerComplexity (scripts), synopsis, gameplay,
 strategyGood, strategyEvil, logo, theme{}`. `customJson` is an imported file kept
 as the page's JSON (the editors' "Custom JSON" box, or the Script Builder's
 Import): `PageRender.customExport()` serves it in place of `buildPageExport()`
@@ -2893,6 +2896,14 @@ nothing else (gotcha 12), so an SQL segment match never found "Ólafur". SQL
 only narrows (`creditProbeSQL()` with `creditProbe()`, the longest run of the
 name SQL's `lower()` agrees on) and `creditHas()` decides.
 
+**Being co-credited is not owning the name.** `creditOwner()` is the one
+pick (most published pages, ties on lowest id, disowns out, characters before
+scripts): `resolveCreatorAccount()` asks it for one name, and
+`creatorNamesFor()` keeps a name it proved only when `creditOwner()` picks
+that account. Without the second half, one page credited "Gobinator,
+Questionably" made Gobinator's profile claim "questionably" and list all of
+Questionably's pages, while `/author?a=Questionably` went to Questionably.
+
 **Proof by ownership needs pinning where a bulk import owns the pages.** The
 admin account owns most of the imported wiki, so every name credited on those
 pages resolved to it and `/author?a=` 302'd the lot to `/u/admin` — Taiyi, Gstone
@@ -3216,10 +3227,29 @@ saved characters PLUS those rosters, resolved server-side.
   why all-characters.html and card-filters.js only re-draw the grid on that
   when the chip is ON: re-drawing 1,500 cards for one tap threw the reader
   back to the top of the page. `Favorites.me()` is exported for it.
+- **Lists.** Favorites is list 0, which everyone has and nobody can rename
+  or delete; a reader can make up to `FAV_LISTS_MAX` (10) more on
+  `/favorites` (`POST /api/favorite-lists {action: create|rename|delete}`,
+  table `fav_lists`; a page's list is `favorites.list_id`). A page is on ONE
+  list. The owner's use case: a "Not for me" list, struck out in the filter
+  box, instead of a Hide button. No colours, no dialogs (the owner's call):
+  a **double click on a heart** moves the page to the next list and names it
+  for a moment (`Favorites.cycle` + `flash`); a **double click on a list's
+  name** (a filter chip, or its tab on /favorites) renames it in place. With
+  one list a tap acts at once; with more, it waits 260 ms for a second tap
+  (`Favorites.onTap`). `/api/favorites` sends `lists` and `where`
+  (`{type: {slug: listId}}`, list 0 left out); `?expand=1` adds
+  `characterLists` (`{listId: [slugs]}`, each list's saved characters plus
+  its saved scripts' and collections' rosters) and `items[].list`.
+  `characterSlugs` is list 0's, so a character on "Not for me" is not under
+  Favorites. Deleting a list takes its pages off.
 - **The chip.** `card-filters.js` takes `favChip: true` (collection pages,
   the creator page, the Script Builder's Add sidebar, `/favorites`);
   all-characters.html, scripts.html and all-collections.html carry their own,
-  matching their own filter code. Every one of them is **built hidden and
+  matching their own filter code. There is **one chip per list**, drawn by
+  `Favorites.listChips()` (3-state like the Status chips: only these, struck
+  out, off; state `fav: {listId: 1|-1}` in char-filters.js, checked with
+  `Favorites.passes()` on /scripts and /all-collections). Every one of them is **built hidden and
   shown only once something on that page is saved** — a chip that can only
   ever empty the page is worse than no chip, and a logged-out reader never
   sees one. Cards must carry **`data-slug`** (renderRosterCards writes it;
