@@ -133,6 +133,7 @@
           <span class="sbx-saved" id="sbx-saved" aria-live="polite"></span>
         </div>
         <button type="button" class="sbx-counts" id="sbx-counts" data-pop="sbx-shape" aria-haspopup="dialog" aria-expanded="false" title="The shape this script is aiming for"></button>
+        <button type="button" class="sbx-b sbx-shape-btn" id="sbx-shape-btn" data-pop="sbx-shape" aria-haspopup="dialog" aria-expanded="false" title="How many of each team the script is aiming for">Shape</button>
         <div class="sbx-acts">
           <button type="button" class="sbx-b sbx-b-icon" id="sbx-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><i class="sbi-i" data-icon="undo"></i></button>
           <button type="button" class="sbx-b sbx-b-icon" id="sbx-redo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><i class="sbi-i" data-icon="redo"></i></button>
@@ -228,7 +229,7 @@
             </div>
             <div class="sbx-field" style="margin-top:10px">
               <label for="sb-notes">Storyteller notes</label>
-              <textarea id="sb-notes" rows="3" maxlength="4000" placeholder="Notes for running this script. Saved in this browser and in share links, not in the exported JSON."></textarea>
+              <textarea id="sb-notes" rows="3" maxlength="4000" placeholder="Notes for running this script. Not in the exported JSON."></textarea>
             </div>
           </div>
 
@@ -243,6 +244,7 @@
                   <button type="button" class="sbx-b-sm" id="sb-logo-make">Make one</button>
                   <input type="file" id="sb-logo-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
                 </div>
+                <p class="sbx-field-err" id="sb-logo-err" role="alert" hidden></p>
                 <img class="sbx-img-prev" id="sb-logo-prev" alt="" hidden>
               </div>
               <div class="sbx-field">
@@ -253,6 +255,7 @@
                   <button type="button" class="sbx-b-sm" id="sb-bg-make">Make one</button>
                   <input type="file" id="sb-bg-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
                 </div>
+                <p class="sbx-field-err" id="sb-bg-err" role="alert" hidden></p>
                 <img class="sbx-img-prev" id="sb-bg-prev" alt="" hidden>
               </div>
             </div>
@@ -273,12 +276,14 @@
               <div id="sb-boot-list"></div>
               <button type="button" class="sbx-b-sm" id="sb-boot-add" style="align-self:flex-start"><i class="sbi-i" data-icon="plus"></i> Add a rule</button>
             </div>
-            <div class="sbx-tool-row" style="margin:14px 0 12px">
+            <div class="sbx-tool-row" style="margin:14px 0 4px">
               <button type="button" class="sbx-b-sm" id="sb-export"><i class="sbi-i" data-icon="download"></i> Download JSON</button>
               <button type="button" class="sbx-b-sm" id="sb-copy"><i class="sbi-i" data-icon="copy"></i> Copy JSON</button>
               <button type="button" class="sbx-b-sm" id="sb-share"><i class="sbi-i" data-icon="link"></i> Copy a share link</button>
+              <label class="sbx-check" title="Storyteller notes and notes on characters"><input type="checkbox" id="sb-share-notes"> Include notes</label>
               <button type="button" class="sbx-b-sm" id="sb-fancy" title="Open this script in Fancy Scripts for a print sheet, a PDF or an image"><i class="sbi-i" data-icon="sheet"></i> Fancy Sheet</button>
             </div>
+            <p class="sbx-share-what" id="sb-share-what"></p>
             <details class="sbx-details" id="sb-json-details">
               <summary>Preview the JSON</summary>
               <textarea id="sb-json-preview" rows="9" readonly spellcheck="false" aria-label="The exported JSON"></textarea>

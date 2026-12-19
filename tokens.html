@@ -69,6 +69,7 @@
 .tt-msg { display: none; margin: 0 0 12px; padding: 8px 11px; font-size: .88rem; }
 .tt-msg.ok  { display: block; background: var(--bg-eef3e6); color: var(--fg-3c5a2c); border: 1px solid var(--bd-3c5a2c); }
 .tt-msg.err { display: block; background: var(--bg-fbeeea); color: var(--evil); border: 1px solid var(--evil-bd); }
+.tt-msg.warn { display: block; background: var(--bg-f6eedb); color: var(--fg-6b4a17); border: 1px solid var(--bd-a8874a); }
 .tt-art-warn {
   margin: 0 0 12px; padding: 8px 11px;
   background: var(--bg-f6eedb); color: var(--fg-6b4a17); border: 1px solid var(--bd-a8874a); font-size: .86rem;
@@ -102,6 +103,18 @@
   display: block; font-size: .78rem; line-height: 1.35; color: var(--fg-4a3f2f); margin-top: 1px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.tt-tag {
+  display: inline-block; margin-top: 3px; padding: 1px 6px;
+  font-family: 'Oswald', sans-serif; font-size: .62rem; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--maroon); border: 1px solid var(--parch-frame);
+}
+.tt-tag-zero { display: none; color: var(--evil); border-color: var(--evil-bd); }
+/* a character set to no copies: faded, its count in red, and said in words */
+.tt-item.is-zero .tt-item-img, .tt-item.is-zero .tt-item-name, .tt-item.is-zero .tt-item-ab { opacity: .5; }
+.tt-item.is-zero .tt-tag-zero { display: inline-block; }
+.tt-item.is-zero .tt-step-char .tt-step-val { color: var(--evil); font-weight: 700; }
+.tt-will-print { margin: 0 0 10px; font-size: .86rem; color: var(--ink); }
+.tt-will-print.warn { color: var(--evil); font-weight: 600; }
 .tt-edited-dot { display: inline-block; width: 6px; height: 6px; background: var(--maroon-bg); vertical-align: .2em; margin-left: 4px; }
 .tt-item-btns { display: flex; align-items: center; gap: 4px; flex: none; }
 .tt-item .sbx-icon .sbi { width: 15px; height: 15px; }
@@ -300,6 +313,9 @@
   /* a phone: the document scrolls, the characters are a drawer, and the
      bar's words give way to its icons */
   .sbx-bar .sbx-b-txt { display: none; }
+  /* the drawer, while shut, is out of reach of Tab as well as out of sight
+     (token-tool.js also sets inert); visibility waits for the slide out */
+  .sbx-side[inert] { visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
   .tt-preview-col { position: sticky; top: calc(var(--sbx-top, 56px) + 36px); }
   .tt-preview-col .sbx-panel { padding: 8px 10px; }
   .tt-preview-col .sbx-panel-head { display: none; }
@@ -454,6 +470,7 @@
               </div>
               <div class="sbx-panel">
                 <h2 class="sbx-panel-head">Sheets</h2>
+                <p class="tt-will-print" id="tt-will-print" aria-live="polite"></p>
                 <div class="tt-load done" id="tt-load-gen"><span class="tt-load-bar"></span><span>Drawing…</span></div>
                 <div class="tt-out" id="output"></div>
                 <div class="tt-thumbs" id="thumbs"><p class="tt-hint">Press Generate sheets.</p></div>

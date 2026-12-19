@@ -309,19 +309,20 @@
   --bd-b6a37e-a30:rgba(182,163,126,.3); --bd-b79c6f-a35:rgba(183,156,111,.35); --bd-b98:#b98;
   --bd-b9a77f:#b9a77f; --bd-bda89a:#bda89a; --bd-bda89a-a15:rgba(189,168,154,.15);
   --bd-bda89a-a20:rgba(189,168,154,.2); --bd-c67b3b:#c67b3b; --bd-c99a14:#c99a14; --bd-c9a:#c9a;
-  --bd-c9a227:#c9a227; --bd-c9a961-a25:rgba(201,169,97,.25); --bd-c9b78f:#c9b78f; --bd-c9c2b6:#c9c2b6;
-  --bd-cdbfa0:#cdbfa0; --bd-d6aa46-a50:rgba(214,170,70,.5); --bd-d6aa46-a55:rgba(214,170,70,.55);
-  --bd-d6c496:#d6c496; --bd-d6c496-a12:rgba(214,196,150,.12); --bd-d6c496-a13:rgba(214,196,150,.13);
-  --bd-d6c496-a18:rgba(214,196,150,.18); --bd-d6c496-a20:rgba(214,196,150,.2);
-  --bd-d6c496-a22:rgba(214,196,150,.22); --bd-d6c496-a25:rgba(214,196,150,.25);
-  --bd-d6c496-a28:rgba(214,196,150,.28); --bd-d6c496-a30:rgba(214,196,150,.3);
-  --bd-d6c496-a35:rgba(214,196,150,.35); --bd-d6c496-a40:rgba(214,196,150,.4);
-  --bd-d6c496-a45:rgba(214,196,150,.45); --bd-d6c496-a50:rgba(214,196,150,.5);
-  --bd-d6c496-a55:rgba(214,196,150,.55); --bd-d6c496-a60:rgba(214,196,150,.6);
-  --bd-d6c496-a80:rgba(214,196,150,.8); --bd-d6f0dc-a40:rgba(214,240,220,.4);
-  --bd-d89696-a50:rgba(216,150,150,.5); --bd-d8caa8:#d8caa8; --bd-d99:#d99; --bd-d9c68b:#d9c68b;
-  --bd-d9cba6:#d9cba6; --bd-d9ccae:#d9ccae; --bd-e0b64f:#e0b64f; --bd-e0d5bd:#e0d5bd; --bd-e4d9bf:#e4d9bf;
-  --bd-e6e1d8:#e6e1d8; --bd-e8dcc4-a30:rgba(232,220,196,.3); --bd-e8dcc4-a35:rgba(232,220,196,.35);
+  --bd-c9a227:#c9a227; --bd-c9a961:#c9a961; --bd-c9a961-a25:rgba(201,169,97,.25); --bd-c9b78f:#c9b78f;
+  --bd-c9c2b6:#c9c2b6; --bd-cdbfa0:#cdbfa0; --bd-d6aa46-a50:rgba(214,170,70,.5);
+  --bd-d6aa46-a55:rgba(214,170,70,.55); --bd-d6c496:#d6c496; --bd-d6c496-a12:rgba(214,196,150,.12);
+  --bd-d6c496-a13:rgba(214,196,150,.13); --bd-d6c496-a18:rgba(214,196,150,.18);
+  --bd-d6c496-a20:rgba(214,196,150,.2); --bd-d6c496-a22:rgba(214,196,150,.22);
+  --bd-d6c496-a25:rgba(214,196,150,.25); --bd-d6c496-a28:rgba(214,196,150,.28);
+  --bd-d6c496-a30:rgba(214,196,150,.3); --bd-d6c496-a35:rgba(214,196,150,.35);
+  --bd-d6c496-a40:rgba(214,196,150,.4); --bd-d6c496-a45:rgba(214,196,150,.45);
+  --bd-d6c496-a50:rgba(214,196,150,.5); --bd-d6c496-a55:rgba(214,196,150,.55);
+  --bd-d6c496-a60:rgba(214,196,150,.6); --bd-d6c496-a80:rgba(214,196,150,.8);
+  --bd-d6f0dc-a40:rgba(214,240,220,.4); --bd-d89696-a50:rgba(216,150,150,.5); --bd-d8caa8:#d8caa8;
+  --bd-d99:#d99; --bd-d9c68b:#d9c68b; --bd-d9cba6:#d9cba6; --bd-d9ccae:#d9ccae; --bd-e0786c:#e0786c;
+  --bd-e0b64f:#e0b64f; --bd-e0d5bd:#e0d5bd; --bd-e4d9bf:#e4d9bf; --bd-e6e1d8:#e6e1d8;
+  --bd-e8dcc4-a30:rgba(232,220,196,.3); --bd-e8dcc4-a35:rgba(232,220,196,.35);
   --bd-e8dcc4-a50:rgba(232,220,196,.5); --bd-e8ddc2:#e8ddc2; --bd-e8dfc8:#e8dfc8; --bd-eadfc6:#eadfc6;
   --bd-ece1c8-a12:rgba(236,225,200,.12); --bd-ece1c8-a20:rgba(236,225,200,.2);
   --bd-ece1c8-a22:rgba(236,225,200,.22); --bd-ece1c8-a25:rgba(236,225,200,.25);
@@ -351,7 +352,7 @@
   --bg-27632f:#27632f; --bg-2a0f24:#2a0f24; --bg-2a1028:#2a1028; --bg-2a2118:#2a2118;
   --bg-2a6e2a-a06:rgba(42,110,42,.06); --bg-2a6e2a-a07:rgba(42,110,42,.07);
   --bg-2a6e2a-a10:rgba(42,110,42,.1); --bg-2a6e2a-a12:rgba(42,110,42,.12);
-  --bg-2a6e2a-a16:rgba(42,110,42,.16); --bg-2a6e2a-a22:rgba(42,110,42,.22);
+  --bg-2a6e2a-a16:rgba(42,110,42,.16); --bg-2a6e2a-a22:rgba(42,110,42,.22); --bg-2b1230:#2b1230;
   --bg-2c5b9a-a12:rgba(44,91,154,.12); --bg-2c7bd0-a10:rgba(44,123,208,.1); --bg-2e2040:#2e2040;
   --bg-2f5d3a:#2f5d3a; --bg-2f6e3a:#2f6e3a; --bg-2f6fb8:#2f6fb8; --bg-2f6fb8-a09:rgba(47,111,184,.09);
   --bg-2f7d3e:#2f7d3e; --bg-331532:#331532; --bg-333:#333; --bg-362a3b:#362a3b; --bg-37823f:#37823f;
@@ -510,19 +511,20 @@
   --bd-b6a37e-a30:rgba(218,179,230,.105); --bd-b79c6f-a35:rgba(218,179,230,.122); --bd-b98:#864b98;
   --bd-b9a77f:#7f488f; --bd-bda89a:#7c468d; --bd-bda89a-a15:rgba(218,179,230,.053);
   --bd-bda89a-a20:rgba(218,179,230,.07); --bd-c67b3b:#c67c3c; --bd-c99a14:#a3811d; --bd-c9a:#b66d86;
-  --bd-c9a227:#9e801f; --bd-c9a961-a25:rgba(175,140,60,.25); --bd-c9b78f:#724281; --bd-c9c2b6:#6b3e79;
-  --bd-cdbfa0:#6d3f7b; --bd-d6aa46-a50:rgba(181,138,40,.5); --bd-d6aa46-a55:rgba(181,138,40,.55);
-  --bd-d6c496:#693d77; --bd-d6c496-a12:rgba(218,179,230,.042); --bd-d6c496-a13:rgba(218,179,230,.046);
-  --bd-d6c496-a18:rgba(218,179,230,.063); --bd-d6c496-a20:rgba(218,179,230,.07);
-  --bd-d6c496-a22:rgba(218,179,230,.077); --bd-d6c496-a25:rgba(218,179,230,.088);
-  --bd-d6c496-a28:rgba(218,179,230,.098); --bd-d6c496-a30:rgba(218,179,230,.105);
-  --bd-d6c496-a35:rgba(218,179,230,.122); --bd-d6c496-a40:rgba(218,179,230,.14);
-  --bd-d6c496-a45:rgba(218,179,230,.158); --bd-d6c496-a50:rgba(218,179,230,.175);
-  --bd-d6c496-a55:rgba(218,179,230,.193); --bd-d6c496-a60:rgba(218,179,230,.21);
-  --bd-d6c496-a80:rgba(218,179,230,.28); --bd-d6f0dc-a40:rgba(60,164,84,.4);
-  --bd-d89696-a50:rgba(205,122,122,.5); --bd-d8caa8:#653b71; --bd-d99:#cb6262; --bd-d9c68b:#683d75;
-  --bd-d9cba6:#643a70; --bd-d9ccae:#643a70; --bd-e0b64f:#9a761b; --bd-e0d5bd:#5d3769; --bd-e4d9bf:#5a3565;
-  --bd-e6e1d8:#55335f; --bd-e8dcc4-a30:rgba(218,179,230,.105); --bd-e8dcc4-a35:rgba(218,179,230,.122);
+  --bd-c9a227:#9e801f; --bd-c9a961:#9b7c35; --bd-c9a961-a25:rgba(175,140,60,.25); --bd-c9b78f:#724281;
+  --bd-c9c2b6:#6b3e79; --bd-cdbfa0:#6d3f7b; --bd-d6aa46-a50:rgba(181,138,40,.5);
+  --bd-d6aa46-a55:rgba(181,138,40,.55); --bd-d6c496:#693d77; --bd-d6c496-a12:rgba(218,179,230,.042);
+  --bd-d6c496-a13:rgba(218,179,230,.046); --bd-d6c496-a18:rgba(218,179,230,.063);
+  --bd-d6c496-a20:rgba(218,179,230,.07); --bd-d6c496-a22:rgba(218,179,230,.077);
+  --bd-d6c496-a25:rgba(218,179,230,.088); --bd-d6c496-a28:rgba(218,179,230,.098);
+  --bd-d6c496-a30:rgba(218,179,230,.105); --bd-d6c496-a35:rgba(218,179,230,.122);
+  --bd-d6c496-a40:rgba(218,179,230,.14); --bd-d6c496-a45:rgba(218,179,230,.158);
+  --bd-d6c496-a50:rgba(218,179,230,.175); --bd-d6c496-a55:rgba(218,179,230,.193);
+  --bd-d6c496-a60:rgba(218,179,230,.21); --bd-d6c496-a80:rgba(218,179,230,.28);
+  --bd-d6f0dc-a40:rgba(60,164,84,.4); --bd-d89696-a50:rgba(205,122,122,.5); --bd-d8caa8:#653b71;
+  --bd-d99:#cb6262; --bd-d9c68b:#683d75; --bd-d9cba6:#643a70; --bd-d9ccae:#643a70; --bd-e0786c:#dc6557;
+  --bd-e0b64f:#9a761b; --bd-e0d5bd:#5d3769; --bd-e4d9bf:#5a3565; --bd-e6e1d8:#55335f;
+  --bd-e8dcc4-a30:rgba(218,179,230,.105); --bd-e8dcc4-a35:rgba(218,179,230,.122);
   --bd-e8dcc4-a50:rgba(218,179,230,.175); --bd-e8ddc2:#583462; --bd-e8dfc8:#563361; --bd-eadfc6:#563461;
   --bd-ece1c8-a12:rgba(218,179,230,.042); --bd-ece1c8-a20:rgba(218,179,230,.07);
   --bd-ece1c8-a22:rgba(218,179,230,.077); --bd-ece1c8-a25:rgba(218,179,230,.088);
@@ -5104,6 +5106,12 @@ html.sbx-page .nav-dropdown { z-index: 80; }
 .sbx-by { flex: none; font-size: .84rem; color: var(--fg-ece1c8-a60); font-family: 'Libre Franklin', sans-serif; font-style: italic; }
 .sbx-author { flex: none; font-size: .84rem; color: var(--fg-ece1c8-a82); font-family: 'Libre Franklin', sans-serif; font-style: italic; }
 .sbx-img-prev[hidden] { display: none; }
+.sbx-field-err { margin: 4px 0 0; font-size: .76rem; color: var(--evil); }
+.sbx-field-err[hidden] { display: none; }
+.sbx-img-row input.sbx-bad { border-color: var(--evil-bd); outline: 1px solid var(--evil-bd); }
+.sbx-shape-btn { flex: none; }
+#sb-randomize.sbx-off { opacity: .55; }
+.sbx-share-what { margin: 0 0 12px; font-size: .76rem; color: var(--fg-6b5d49); }
 .sbx-img-row { display: flex; gap: 6px; align-items: stretch; }
 .sbx-img-row input { flex: 1; min-width: 0; }
 .sbx-img-row .sbx-b-sm { flex: none; }
@@ -5111,6 +5119,12 @@ html.sbx-page .nav-dropdown { z-index: 80; }
 
 /* the background maker (assets/bg-maker.js) */
 .bgm { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+/* the action row stays in view however far the dialog is scrolled */
+.bgm .sbx-dlg-btns {
+  position: sticky; bottom: -14px; z-index: 2; flex-wrap: wrap;
+  margin: 14px -16px -14px; padding: 10px 16px 12px;
+  background: var(--parch); border-top: 1px solid var(--parch-frame);
+}
 .bgm-prev { border: 1px solid var(--parch-frame); background: var(--bg-1a0a1f); line-height: 0; }
 .bgm-prev canvas { width: 100%; height: auto; display: block; }
 .bgm-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
@@ -5397,6 +5411,7 @@ html.sbx-page .nav-dropdown { z-index: 80; }
     width: min(88%, 380px); border-right-width: 2px;
     transform: translateX(-100%); transition: transform .2s ease;
   }
+  .sbx-side:not(.on) { visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
   .sbx-side.on { transform: none; box-shadow: 6px 0 26px rgba(0,0,0,.55); }
   .sbx-grip { display: none; }
   /* Nothing to widen: the drawer's width is the screen's. */
@@ -5439,7 +5454,11 @@ html.sbx-page .nav-dropdown { z-index: 80; }
     position: sticky; top: var(--sbx-top, 56px); z-index: 20;
     background: var(--bg-1a0a1f-a96);
     backdrop-filter: blur(8px);
+    /* every tab on screen: a phone wraps the strip rather than cutting a
+       label off at the edge with nothing to say there is more */
+    flex-wrap: wrap; overflow: visible; padding: 0 4px;
   }
+  .sbx-tab { padding: 7px 9px; font-size: .82rem; }
   /* The drawer is fixed over a page that now scrolls, so hold the page still
      while it is open — otherwise a finger on the scrim drags the script
      about behind it. */
