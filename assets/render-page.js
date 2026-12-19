@@ -65,9 +65,24 @@
   var GOOD = { townsfolk: 1, outsider: 1 };
   // Blue for good, the wiki's purple for Other, the stylesheet's red else.
   function teamCls(t) { return GOOD[t] ? ' good' : t === 'other' ? ' other' : ''; }
-  var DIFFICULTY_LABEL = {
-    beginner: 'Beginner', intermediate: 'Intermediate', veteran: 'Veteran'
-  };
+  // A script's Storyteller / player complexity, as the official site rates
+  // scripts: 0 to 5 in steps of 0.5. Anything else reads as not set (null).
+  // Five square pips, half a pip for a .5, then the number.
+  function complexityHTML(n) {
+    var pips = '';
+    for (var i = 1; i <= 5; i++) {
+      pips += '<i class="sv-cx-pip' + (n >= i ? ' on' : n >= i - 0.5 ? ' half' : '') + '"></i>';
+    }
+    return '<span class="sv-cx" role="img" aria-label="' + n + ' out of 5">' +
+      '<span class="sv-cx-pips" aria-hidden="true">' + pips + '</span>' +
+      '<span class="sv-cx-n" aria-hidden="true">' + n + '</span></span>';
+  }
+  function complexityValue(v) {
+    if (v === '' || v == null || typeof v === 'boolean') return null;
+    var n = Number(v);
+    if (!isFinite(n) || n < 0 || n > 5 || n * 2 !== Math.round(n * 2)) return null;
+    return n;
+  }
 
   /* ── Theme ──
      Stored as data.theme on scripts, collections, wiki pages, news and (in
@@ -1332,7 +1347,7 @@
   }
 
   function renderInfobox(opts) {
-    // opts: {root, logoPath, author, version, difficulty, entries, extraRows[],
+    // opts: {root, logoPath, author, version, stComplexity, playerComplexity, entries, extraRows[],
     //        authorProminent} — authorProminent shows the author as a bold
     //        credit line at the top of the box instead of a plain table row.
     var root = opts.root;
@@ -1351,9 +1366,10 @@
       rows += '<dt>Author' + (authors.length > 1 ? 's' : '') + ':</dt><dd>' + authorLink + '</dd>';
     }
     if (opts.version) rows += '<dt>Version:</dt><dd>' + esc(opts.version) + '</dd>';
-    if (opts.difficulty && DIFFICULTY_LABEL[opts.difficulty]) {
-      rows += '<dt>Difficulty:</dt><dd><span class="sv-difficulty sv-difficulty-' + esc(opts.difficulty) + '">' + DIFFICULTY_LABEL[opts.difficulty] + '</span></dd>';
-    }
+    [['stComplexity', 'Storyteller complexity'], ['playerComplexity', 'Player complexity']].forEach(function (c) {
+      var n = complexityValue(opts[c[0]]);
+      if (n !== null) rows += '<dt>' + c[1] + ':</dt><dd>' + complexityHTML(n) + '</dd>';
+    });
     teamCounts(opts.entries).forEach(function (tc) {
       rows += '<dt>' + tc[0] + ':</dt><dd>' + tc[1] + '</dd>';
     });
@@ -1626,7 +1642,7 @@
 
   /* ── shared page body ── */
   function renderPageBody(cfg) {
-    /* cfg: {root, name, header, logo, tagline, author, version, difficulty,
+    /* cfg: {root, name, header, logo, tagline, author, version, stComplexity, playerComplexity,
              synopsis, gameplay, strategyGood, strategyEvil, description,
              entries, missing[], jsonText, actions[], extraInfoRows[],
              creditsEntries, pagesHTML, boxesHTML, newPageHref} */
@@ -1641,7 +1657,6 @@
     var metaParts = [cfg.entries.length + ' character' + (cfg.entries.length === 1 ? '' : 's')];
     if (cfg.author) metaParts.push('by ' + esc(cfg.author));
     if (cfg.version) metaParts.push('v' + esc(String(cfg.version).replace(/^v/i, '')));
-    if (cfg.difficulty && DIFFICULTY_LABEL[cfg.difficulty]) metaParts.push(DIFFICULTY_LABEL[cfg.difficulty]);
     top += '<p class="script-meta-line">' + metaParts.join(' · ') + '</p>';
     top += ownerBar(cfg.editHref, 'Edit this script');
 
@@ -1671,7 +1686,8 @@
 
     var aside = renderInfobox({
       root: root, logoPath: cfg.logo, artVersion: cfg.artVersion, imageW: cfg.imageW, author: cfg.author, version: cfg.version,
-      difficulty: cfg.difficulty, entries: cfg.entries, extraRows: cfg.extraInfoRows
+      stComplexity: cfg.stComplexity, playerComplexity: cfg.playerComplexity,
+      entries: cfg.entries, extraRows: cfg.extraInfoRows
     });
     if (cfg.bootleggerAt === 'side') aside += boot;
     aside += renderCredits(cfg.creditsEntries || cfg.entries, root);
@@ -1707,7 +1723,7 @@
     // lives prominently inside the Information box (linked to their page).
     var infobox = renderInfobox({
       root: root, logoPath: cfg.logo, artVersion: cfg.artVersion, imageW: cfg.imageW, author: cfg.author, version: cfg.version,
-      difficulty: cfg.difficulty, entries: cfg.entries, extraRows: cfg.extraInfoRows,
+      entries: cfg.entries, extraRows: cfg.extraInfoRows,
       authorProminent: true
     });
     var json = '<div class="sv-json-wrap">' + renderJsonPanel(cfg.jsonText, cfg.actions, cfg.jsonLabel, true) + '</div>';
@@ -1771,7 +1787,8 @@
     ];
     return renderPageBody({
       root: root, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
-      tagline: sc.tagline, author: sc.author, version: sc.version, difficulty: sc.difficulty,
+      tagline: sc.tagline, author: sc.author, version: sc.version,
+      stComplexity: sc.stComplexity, playerComplexity: sc.playerComplexity,
       synopsis: sc.synopsis, gameplay: sc.gameplay, strategyGood: sc.strategyGood,
       strategyEvil: sc.strategyEvil, description: sc.description,
       entries: entries, orderMap: orderMap, missing: missing, jsonText: jsonText, actions: actions,
@@ -1801,7 +1818,7 @@
     ];
     return renderCollectionBody({
       root: root, name: name, header: coll.header, logo: coll.logo, artVersion: coll.v, imageW: coll.imageW,
-      tagline: coll.tagline, author: coll.author, version: coll.version, difficulty: coll.difficulty,
+      tagline: coll.tagline, author: coll.author, version: coll.version,
       synopsis: coll.synopsis, gameplay: coll.gameplay, strategyGood: coll.strategyGood,
       strategyEvil: coll.strategyEvil, description: coll.description,
       entries: members, orderMap: orderMap, jsonText: jsonText, actions: actions,
@@ -1855,7 +1872,7 @@
     thumbFallback: thumbFallback, TILE_SIZES: TILE_SIZES,
     artVer: artVer,
     imgSrc: imgSrc, responsiveAttrs: responsiveAttrs, pagesSection: pagesSection,
-    DIFFICULTY_LABEL: DIFFICULTY_LABEL
+    complexityValue: complexityValue
   };
   if (typeof window !== 'undefined') { window.PageRender = api; }
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }

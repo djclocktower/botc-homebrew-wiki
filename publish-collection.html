@@ -196,20 +196,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label for="pc-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional: one line shown under the title)</span></label>
         <input type="text" id="pc-tagline" maxlength="140" placeholder="e.g. Class is in session.">
       </div>
-      <div class="sb-fld-row">
-        <div class="sb-fld">
-          <label for="pc-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <input type="text" id="pc-version" maxlength="32" placeholder="e.g. 2.0">
-        </div>
-        <div class="sb-fld">
-          <label for="pc-difficulty">Difficulty <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <select id="pc-difficulty">
-            <option value="">— not set —</option>
-            <option value="beginner">Beginner</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="veteran">Veteran</option>
-          </select>
-        </div>
+      <div class="sb-fld">
+        <label for="pc-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
+        <input type="text" id="pc-version" maxlength="32" placeholder="e.g. 2.0">
       </div>
       <div class="sb-fld">
         <label for="pc-desc">Description <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
@@ -799,7 +788,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         var coll = {
           id: id, slug: id, displayName: name || 'Untitled Collection', author: $('pc-author').value.trim(),
           description: $('pc-desc').value.trim(), tagline: $('pc-tagline').value.trim(),
-          version: $('pc-version').value.trim(), difficulty: $('pc-difficulty').value,
+          version: $('pc-version').value.trim(),
           synopsis: $('pc-synopsis').value.trim(), gameplay: $('pc-gameplay').value.trim(),
           strategyGood: $('pc-strat-good').value.trim(), strategyEvil: $('pc-strat-evil').value.trim(),
           customJson: $('sb-customjson').value.trim(),
@@ -995,7 +984,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           description: desc,
           tagline: $('pc-tagline').value.trim(),
           version: $('pc-version').value.trim(),
-          difficulty: $('pc-difficulty').value,
           synopsis: $('pc-synopsis').value.trim(),
           gameplay: $('pc-gameplay').value.trim(),
           strategyGood: $('pc-strat-good').value.trim(),
@@ -1119,7 +1107,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           if (c.customUrl) $('sb-url-sec').open = true;
           $('pc-tagline').value = c.tagline || '';
           $('pc-version').value = c.version || '';
-          $('pc-difficulty').value = c.difficulty || '';
           $('pc-desc').value = c.description || '';
           $('pc-match').value = (c.match || []).join(', ');
           $('pc-synopsis').value = c.synopsis || '';
