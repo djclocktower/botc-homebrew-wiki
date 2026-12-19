@@ -265,6 +265,20 @@ assets/
                        request), me() (the one "who is reading" answer, gated
                        on the botc_li login hint) and the early announcement
                        bar — see "Caching" (4).
+                       keep(key, get, {store}) is the one way a page keeps
+                       state for Back and a reload: merged into
+                       history.state on pagehide (key botcKeep), and with
+                       `store` also in localStorage for the next visit.
+                       Every filter box uses it (card-filters.js on its own,
+                       scripts.html, all-collections.html, all-characters).
+                       Kept between visits: All Characters (botc_filters_ac,
+                       not under ?collection= / ?favorites=) and the Script
+                       Builder sidebar (botc_filters_sb) only, filters, Sort
+                       and Group, never favorite lists or scroll; a default
+                       state removes the key. jumpTo(y) scrolls with the
+                       smooth scroll-behavior switched off: every restore
+                       after Back goes through it, or the page glides down
+                       from the top.
   reader.js            Gallery, title fitting, JSON toggle/copy. SSR readers load
                        this without the full rendering/export library.
   viewport.js          Bounded character-card batches on viewport approach.
@@ -593,8 +607,9 @@ assets/
                        sort runs across the whole roster; By team puts each
                        card back in its own section. Not offered where the
                        caller passes its own sectionSel (the Script Builder)
-                       or groupChoice: false. Not remembered between visits,
-                       like Sort.
+                       or groupChoice: false. Kept for Back like the rest
+                       of the box (BotcData.keep); between visits only where
+                       the caller passes `store` (the Script Builder).
   jinx-editor.js       One script's jinxes: switch off one the characters
                        carry, or write one only this script has. Stores
                        `jinxEdits{off[],add[]}` and resolves through

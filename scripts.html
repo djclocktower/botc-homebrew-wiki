@@ -226,6 +226,21 @@
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
           });
         }
+        // Back (or a reload) finds the chips as they were left.
+        var kept = BotcData.keep('scripts', function(){
+          return { c: curataOnly, t: teensyOnly, fav: FAVST, open: bar.classList.contains('open') };
+        });
+        if (kept) {
+          [['fc-curata', 'c'], ['fc-teensy', 't']].forEach(function(p){
+            var b = document.getElementById(p[0]);
+            if (!kept[p[1]] || !b || b.closest('.filter-group').hidden) return;
+            if (p[1] === 'c') curataOnly = true; else teensyOnly = true;
+            b.classList.add('active');
+          });
+          Object.keys(kept.fav || {}).forEach(function(id){ FAVST[id] = kept.fav[id]; });
+          if (favChips) favChips.paint();
+          if (kept.open && toggle && !bar.hidden) toggle.click();
+        }
         draw();
       })
       // This catches a failed fetch AND anything cardHTML() throws, and the

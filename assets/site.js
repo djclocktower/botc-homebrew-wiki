@@ -486,10 +486,15 @@
    and a back/forward-cache restore, which keeps the old scroll, goes to the
    top as well. */
 (function () {
+  // Straight there, never the smooth glide <html> is styled with.
+  function jump(y) {
+    if (window.BotcData && window.BotcData.jumpTo) return window.BotcData.jumpTo(y);
+    window.scrollTo(0, y);
+  }
   if (/^\/(index(\.html)?)?$/.test(location.pathname)) {
     try { history.scrollRestoration = 'manual'; } catch (e) {}
     window.addEventListener('pageshow', function (e) {
-      if (e.persisted && !location.hash) window.scrollTo(0, 0);
+      if (e.persisted && !location.hash) jump(0);
     });
     return;
   }
@@ -524,16 +529,21 @@
     if (done) return;
     if (own() || Date.now() - t0 > 10000) return quit();
     var room = document.documentElement.scrollHeight - window.innerHeight;
-    if (room >= y - 2) { window.scrollTo(0, y); quit(); }
+    if (room >= y - 2) { jump(y); quit(); }
   }
   STOP.forEach(function (ev) { window.addEventListener(ev, quit, { capture: true, passive: true }); });
-  if (typeof ResizeObserver === 'function' && document.body) {
-    ro = new ResizeObserver(tryIt);
-    ro.observe(document.body);
+  // Not before the page's own scripts have run: a filter box puts back the
+  // filters it had (BotcData.keep) as it mounts, and scrolling to the old
+  // place on the unfiltered list first would land somewhere else.
+  function start() {
+    if (typeof ResizeObserver === 'function' && document.body) {
+      ro = new ResizeObserver(tryIt);
+      ro.observe(document.body);
+    }
+    setTimeout(tryIt, 0);
   }
-  // After the page's own scripts have run (and set 'manual' if they keep
-  // their own place), and again once everything has loaded.
-  setTimeout(tryIt, 0);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
   window.addEventListener('load', tryIt);
 })();
 

@@ -166,6 +166,7 @@
     var CFG = CF.config();
 
     function render(opts){
+      PANEL.style.visibility = '';
       // Disconnect previous batches even when the new result is empty.
       if (cancelCards) cancelCards();
       // Before the filter box exists the list is the default view.
@@ -345,21 +346,31 @@
     // drawn in batches after that, so the browser's own scroll restore lands
     // on a page not drawn yet. The filters and the scroll position go into
     // the history entry as the page is left and are put back once the list
-    // is in (the same as /search).
+    // is in (the same as /search). The filters, Sort and Group are also kept
+    // in this browser for the next visit (not the scroll, and not the
+    // favorite lists, which belong to whoever is logged in), unless the
+    // address asks for a view of its own (?collection=, ?favorites=1).
     var SAVED = null;
-    try {
-      SAVED = history.state && history.state.ac ? history.state : null;
-      history.scrollRestoration = 'manual';
-    } catch (e) { /* sandboxed */ }
-    function saveState() {
-      // Left before the list loaded: what was saved has not been used yet.
-      try { history.replaceState(SAVED || { ac: 1, f: FILTERS ? FILTERS.state : null, y: window.pageYOffset,
-        open: document.getElementById('filter-bar').classList.contains('open') }, ''); } catch (e) { /* file:// or sandboxed */ }
+    try { history.scrollRestoration = 'manual'; } catch (e) { /* sandboxed */ }
+    var PLAIN = !/[?&](collection|favorites)=/.test(location.search);
+    function defaultState(st) {
+      var blank = CF.blankState(CFG);
+      return Object.keys(blank).every(function (k) {
+        return k === 'creatorQuery' || k === 'fav' || JSON.stringify(st[k]) === JSON.stringify(blank[k]);
+      });
     }
-    window.addEventListener('pagehide', saveState);
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') saveState();
-    });
+    SAVED = BotcData.keep('ac', function () {
+      // Left before the list loaded: what was saved has not been used yet.
+      return SAVED || { f: FILTERS ? FILTERS.state : null, y: window.pageYOffset,
+        open: document.getElementById('filter-bar').classList.contains('open') };
+    }, PLAIN ? { store: 'botc_filters_ac', stored: function (v) {
+      if (!v.f || defaultState(v.f)) return null;
+      var f = {}; Object.keys(v.f).forEach(function (k) { if (k !== 'fav' && k !== 'creatorQuery') f[k] = v.f[k]; });
+      return { f: f };
+    } } : null);
+    if (SAVED && !SAVED.f) SAVED = null;
+    // Kept from a past visit rather than this one: filters, no scroll.
+    var FROM_STORE = !!(SAVED && SAVED.y == null);
 
     function mountFilters(saved) {
       var typed = document.getElementById('fc-creator-search');
@@ -420,7 +431,7 @@
           // An open filter box pushes the list down by its height.
           if (SAVED.open && !document.getElementById('filter-bar').classList.contains('open')) document.getElementById('filter-toggle').click();
           render();
-          window.scrollTo(0, SAVED.y || 0);
+          if (!FROM_STORE) BotcData.jumpTo(SAVED.y || 0);
           SAVED = null;
         });
         render();
@@ -428,6 +439,7 @@
         if (clicked && clicked.isConnected) clicked.click();
         return setsP.then(mountFilters);
       }).catch(function () {
+        PANEL.style.visibility = '';
         if (SSR) {
           // The first screen is still here; say the rest did not come.
           var count = document.getElementById('filter-count');
@@ -475,7 +487,10 @@
       var ssrBar = document.getElementById('filter-bar');
       CF.wireToggle(document.getElementById('filter-toggle'), ssrBar);
       queueWhileLoading(ssrBar);
-      if (SAVED) load(); else window.mountCardBatches.whenNeeded(PANEL, load);
+      // Kept filters: the server's first screen is the unfiltered list, so
+      // it is hidden until the kept one is drawn over it.
+      if (SAVED) { PANEL.style.visibility = 'hidden'; load(); }
+      else window.mountCardBatches.whenNeeded(PANEL, load);
     } else load();
   </script>
 

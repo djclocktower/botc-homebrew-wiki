@@ -293,7 +293,7 @@ test('empty browse results disconnect the previous viewport renderer', async () 
   const source = await read('all-characters.html');
   const renderer = source.slice(source.indexOf('    function render(opts){'), source.indexOf('    var cancelCards = null;', source.indexOf('    function render(opts){')));
   let cancelled = 0;
-  const panel = { innerHTML: '', getAttribute: () => null };
+  const panel = { innerHTML: '', style: {}, getAttribute: () => null };
   let list = Array.from({ length: 200 }, (_, id) => ({ team: 'townsfolk', id }));
   const context = vm.createContext({ FILTERS: { apply: () => list, state: { group: 'team' } }, FULL: list, AC_COLLECTIONS: [],
     PANEL: panel, SSR: false, ADOPT: false, SET_OF: null, SETS_READY: true, AC_SCRIPTS: [], cancelCards: null,

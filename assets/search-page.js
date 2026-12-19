@@ -730,7 +730,7 @@
   window.addEventListener('popstate', function (e) {
     state = readURL();
     input.value = state.q;
-    if (index) { run(); if (e.state) window.scrollTo(0, e.state.y || 0); }
+    if (index) { run(); if (e.state) BotcData.jumpTo(e.state.y || 0); }
   });
   // The top-bar box on this page searches here instead of reloading it.
   window.SearchPage = {
@@ -748,7 +748,7 @@
       index = idx;
       restore(saved);
       run();
-      if (saved && saved.y) window.scrollTo(0, saved.y);
+      if (saved && saved.y) BotcData.jumpTo(saved.y);
       saved = null;
       warmMembers();
     }).catch(function () {
