@@ -238,6 +238,16 @@
           draw();
         });
       }
+      // Back (or a reload) finds the chips as they were left.
+      var kept = BotcData.keep('collections', function(){
+        return { c: curataOnly, fav: FAVST, open: bar.classList.contains('open') };
+      });
+      if (kept) {
+        if (kept.c && nCurata) { curataOnly = true; btn.classList.add('active'); }
+        Object.keys(kept.fav || {}).forEach(function(id){ FAVST[id] = kept.fav[id]; });
+        if (favChips) favChips.paint();
+        if (kept.open && toggle && !bar.hidden) toggle.click();
+      }
       draw();
     }).catch(function(){
       grid.innerHTML = '<p style="grid-column:1/-1;text-align:center;color:var(--fg-e6a);padding:30px">Could not load collections.</p>';
