@@ -16,22 +16,30 @@
 <link rel="stylesheet" href="assets/styles.css">
 <link rel="stylesheet" href="assets/header-redesign.css">
 <style>
-/* Grimoire: page-local styles. A dark table that fills the screen, with the
-   tokens as the official ones are printed. The same in the light and dark
-   themes, so every colour is one of the --gm-* values below. */
+/* Grimoire: page-local styles. A parchment table that fills the screen, with
+   the tokens as the official ones are printed, and dark controls and windows.
+   The same in the light and dark themes, so every colour is one of the
+   --gm-* values below. */
 .gm-app, .gm-modal, .gm-toast, .gm-loading {
   --gm-bg: #0c0711 /*keep*/; --gm-panel: #150d1c /*keep*/; --gm-line: #4a3558 /*keep*/;
   --gm-row: #1f1429 /*keep*/; --gm-rowon: #2c1d3a /*keep*/;
   --gm-text: #efe6d2 /*keep*/; --gm-dim: #b3a7bd /*keep*/; --gm-gold: #d8b56a /*keep*/;
-  --gm-ink: #1d1410 /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #000000 /*keep*/;
+  --gm-ink: #1d1410 /*keep*/; --gm-parch: #e0cfa6 /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #000000 /*keep*/;
   --gm-good: #4d95ff /*keep*/; --gm-outsider: #55d4ff /*keep*/; --gm-minion: #ff7a2a /*keep*/;
   --gm-evil: #ff4a4a /*keep*/; --gm-traveller: #d06bff /*keep*/; --gm-fabled: #f2cc4d /*keep*/;
   --gm-loric: #6fd08a /*keep*/; --gm-blue: #1c4f9e /*keep*/; --gm-red: #8e1218 /*keep*/;
   --gm-veil: rgba(8,4,12,.62) /*keep*/; --gm-shade: rgba(0,0,0,.6) /*keep*/; --gm-plate: rgba(0,0,0,.78) /*keep*/;
 }
+/* What sits straight on the parchment is ink, not light text. */
+.gm-board, .gm-jinxes, .gm-credit {
+  --gm-text: #2a1c12 /*keep*/; --gm-dim: #5d4a37 /*keep*/; --gm-gold: #5b1f21 /*keep*/;
+  --gm-good: #1f5fa8 /*keep*/; --gm-outsider: #14798f /*keep*/; --gm-minion: #b04a12 /*keep*/;
+  --gm-evil: #a01818 /*keep*/; --gm-traveller: #7a2fa3 /*keep*/; --gm-shade: rgba(40,22,8,.5) /*keep*/;
+}
+.gm-plate, .gm-panel { --gm-text: #efe6d2 /*keep*/; --gm-dim: #b3a7bd /*keep*/; --gm-gold: #d8b56a /*keep*/; }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .gm-loading { text-align: center; color: var(--gm-text); padding: 60px 16px; }
-.gm-app { background: var(--gm-veil); color: var(--gm-text); padding: 0 6px 18px; }
+.gm-app { background: var(--gm-parch) url('assets/parchment.webp') center top / cover no-repeat; color: var(--gm-text); padding: 0 6px 18px; }
 .gm-tools {
   display: flex; gap: 4px; padding: 6px 0; overflow-x: auto; scrollbar-width: none;
   justify-content: safe center;
@@ -132,7 +140,7 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-script { font-family: 'Dumbledor2', serif; font-size: clamp(1.1rem, 3.2vw, 2rem); line-height: 1.05; letter-spacing: .04em; text-transform: uppercase; color: var(--gm-gold); overflow-wrap: anywhere; }
 .gm-by { font-size: .78rem; color: var(--gm-dim); overflow-wrap: anywhere; }
 .gm-counts { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; margin-top: 8px; font-family: 'Roboto', sans-serif; font-size: .78rem; color: var(--gm-dim); }
-.gm-counts b { color: var(--gm-white); font-size: 1.05rem; }
+.gm-counts b { color: var(--gm-text); font-size: 1.05rem; }
 .gm-comp { display: flex; justify-content: center; gap: 14px; margin-top: 4px; }
 .gm-comp b { font-family: 'Roboto', sans-serif; font-size: 1.25rem; }
 .gm-c-townsfolk { color: var(--gm-good); }
@@ -140,8 +148,8 @@ span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
 .gm-c-minion { color: var(--gm-minion); }
 .gm-c-demon { color: var(--gm-evil); }
 .gm-c-traveller { color: var(--gm-traveller); }
-.gm-phase { font-family: 'Roboto', sans-serif; font-size: .74rem; text-transform: uppercase; letter-spacing: .3em; margin-top: 6px; color: var(--gm-outsider); }
-.gm-night { background: var(--gm-shade); }
+.gm-phase { font-family: 'Roboto', sans-serif; font-weight: 700; font-size: .74rem; text-transform: uppercase; letter-spacing: .3em; margin-top: 6px; color: var(--gm-outsider); }
+.gm-night { box-shadow: inset 0 0 0 200vmax rgba(20,12,40,.4) /*keep*/; }
 
 .gm-panels { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 6px; }
 .gm-panel { background: var(--gm-plate); border: 1px solid var(--gm-line); padding: 8px 10px; color: var(--gm-text); }

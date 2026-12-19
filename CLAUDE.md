@@ -3912,8 +3912,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **The game is kept in the browser** (localStorage `botc_grimoire`, role
   ids only, rebuilt against the script on load). Nothing is on the account.
 - **Look**: the owner rejected a parchment-and-buttons first version and
-  asked for it "much closer to botc.app" (2026-12): a dark table filling the
-  screen, tokens as the official ones are printed, dark windows. Page-local
+  asked for it "much closer to botc.app" (2026-12): a table filling the
+  screen, tokens as the official ones are printed, dark controls and
+  windows. The table is the parchment sheet (the owner's ask after a dark
+  one; ink text on it comes from the `.gm-board` colour overrides). Page-local
   CSS in grimoire.html (`gm-*`); it is the same in both themes, so every
   colour is a `--gm-*` value marked `/*keep*/`. **The token art is the Token
   Tool's own**, in 300px copies under `assets/grimoire/` (frame, first-night
