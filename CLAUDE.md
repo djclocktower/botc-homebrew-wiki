@@ -3914,8 +3914,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **Look**: three earlier looks were rejected; this one follows a study of
   botc.app the owner supplied (2026-12) and he asked for it to be followed
   completely. Three surfaces: the field, which is the Fancy Scripts back
-  cover's damask (`assets/grimoire/damask-v1.webp`, one picture stretched
-  over the table so it never repeats, blended over `--gm-field`) in the
+  cover's damask (`assets/grimoire/damask-v1.webp`, a tile that joins
+  itself, repeated at 1250px so the pattern reads small, blended over
+  `--gm-field`, with the edges shaded by an inset shadow, `--gm-edge`) in the
   colour of the script being played (`paintField()`: the script's `theme.bgColor`, `accent` or
   `panel`, an official edition's own colour, else the wiki's purple; only
   the hue is taken, the field is always dark; the owner's ask), warm
@@ -3940,8 +3941,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   `hand-short-v1.webp` (`HANDS` holds each one's pivot and shape). In a
   vote the short hand points at the nominee and the long one at the
   nominator, then goes round once Start is pressed; the Town Square's clock
-  faces carry both. The small
-  eight-sided seal is the sheets' divider. **Click map**: nameplate renames,
+  faces carry both. The sheets' divider is
+  `divider-v1.webp`. **Click map**: nameplate renames,
   the middle of a disc opens that seat's menu (only what applies now), the
   top of a disc is the shroud, the dashed circle towards the centre adds a
   reminder; every one of them is also in the seat menu, for touch and
@@ -3966,8 +3967,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   night sheets, the shroud banner on a dead player, the sheets' divider, a
   garland closing the character sheet, the flourishes under the script's
   name, the edition skulls in the centre for the three official editions
-  (`EDITION_LOGO`), and on the field faint clouds (gone at night) and two
-  leaf branches (hidden on a phone). **The wiki's logo is line art**
+  (`EDITION_LOGO`), and on the field faint clouds (gone at night), books with the
+  pack's one candle in the bottom corners, and leaves (`.gm-a-*`), every one
+  of them held by an edge of the table, never floating (the owner's ask);
+  a phone keeps four of them. **The wiki's logo is line art**
   (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
   and faint behind the centre of the table whenever no script or edition
   picture is shown there. Nothing of Town Square's own artwork or fonts is

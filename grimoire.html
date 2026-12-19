@@ -29,7 +29,7 @@
   --gm-good: #006f9b /*keep*/; --gm-evil: #85171a /*keep*/; --gm-trav: #5b2a86 /*keep*/; --gm-fab: #805700 /*keep*/; --gm-lor: #2f6b3a /*keep*/;
   --gm-h-townsfolk: #1f65ff /*keep*/; --gm-c-townsfolk: #6f9bff /*keep*/; --gm-c-demon: #ff5a52 /*keep*/; --gm-h-outsider: #46d5ff /*keep*/; --gm-h-minion: #ff6900 /*keep*/; --gm-h-demon: #ce0100 /*keep*/;
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
-  --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/;
+  --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/; --gm-edge: rgba(10,3,20,.8) /*keep*/;
   --gm-line: rgba(229,188,119,.35) /*keep*/; --gm-wash: rgba(255,255,255,.08) /*keep*/; --gm-wash2: rgba(255,255,255,.16) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
@@ -40,20 +40,32 @@
   background: var(--gm-field); transition: background-color .6s ease-in-out;
   user-select: none; -webkit-user-select: none;
 }
-/* The field is the damask from the Fancy Scripts back cover, one picture
-   stretched over the table so it never repeats, in the colour of the script
-   being played (grimoire.js sets --gm-field from it). */
+/* The field is the damask from the Fancy Scripts back cover (a tile that
+   joins itself), in the colour of the script being played (grimoire.js sets
+   --gm-field from it), darkened towards the edges. */
 .gm-app::before {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: url('assets/grimoire/damask-v1.webp') center / cover no-repeat, var(--gm-field);
+  background: url('assets/grimoire/damask-v1.webp') center / 1250px 625px repeat, var(--gm-field);
+  box-shadow: inset 0 0 150px 40px var(--gm-edge);
   background-blend-mode: overlay; transition: background-color .6s ease-in-out;
 }
-/* Art on the field: day clouds and two leaf branches, all behind the seats. */
-.gm-art { position: absolute; pointer-events: none; z-index: -1; user-select: none; }
+/* Art on the field, behind the seats. Every piece is held by an edge: books
+   and the candle stand in the bottom corners, leaves grow in from the sides
+   and hang from the top. */
+.gm-art { position: absolute; pointer-events: none; z-index: -1; user-select: none; height: auto; }
 .gm-clouds { left: 50%; top: 2%; width: min(92%, 1100px); transform: translateX(-50%); opacity: .13; transition: opacity .6s ease-in-out; }
 .gm-app.gm-night .gm-clouds { opacity: 0; }
-.gm-branch-a { left: 26px; bottom: -40px; width: clamp(120px, 17vw, 250px); opacity: .5; }
-.gm-branch-b { right: 30px; top: 40px; width: clamp(60px, 8vw, 120px); opacity: .45; transform: scaleX(-1) rotate(150deg); }
+.gm-a-candle { left: 0; bottom: 0; width: clamp(84px, 11vw, 150px); }
+.gm-a-scrolls { right: 0; bottom: 0; width: clamp(110px, 15vw, 200px); transform: scaleX(-1); }
+.gm-a-branch { left: 0; bottom: clamp(150px, 24vw, 320px); width: clamp(120px, 17vw, 240px); }
+.gm-a-sprigl { left: 0; top: 96px; width: clamp(80px, 9vw, 130px); }
+.gm-a-leftlow { left: 0; top: 46%; width: clamp(60px, 7vw, 100px); }
+.gm-a-hang { right: 0; top: 60px; width: clamp(80px, 9vw, 130px); }
+.gm-a-sprigr { right: 0; top: 52%; width: clamp(70px, 8vw, 110px); }
+.gm-a-two { right: 0; bottom: clamp(230px, 32vw, 420px); width: clamp(70px, 8vw, 110px); }
+.gm-a-top1 { left: 20%; top: -8px; width: clamp(110px, 13vw, 190px); transform: rotate(180deg); }
+.gm-a-top2 { right: 22%; top: -8px; width: clamp(120px, 15vw, 210px); transform: scaleX(-1) rotate(180deg); }
+.gm-a-grow { left: 30%; bottom: -6px; width: clamp(90px, 10vw, 150px); opacity: .8; }
 /* Night: the field goes blue-black; tokens and paper stay as bright as by day. */
 .gm-app::after {
   content: ''; position: absolute; inset: 0; z-index: -1; background: var(--gm-nightwash); opacity: 0; pointer-events: none;
@@ -364,7 +376,8 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-title { font-size: 1.15rem; }
   .gm-prompt { font-size: 1rem; }
   .gm-big { font-size: 1.5rem; }
-  .gm-branch-a, .gm-branch-b { display: none; }
+  .gm-a-branch, .gm-a-leftlow, .gm-a-sprigr, .gm-a-two, .gm-a-top2, .gm-a-grow, .gm-a-scrolls { display: none; }
+  .gm-app::before { box-shadow: inset 0 0 70px 14px var(--gm-edge); background-size: 760px 380px; }
   .gm-centre .gm-btn { font-size: .88rem; padding: 6px 9px; min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -414,8 +427,17 @@ li.done .gm-tick svg { visibility: visible; }
 
   <main class="gm-app" id="gm-app" hidden>
     <img class="gm-art gm-clouds" src="assets/grimoire/clouds-v1.webp" alt="">
-    <img class="gm-art gm-branch-a" src="assets/grimoire/branch-a-v1.webp" alt="">
-    <img class="gm-art gm-branch-b" src="assets/grimoire/branch-b-v1.webp" alt="">
+    <img class="gm-art gm-a-branch" src="assets/grimoire/branch-a-v1.webp" alt="">
+    <img class="gm-art gm-a-sprigl" src="assets/grimoire/sprig-l-v1.webp" alt="">
+    <img class="gm-art gm-a-leftlow" src="assets/grimoire/branch-f-v1.webp" alt="">
+    <img class="gm-art gm-a-hang" src="assets/grimoire/hang-v1.webp" alt="">
+    <img class="gm-art gm-a-sprigr" src="assets/grimoire/sprig-r-v1.webp" alt="">
+    <img class="gm-art gm-a-two" src="assets/grimoire/branch-g-v1.webp" alt="">
+    <img class="gm-art gm-a-top1" src="assets/grimoire/branch-c-v1.webp" alt="">
+    <img class="gm-art gm-a-top2" src="assets/grimoire/branch-d-v1.webp" alt="">
+    <img class="gm-art gm-a-grow" src="assets/grimoire/branch-e-v1.webp" alt="">
+    <img class="gm-art gm-a-scrolls" src="assets/grimoire/books-scrolls-v1.webp" alt="">
+    <img class="gm-art gm-a-candle" src="assets/grimoire/books-candle-v1.webp" alt="">
     <div class="gm-board" id="gm-board"></div>
     <button type="button" class="gm-corner gm-tl" data-act="view" id="gm-view"></button>
     <button type="button" class="gm-corner gm-tr" data-act="more" aria-label="Menu"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8.6 1h2.8l.5 2.3 1.4.6 2-1.3 2 2-1.3 2 .6 1.4 2.4.6v2.8l-2.4.5-.6 1.4 1.3 2-2 2-2-1.3-1.4.6-.5 2.4H8.6l-.6-2.4-1.4-.6-2 1.3-2-2 1.3-2-.6-1.4L1 11.4V8.6l2.3-.6.6-1.4-1.3-2 2-2 2 1.3L8 3.3zM10 6.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"/></svg></button>
