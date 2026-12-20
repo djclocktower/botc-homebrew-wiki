@@ -712,7 +712,7 @@
       el.style.bottom = (wide() ? 8 : 52) + 'px';
     });
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
-    var name = 24, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;
+    var name = 20, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;
     // Shrink the tokens until no seat (token plus name plate) touches its
     // neighbour: side by side they need the plate's width, stacked they need
     // the token and the plate.
@@ -888,7 +888,7 @@
           if (along > 0 && off < gap) limit = Math.min(limit, along - Math.sqrt(gap * gap - off * off) + rs / 2);
         });
         // Close to the token; heading down, it starts just below the name plate.
-        var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 16;
+        var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 14;
         // Heading up past a wake-order number, it starts clear of that too.
         if (S.numbers) [n.first ? -1 : 0, n.other ? 1 : 0].forEach(function (side) {
           if (!side) return;
@@ -917,7 +917,7 @@
       // Too little room for a straight run: set them side by side, or at
       // another angle, wherever every one of them is clear, before they
       // are allowed to overlap.
-      if (count > 1 && !fits(run)) pts = clearRun();
+      if (count && !fits(run)) pts = clearRun();
       var step = rs * 1.04, z0 = false;
       if (pts) { rs = pts.rs; addAt = pts.add; z0 = !!pts.lap; uy = pts.uy; pts = pts.pts; }
       else {
@@ -936,14 +936,16 @@
         for (var c = 0; c < geo.keep.length; c++) { var e = geo.keep[c]; if (x + r > e.l && x - r < e.r && y + r > e.t && y - r < e.b) return true; }
         for (var j = 0; j < S.players.length; j++) {
           var o = seatXY(j), ex = x - o.x, ey = y - o.y;
-          if (ex * ex + ey * ey < Math.pow(geo.d / 2 + r - 2, 2)) return true;
+          if (ex * ex + ey * ey < Math.pow(geo.d / 2 + r + 1, 2)) return true;
           // The name plate under the token.
-          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 16) return true;
-        }
-        if (S.numbers) for (var side = -1; side <= 1; side += 2) {
-          if (!(side < 0 ? n.first : n.other)) continue;
-          var nx = x - at.x - side * (geo.d / 2 - 4), ny = y - at.y + (geo.d / 2 - 10);
-          if (nx * nx + ny * ny < Math.pow(r + 15, 2)) return true;
+          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 14) return true;
+          // Its wake-order numbers.
+          var nj = S.numbers && order.get(S.players[j]);
+          if (nj) for (var side = -1; side <= 1; side += 2) {
+            if (!(side < 0 ? nj.first : nj.other)) continue;
+            var nx = ex - side * (geo.d / 2 - 4), ny = ey + (geo.d / 2 - 10);
+            if (nx * nx + ny * ny < Math.pow(r + 15, 2)) return true;
+          }
         }
         for (var m = 0; m < placed.length; m++) {
           var qx = x - placed[m].x, qy = y - placed[m].y;
@@ -958,8 +960,8 @@
           dirs.push([bx * Math.cos(a) - by * Math.sin(a), bx * Math.sin(a) + by * Math.cos(a)]);
         });
         dirs.push([0, -1], [0, 1]);
-        for (var sz = 1; sz >= 0.6; sz -= 0.1) {
-          var r2 = Math.max(full * sz, Math.min(30, full));
+        for (var sz = 1; sz >= 0.5; sz -= 0.1) {
+          var r2 = Math.max(full * sz, Math.min(count > 1 ? 30 : 24, full));
           for (var wide = 1; wide <= Math.min(count, 3); wide++) for (var d = 0; d < dirs.length; d++) {
             var got = layout(dirs[d][0], dirs[d][1], r2, wide, 1.04);
             if (got) return got;
