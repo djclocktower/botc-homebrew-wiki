@@ -215,7 +215,7 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 .gm-lines[hidden], .gm-logo[hidden] { display: none; }
 .gm-centre.idle .gm-script { text-shadow: 0 1px 6px var(--gm-black), 0 0 2px var(--gm-black); }
 .gm-flo { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
-.gm-flo img { height: 26px; width: auto; opacity: .85; }
+.gm-flo img { width: min(100%, 210px); height: auto; opacity: .85; }
 .gm-script[hidden] { display: none; }
 .gm-script { font-family: 'Dumbledor2', serif; font-size: clamp(1.05rem, 2.6vw, 1.9rem); line-height: 1.05; letter-spacing: .04em; color: var(--gm-hi); overflow-wrap: anywhere; }
 .gm-by { font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: .9rem; color: var(--gm-dim); overflow-wrap: anywhere; }
@@ -471,9 +471,9 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
   background: var(--gm-temp); border: 1px solid var(--gm-line); outline: 1px solid var(--gm-line); outline-offset: -6px; box-shadow: 0 4px 30px 4px var(--gm-shade);
 }
 .gm-phasecard img.gm-pc-art { width: 92px; height: 92px; object-fit: contain; }
-@media (max-width: 600px) { .gm-phasecard { padding: 12px 22px 10px; } .gm-phasecard img.gm-pc-art { width: 60px; height: 60px; } .gm-phasecard .gm-flo img { height: 22px; } }
+@media (max-width: 600px) { .gm-phasecard { padding: 12px 22px 10px; } .gm-phasecard img.gm-pc-art { width: 60px; height: 60px; } .gm-phasecard .gm-flo img { width: 190px; } }
 .gm-phasecard .gm-pc-name { font-family: 'Dumbledor2', serif; font-size: clamp(2rem, 6vw, 3.6rem); line-height: 1; letter-spacing: .05em; color: var(--gm-hi); }
-.gm-phasecard .gm-flo img { height: 30px; }
+.gm-phasecard .gm-flo img { width: 240px; }
 .gm-toast { will-change: opacity, translate; }
 /* the day's timer, bottom left */
 .gm-timer {

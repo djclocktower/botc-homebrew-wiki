@@ -786,7 +786,7 @@
     return { busy: false, key: 'idle-' + esc(script.kind + (script.slug || script.id || '') + script.name).replace(/[^\w-]/g, ''), art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
-      '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
+      '<div class="gm-flo"><img src="' + ART + 'flourish-v1.webp" alt=""></div>' +
       (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
         ['demon', 'Demons', 'one'], ['traveller', 'Travellers', 'folk']].map(function (c) {
         return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b data-key="' + t[c[0]] + '">' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
@@ -837,7 +837,7 @@
       if (!grim) return;
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-      var count = p.reminders.length, full = Math.max(40, geo.d * 0.48);
+      var count = p.reminders.length, full = Math.max(46, geo.d * 0.56);
       var ca = geo.cw / 2, cb = Math.min(geo.H * 0.17, 135);
       // Where a run of reminders of size rs would go, and how much room it
       // has. Towards the middle it stops at the centre block (the logo, the
@@ -855,15 +855,15 @@
         } else {
           limit = len - Math.min(ux ? ca / Math.abs(ux) : 1e9, uy ? cb / Math.abs(uy) : 1e9);
         }
-        // Heading down, a reminder starts below the name plate.
-        var start = geo.d / 2 + rs * 0.5 + Math.max(uy, 0) * 34;
+        // Close to the token; heading down, it starts just below the name plate.
+        var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 20;
         // Heading up past a wake-order number, it starts clear of that too.
         if (S.numbers) [n.first ? -1 : 0, n.other ? 1 : 0].forEach(function (side) {
           if (!side) return;
           var nx = side * (geo.d / 2 - 4), ny = -(geo.d / 2 - 10);
-          for (var g = 0; g < 12; g++) {
+          for (var g = 0; g < 16; g++) {
             var ex = ux * start - nx, ey = uy * start - ny;
-            if (Math.sqrt(ex * ex + ey * ey) >= rs / 2 + 15) break;
+            if (Math.sqrt(ex * ex + ey * ey) >= rs / 2 + 19) break;
             start += 4;
           }
         });
@@ -878,7 +878,7 @@
         if (fits(alt)) run = alt;
         else {
           var vert = alt.room > run.room;
-          for (var sz = 0.95; sz >= 0.7 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, 40));
+          for (var sz = 0.95; sz >= 0.6 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, 40));
         }
       }
       var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start;
@@ -1764,7 +1764,7 @@
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<img class="gm-pc-art" src="' + ART + 'night-' + (S.isNight ? 'dusk' : 'dawn') + '-v1.webp" alt="">' +
       '<div class="gm-pc-name">' + esc(phaseName()) + '</div>' +
-      '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>';
+      '<div class="gm-flo"><img src="' + ART + 'flourish-v1.webp" alt=""></div>';
     app.appendChild(el);
     var a = fx(el, [{ opacity: 0, scale: '0.8', filter: 'blur(6px)' }, { opacity: 1, scale: '1', filter: 'blur(0)', offset: 0.22 },
       { opacity: 1, scale: '1.02', filter: 'blur(0)', offset: 0.75 }, { opacity: 0, scale: '1.08', filter: 'blur(4px)' }], { duration: 2100, easing: 'ease-in-out', fill: 'forwards' });
