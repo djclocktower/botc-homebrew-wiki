@@ -257,6 +257,9 @@
     moon: svg(18, '<path d="M14.5 13.5A7 7 0 0 1 7 3a7.5 7.5 0 1 0 9.6 9.3 7 7 0 0 1-2.1 1.2z" fill="currentColor"/>'),
     sun: svg(18, '<circle cx="10" cy="10" r="4" fill="currentColor"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.2 2.2M14.2 14.2l2.2 2.2M3.6 16.4l2.2-2.2M14.2 5.8l2.2-2.2" stroke="currentColor" stroke-width="1.8"/>'),
     warn: svg(16, '<path d="M10 1.5L19 18H1z" fill="currentColor"/><path d="M10 7v6M10 14.6v1.6" stroke="#211b30" stroke-width="1.8"/>'),
+    // The count line: a figure for one player, two for a team of several.
+    one: svg(18, '<circle cx="10" cy="5.5" r="3.6" fill="currentColor"/><path d="M3 18c0-4.4 3-7 7-7s7 2.6 7 7z" fill="currentColor"/>'),
+    folk: svg(18, '<circle cx="7" cy="6" r="3.2" fill="currentColor"/><path d="M1 18c0-4 2.6-6.4 6-6.4s6 2.4 6 6.4z" fill="currentColor"/><circle cx="14.2" cy="5" r="2.6" fill="currentColor" opacity=".7"/><path d="M13.6 9.4c3.2 0 5.4 2.2 5.4 5.8h-4.6c-.4-2.2-1.4-3.9-3-4.9.6-.6 1.4-.9 2.2-.9z" fill="currentColor" opacity=".7"/>'),
     prev: svg(14, '<path d="M13 3l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
     next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>')
   };
@@ -344,7 +347,7 @@
     if (!role) return '<span class="gm-tface"></span>';
     var n = Math.min(role.reminders.length, 6);
     var len = Math.max(String(role.name).length, 1);
-    var size = Math.max(8.5, Math.min(17, 300 / len));
+    var size = Math.max(9, Math.min(20, 315 / len));
     return '<span class="gm-tface">' +
       (role.firstNight ? leaf('first') : '') + (role.otherNight ? leaf('other') : '') +
       (n ? leaf('top' + n) : '') + (role.setup ? leaf('setup') : '') + iconImg(role) +
@@ -475,9 +478,10 @@
       '<div class="gm-script" data-user-content' + (mine ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
-      (t.enough ? '<div class="gm-comp"><span class="gm-c-townsfolk" title="Townsfolk">' + t.townsfolk + '</span><span class="gm-c-outsider" title="Outsiders">' + t.outsider +
-        '</span><span class="gm-c-minion" title="Minions">' + t.minion + '</span><span class="gm-c-demon" title="Demons">' + t.demon + '</span>' +
-        (t.traveller ? '<span class="gm-c-traveller" title="Travellers">' + t.traveller + '</span>' : '') + '</div>' : '') };
+      (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
+        ['demon', 'Demons', 'one'], ['traveller', 'Travellers', 'folk']].map(function (c) {
+        return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b>' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
+      }).join('') + '</div>' : '') };
   }
   function drawBoard() {
     measure();
