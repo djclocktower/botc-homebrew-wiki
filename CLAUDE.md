@@ -3992,7 +3992,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   and Dawn. **Left edge**: Bluffs and Fabled trays. On a phone (640px and
   under) the tabs leave the sides so the seats can spread to the edges: the
   three sheets are a joined strip in the top bar between the view strip and
-  the menu, Fabled and Bluffs sit in the bottom-left corner. The centre's
+  the menu, Fabled and Bluffs sit in the bottom-left corner, and the centre
+  (logo, name, flourish, counts, the line-art logo) is drawn smaller. The centre's
   counts are one number per team in the team's colour with a thin rule
   between them (Travellers only when there are any). Top left is the view
   (Grimoire / Town Square, which draws blank tokens and nothing private) joined

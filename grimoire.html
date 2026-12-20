@@ -392,7 +392,13 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-n { width: 24px; height: 24px; font-size: 1.12rem; }
   .gm-n1 { left: -8px; }
   .gm-n2 { right: -8px; }
-  .gm-comp { font-size: 1.3rem; }
+  /* The middle of the table, smaller, so the seats and reminders have room. */
+  .gm-logo { max-width: min(62%, 170px); max-height: min(16vh, 120px); margin-bottom: 4px; }
+  .gm-script { font-size: .98rem; }
+  .gm-flo { margin-top: 2px; }
+  .gm-flo img { width: min(100%, 140px); }
+  .gm-comp { font-size: 1.08rem; margin-top: 4px; }
+  .gm-lines { height: min(28%, 230px); max-width: 52%; }
   .gm-teamrow { grid-template-columns: 1fr; gap: 4px; }
   .gm-count { display: flex; align-items: baseline; gap: 8px; font-size: 1.2rem; }
   .gm-count small { margin: 0; }
