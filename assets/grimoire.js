@@ -1327,6 +1327,7 @@
       (n > 2 ? item('x-shuffle', 'Shuffle seats') : '') +
       (S.history.length ? item('x-log', 'Vote log') : '') +
       (n ? item('x-copy', 'Copy the Town Square as text') + item('x-copygrim', 'Copy the Grimoire as text') : '') +
+      item('x-timer', 'Timer') +
       item('x-numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers') +
       (n ? item('x-savefile', 'Save the game to a file') : '') + item('x-loadfile', 'Open a game file') +
       (hasRoles() || S.fabled.length ? item('x-clearroles', 'Clear characters') : '') + (n ? item('x-clear', 'Clear all') : '') + '</div>', 'gm-narrow');
@@ -1622,6 +1623,19 @@
     'x-copy': function () { copy(asText(false)); },
     'x-copygrim': function () { copy(asText(true)); },
     'x-numbers': function () { S.numbers = !S.numbers; closeModal(); changed(); },
+    'x-timer': function () {
+      openModal('Timer', '<div class="gm-ask gm-times-row">' + [1, 2, 3, 5, 8, 10].map(function (m) {
+        return btn('t-set', m + ' min', m === 3 ? 'gm-gold' : 'gm-purple', ' data-m="' + m + '"');
+      }).join('') + '</div>' + (clock ? '<p class="gm-foot">' + btn('t-stop', 'Stop the timer') + '</p>' : ''), 'gm-narrow');
+    },
+    't-set': function (el) { closeModal(); startClock(+el.dataset.m * 60); },
+    't-stop': function () { closeModal(); stopClock(); },
+    't-pause': function () {
+      if (!clock || clock.left <= 0) return;
+      if (clock.end) { clock.left = clock.end - Date.now(); clock.end = 0; }
+      else clock.end = Date.now() + clock.left;
+      drawClock();
+    },
     'x-shuffle': function () {
       sure('Shuffle the seats?', 'Shuffle').then(function (ok) {
         if (!ok) return;
@@ -1643,6 +1657,47 @@
       });
     }
   };
+  /* A timer for the day's talk: not part of the game, not saved, not undone.
+     It sits at the bottom left; a tap on it pauses, the cross stops it, and
+     when the time is up it rings gold until stopped. */
+  var clock = null;
+  function startClock(sec) {
+    stopClock(true);
+    clock = { total: sec * 1000, left: sec * 1000, end: Date.now() + sec * 1000, timer: setInterval(tickClock, 250) };
+    var el = $('gm-timer');
+    el.hidden = false;
+    fx(el, [{ opacity: 0, translate: '0 16px' }, { opacity: 1, translate: '0 0' }], { duration: 320 });
+    drawClock();
+  }
+  function stopClock(quiet) {
+    if (clock) clearInterval(clock.timer);
+    clock = null;
+    var el = $('gm-timer');
+    if (el.hidden) return;
+    var a = !quiet && fx(el, [{ opacity: 1 }, { opacity: 0, translate: '0 12px' }], { duration: 220, easing: 'ease-in' });
+    if (a) a.onfinish = function () { if (!clock) el.hidden = true; }; else el.hidden = true;
+  }
+  function tickClock() {
+    if (!clock || !clock.end) return;
+    clock.left = Math.max(clock.end - Date.now(), 0);
+    if (!clock.left) { clock.end = 0; clearInterval(clock.timer); toast('Time is up.'); }
+    drawClock();
+  }
+  function drawClock() {
+    var el = $('gm-timer');
+    if (!clock) return;
+    var sec = Math.ceil(clock.left / 1000), txt = Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2);
+    if (!el.firstChild) {
+      el.innerHTML = '<button type="button" class="gm-tbody" data-act="t-pause" aria-label="Pause or carry on"><b></b><i><i></i></i></button>' +
+        '<button type="button" class="gm-tx" data-act="t-stop" aria-label="Stop the timer">' + ICON.close + '</button>';
+    }
+    var b = el.querySelector('b');
+    if (b.textContent !== txt) b.textContent = txt;
+    el.querySelector('i i').style.width = (clock.left / clock.total * 100).toFixed(2) + '%';
+    el.classList.toggle('paused', !clock.end && clock.left > 0);
+    el.classList.toggle('done', clock.left <= 0);
+    el.classList.toggle('low', clock.left > 0 && clock.left <= 10000);
+  }
   /* Night falls, day breaks: the new phase's name over the table for a
      moment, with the painted dusk or dawn from the night sheet. */
   function phaseCard() {

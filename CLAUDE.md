@@ -3942,6 +3942,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   its glide short; z-index does the stacking, reminders carry their own);
   `syncAttrs()` leaves a placed icon's style alone (see `FIT`); a picture
   that fails is remembered (`FAILED`) so a redraw does not ask again.
+- **A timer for the day's talk** (menu: "Timer", 1 to 10 minutes): bottom
+  left, a tap pauses it, the cross stops it, it rings gold at zero. Not part
+  of the game: not saved, not undone (`startClock()`).
 - **Dragging a token onto another seat moves the player there** (mouse:
   after a few pixels; touch: after a 380 ms press, so a swipe still
   scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,
