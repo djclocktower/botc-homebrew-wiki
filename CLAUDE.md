@@ -3264,10 +3264,14 @@ saved characters PLUS those rosters, resolved server-side.
   matching their own filter code. There is **one chip per list**, drawn by
   `Favorites.listChips()` (3-state like the Status chips: only these, struck
   out, off; state `fav: {listId: 1|-1}` in char-filters.js, checked with
-  `Favorites.passes()` on /scripts and /all-collections). A small arrow
-  after the chips (`menu()` in `listChips`) opens a row under them: every
-  list with its count, the empty ones too, tapped like its chip, and a box
-  that makes a new list. Every one of them is **built hidden and
+  `Favorites.passes()` on /scripts and /all-collections). A small heart
+  button after the chips (`menu()` in `listChips`) opens a row under them:
+  "Hearts save to", every list with its count (the empty ones too) and a box
+  that makes a new list. The list picked there is where a heart's first tap
+  saves (`Favorites.target()` / `setTarget()`, localStorage
+  `botc_fav_target`; `toggle()` hands a new save to `move()`), and the button
+  names it when it is not Favorites. Any signed-in reader gets the button,
+  saved pages or not (`refresh()` answers `any` for it). Every chip is **built hidden and
   shown only once something on that page is saved** — a chip that can only
   ever empty the page is worse than no chip, and a logged-out reader never
   sees one. Cards must carry **`data-slug`** (renderRosterCards writes it;
