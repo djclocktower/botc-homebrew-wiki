@@ -492,6 +492,71 @@
       // Typing in the box must not cycle the chip it sits in.
       input.addEventListener('click', function (e) { e.stopPropagation(); });
     }
+    /* The small arrow after the chips: every list, the empty ones too
+       (their chips are hidden), and a box to make a new one. It opens as a
+       row of its own under the chips, so nothing can hang off a phone's
+       screen. Redrawn with the chips, so `open` is kept here. */
+    var open = false;
+    function paintAll() {
+      var st = o.state();
+      box.querySelectorAll('[data-fav-list]').forEach(function (b) { paintChip(b, st[b.getAttribute('data-fav-list')] || 0); });
+      box.querySelectorAll('[data-fav-row]').forEach(function (b) { paintChip(b, st[b.getAttribute('data-fav-row')] || 0); });
+    }
+    function cycleList(id) {
+      var s = o.state(), cur = s[id] || 0;
+      s[id] = cur === 0 ? 1 : cur > 0 ? -1 : 0;
+      if (!s[id]) delete s[id];
+      paintAll();
+      o.onPick();
+    }
+    function menu(data) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'filter-chip fav-menu-btn';
+      btn.setAttribute('aria-label', 'Your lists');
+      btn.title = 'Your lists';
+      btn.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+      var panel = document.createElement('div');
+      panel.className = 'fav-menu';
+      function show() {
+        panel.hidden = !open;
+        btn.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      btn.addEventListener('click', function () { open = !open; show(); });
+      known.forEach(function (l) {
+        var n = o.count(data, l.id);
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'fav-menu-row';
+        row.setAttribute('data-fav-row', l.id);
+        row.disabled = !n;
+        row.innerHTML = '<span class="fav-menu-name">' + esc(l.name) + '</span><span class="fav-menu-n">' + n + '</span>';
+        paintChip(row, o.state()[l.id] || 0);
+        row.addEventListener('click', function () { cycleList(l.id); });
+        panel.appendChild(row);
+      });
+      var form = document.createElement('form');
+      form.className = 'fav-menu-new';
+      form.innerHTML = '<input type="text" class="fav-rename" maxlength="40" placeholder="New list" aria-label="New list name">' +
+        '<button type="submit" class="filter-chip">Add</button>';
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var input = form.querySelector('input'), name = input.value.trim();
+        if (!name || form.busy) return;
+        form.busy = true;
+        // The lists change, every box on the page redraws (onChange), and
+        // this one comes back open with the new list in it.
+        createList(name).catch(function (err) {
+          form.busy = false;
+          alert((err && err.message) || 'Could not make the list.');
+        });
+      });
+      panel.appendChild(form);
+      box.appendChild(btn);
+      box.appendChild(panel);
+      show();
+    }
     function refresh(quiet) {
       return o.load().then(function (data) {
         var st = o.state();
@@ -517,14 +582,11 @@
           b.title = l.id ? 'Double click to rename' : 'Characters you saved, plus those on scripts and collections you saved.';
           paintChip(b, v);
           b.addEventListener('click', onTap(b, function () {
-            var s = o.state(), cur = s[l.id] || 0;
-            s[l.id] = cur === 0 ? 1 : cur > 0 ? -1 : 0;
-            if (!s[l.id]) delete s[l.id];
-            paintChip(b, s[l.id] || 0);
-            o.onPick();
+            cycleList(l.id);
           }, function () { rename(b, l); }, function () { return l.id !== 0; }));
           box.appendChild(b);
         });
+        if (any && data) menu(data);
         box.hidden = !any;
         var active = Object.keys(st).some(function (k) { return st[k]; });
         return { any: any, active: active, was: was };
@@ -533,10 +595,7 @@
     return {
       refresh: refresh,
       // Re-paint after the box's state was replaced (Back, a reload).
-      paint: function () {
-        var st = o.state();
-        box.querySelectorAll('[data-fav-list]').forEach(function (b) { paintChip(b, st[b.getAttribute('data-fav-list')] || 0); });
-      }
+      paint: paintAll
     };
   }
 

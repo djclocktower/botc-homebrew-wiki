@@ -2241,6 +2241,30 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
   font: inherit; color: inherit; background: var(--bg-fffdf8); border: 1px solid var(--bd-5b1f21);
   border-radius: 0; padding: 0 3px; margin: -1px 0; min-width: 4em; max-width: 14em;
 }
+/* The arrow after the list chips, and the lists it opens: a row of its
+   own under the chips. */
+.fav-menu-btn { padding-left: 6px; padding-right: 6px; }
+.fav-menu-btn svg { display: block; transition: transform .15s; }
+.fav-menu-btn.open svg { transform: rotate(180deg); }
+.fav-menu {
+  flex-basis: 100%; max-width: 22em; display: flex; flex-direction: column;
+  border: 1px solid var(--bd-5b1f21); background: var(--bg-fffdf8);
+}
+.fav-menu[hidden] { display: none; }
+.fav-menu-row {
+  display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0;
+  border-bottom: 1px solid var(--bg-5b1f21-a08); border-radius: 0;
+  padding: 7px 10px; cursor: pointer; touch-action: manipulation;
+}
+.fav-menu-row:hover { background: var(--bg-5b1f21-a08); }
+.fav-menu-row:disabled { opacity: .55; cursor: default; background: none; }
+.fav-menu-row.active { background: var(--maroon-bg); color: var(--parch-fg); }
+.fav-menu-row.active-exclude { background: var(--evil-bg); color: var(--parch-fg); }
+.fav-menu-row.active-exclude .fav-menu-name { text-decoration: line-through; }
+.fav-menu-name { overflow-wrap: anywhere; }
+.fav-menu-new { display: flex; gap: 6px; padding: 6px; margin: 0; }
+.fav-menu-new .fav-rename { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 3px 6px; }
 /* A double tap on a heart must not zoom the page. */
 .fav-btn, .cq-btn, .filter-chip-fav { touch-action: manipulation; }
 /* The list a heart just moved to, named for a moment above it. */
