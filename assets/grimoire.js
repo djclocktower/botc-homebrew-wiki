@@ -395,20 +395,22 @@
   /* The field takes the colour of the script being played: its theme's
      background when that is a real colour, else the main colour of its
      logo, else its accent or panel, an edition's own colour, else the
-     wiki's purple. Near-black, near-white and grey say nothing about a
-     script, so they are passed over. Always dark, so tokens read on it. */
+     wiki's purple. Black, white and grey say nothing about a script, so
+     they are passed over. Always dark, so tokens read on it. */
   var EDITION_COLOUR = { tb: '#9b1c1c', bmr: '#b8791a', snv: '#3f3aa8' };
   function hsl(r, g, b) {
     var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
     if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
     var l = (max + min) / 2;
-    return { h: (h * 60 + 360) % 360, s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l: l };
+    return { h: (h * 60 + 360) % 360, s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l: l, d: d };
   }
   function hexHSL(c) {
     if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return null;
     return hsl(parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255);
   }
-  function real(c) { return c && c.l > 0.1 && c.l < 0.92 && c.s > 0.18 ? c : null; }
+  // By how far apart the channels are, not by lightness: a deep red or a
+  // dark green is a choice, #05070f (a preset's near-black) is not.
+  function real(c) { return c && c.d >= 0.06 && c.l < 0.92 ? c : null; }
   /* A picture's main colour: the fullest of 24 hue bins, each pixel counted
      by how colourful it is. null when it is all greys, or cannot be read
      (another site's picture without permission taints the canvas). */
@@ -435,7 +437,7 @@
         var best = 0;
         for (i = 1; i < 24; i++) if (bins[i] > bins[best]) best = i;
         // A few coloured specks on a black and white logo are not its colour.
-        if (total && sat[best] / total > 0.04) { HUE[src] = { h: best * 15 + 7, s: 0.5, l: 0.5 }; paintField(); }
+        if (total && sat[best] / total > 0.04) { HUE[src] = { h: best * 15 + 7, s: 0.5, l: 0.5, d: 0.5 }; paintField(); }
       } catch (e) {}
     };
     img.src = src;
