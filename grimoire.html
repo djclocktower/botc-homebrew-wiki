@@ -215,7 +215,7 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 /* The centre belongs to whatever is happening now. */
 .gm-centre { position: absolute; transform: translate(-50%, -50%); text-align: center; z-index: 4; }
 .gm-centre.idle { pointer-events: none; z-index: 0; }
-.gm-centre.busy { background: var(--gm-temp); border: 1px solid var(--gm-line); box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; outline: 1px solid var(--gm-line); outline-offset: -6px; }
+.gm-centre.busy { background: var(--gm-temp); border: 1px solid var(--gm-line); border-radius: 4px; box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; }
 .gm-logo { display: block; max-width: min(78%, 260px); max-height: min(24vh, 190px); width: auto; height: auto; margin: 0 auto 6px; object-fit: contain; filter: drop-shadow(0 3px 5px var(--gm-shade)); }
 .gm-lines { position: absolute; transform: translate(-50%, -50%); width: auto; height: min(40%, 340px); max-width: 60%; object-fit: contain; opacity: .3; pointer-events: none; z-index: 0; }
 .gm-lines[hidden], .gm-logo[hidden] { display: none; }
@@ -318,7 +318,7 @@ li.done .gm-tick svg { visibility: visible; }
 }
 .gm-win {
   width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; overscroll-behavior: contain;
-  background: var(--gm-temp); color: var(--gm-text); border: 1px solid var(--gm-line); outline: 1px solid var(--gm-line); outline-offset: -6px;
+  background: var(--gm-temp); color: var(--gm-text); border: 1px solid var(--gm-line); border-radius: 4px;
   box-shadow: 0 2px 20px 1px var(--gm-black); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
   font-family: 'IM Fell English', Georgia, serif; font-size: 1.1rem;
 }
@@ -474,7 +474,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-phasecard {
   position: absolute; left: 50%; top: 42%; z-index: 50; translate: -50% -50%; pointer-events: none; text-align: center;
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 40px 16px;
-  background: var(--gm-temp); border: 1px solid var(--gm-line); outline: 1px solid var(--gm-line); outline-offset: -6px; box-shadow: 0 4px 30px 4px var(--gm-shade);
+  background: var(--gm-temp); border: 1px solid var(--gm-line); border-radius: 4px; box-shadow: 0 4px 30px 4px var(--gm-shade);
 }
 .gm-phasecard img.gm-pc-art { width: 92px; height: 92px; object-fit: contain; }
 @media (max-width: 600px) { .gm-phasecard { padding: 12px 22px 10px; } .gm-phasecard img.gm-pc-art { width: 60px; height: 60px; } .gm-phasecard .gm-flo img { width: 190px; } }
