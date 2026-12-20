@@ -393,21 +393,59 @@
     return /^[a-z0-9][\w\-./]*\.(png|jpe?g|webp|gif)$/i.test(v) && v.indexOf('..') < 0 ? ROOT + 'assets/' + v.replace(/^assets\//, '') : '';
   }
   /* The field takes the colour of the script being played: its theme's
-     background or accent, an edition's own colour, else the wiki's purple.
-     Always dark, whatever the colour, so tokens and labels read on it. */
+     background when that is a real colour, else the main colour of its
+     logo, else its accent or panel, an edition's own colour, else the
+     wiki's purple. Near-black, near-white and grey say nothing about a
+     script, so they are passed over. Always dark, so tokens read on it. */
   var EDITION_COLOUR = { tb: '#9b1c1c', bmr: '#b8791a', snv: '#3f3aa8' };
-  function paintField() {
-    var th = script.theme || {};
-    var hex = [th.bgColor, th.accent, th.panel, script.kind === 'edition' ? EDITION_COLOUR[script.id] : '', '#5b2a86']
-      .filter(function (c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); })[0];
-    var r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  function hsl(r, g, b) {
     var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
     if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h = Math.round((h * 60 + 360) % 360);
-    var l = (max + min) / 2, sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
-    sat = Math.round(Math.min(sat, 0.6) * 100);
-    var app = $('gm-app');
-    app.style.setProperty('--gm-field', 'hsl(' + h + ',' + sat + '%,13%)');
+    var l = (max + min) / 2;
+    return { h: (h * 60 + 360) % 360, s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l: l };
+  }
+  function hexHSL(c) {
+    if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return null;
+    return hsl(parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255);
+  }
+  function real(c) { return c && c.l > 0.1 && c.l < 0.92 && c.s > 0.18 ? c : null; }
+  /* A picture's main colour: the fullest of 24 hue bins, each pixel counted
+     by how colourful it is. null when it is all greys, or cannot be read
+     (another site's picture without permission taints the canvas). */
+  var HUE = {};
+  function logoHue(src) {
+    if (!src) return null;
+    if (src in HUE) return HUE[src];
+    HUE[src] = null;
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      try {
+        var c = document.createElement('canvas'); c.width = c.height = 40;
+        var x = c.getContext('2d'); x.drawImage(img, 0, 0, 40, 40);
+        var px = x.getImageData(0, 0, 40, 40).data, bins = [], sat = [], total = 0, i, k;
+        for (i = 0; i < 24; i++) { bins.push(0); sat.push(0); }
+        for (i = 0; i < px.length; i += 4) {
+          var a = px[i + 3] / 255; if (a < 0.5) continue;
+          total += 1;
+          var p = hsl(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
+          if (p.s < 0.25 || p.l < 0.15 || p.l > 0.88) continue;
+          k = Math.floor(p.h / 15) % 24; bins[k] += p.s; sat[k] += 1;
+        }
+        var best = 0;
+        for (i = 1; i < 24; i++) if (bins[i] > bins[best]) best = i;
+        // A few coloured specks on a black and white logo are not its colour.
+        if (total && sat[best] / total > 0.04) { HUE[src] = { h: best * 15 + 7, s: 0.5, l: 0.5 }; paintField(); }
+      } catch (e) {}
+    };
+    img.src = src;
+    return null;
+  }
+  function paintField() {
+    var th = script.theme || {};
+    var c = real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
+      (script.kind === 'edition' ? hexHSL(EDITION_COLOUR[script.id]) : null) || hexHSL('#5b2a86');
+    $('gm-app').style.setProperty('--gm-field', 'hsl(' + Math.round(c.h) + ',' + Math.round(Math.min(c.s, 0.6) * 100) + '%,13%)');
   }
   var geo = { d: 90 };
   function measure() {
@@ -545,7 +583,7 @@
         html += '<button type="button" class="gm-rem" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
           '" title="Remove" aria-label="Remove reminder ' + esc(rem.name) + '">' + reminderFace(rem) + '</button>';
       });
-      html += '<button type="button" class="gm-rem gm-rem-add" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
+      html += '<button type="button" class="gm-rem gm-rem-add' + (i === hot ? ' near' : '') + '" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
     });
     var c = centreHTML();
@@ -1124,6 +1162,22 @@
     else toast('Could not copy.');
   }
 
+  /* The empty reminder slot shows only by the seat the pointer is on (or
+     the slot itself, or that seat's reminders), so the table is not ringed
+     with dashed circles. Touch has no hover: the seat menu adds one. */
+  var hot = -1, hotTimer = 0;
+  function showHot() {
+    Array.prototype.forEach.call($('gm-board').querySelectorAll('.gm-rem-add'), function (b) { b.classList.toggle('near', +b.dataset.i === hot); });
+  }
+  document.addEventListener('pointerover', function (e) {
+    if (e.pointerType === 'touch') return;
+    var el = e.target.closest ? e.target.closest('#gm-board .gm-seat, #gm-board .gm-rem') : null;
+    var i = el ? +el.dataset.i : -1;
+    clearTimeout(hotTimer);
+    if (i === hot) return;
+    if (i < 0) { hotTimer = setTimeout(function () { hot = -1; showHot(); }, 450); return; }
+    hot = i; showHot();
+  });
   document.addEventListener('click', function (e) {
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (el) {

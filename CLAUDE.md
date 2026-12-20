@@ -3917,14 +3917,16 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   cover's damask (`assets/grimoire/damask-v1.webp`, a tile that joins
   itself, repeated at 1250px so the pattern reads small, blended over
   `--gm-field`, with the edges shaded by an inset shadow, `--gm-edge`) in the
-  colour of the script being played (`paintField()`: the script's `theme.bgColor`, `accent` or
-  `panel`, an official edition's own colour, else the wiki's purple; only
+  colour of the script being played (`paintField()`: the script's `theme.bgColor`, else the
+  main colour of its logo (`logoHue()`), else `accent` or `panel`, an
+  official edition's own colour, else the wiki's purple; near-black,
+  near-white and grey are passed over (`real()`); only
   the hue is taken, the field is always dark; the owner's ask), warm
   paper for what carries information (tokens, the sheets), near-black for
   windows that come and go (`--gm-temp`). What stays on the table is the
   tokens' paper (`--gm-parch`, the owner found white off) edged in bronze:
   name plates and the phase bar are ribbons with cut ends, the corner
-  buttons and side tabs double-lined plaques (gold when open). Nothing is black: the owner asked
+  buttons are ribbons too, and the side tabs double-lined plaques (gold when open). Nothing is black: the owner asked
   for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
   windows, the shroud and shadows all use it). Seat 1 is at twelve
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
@@ -3947,7 +3949,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   faces carry both. The sheets' divider is
   `divider-v1.webp`. **Click map**: nameplate renames,
   the middle of a disc opens that seat's menu (only what applies now), the
-  top of a disc is the shroud, the dashed circle towards the centre adds a
+  top of a disc is the shroud, the dashed circle towards the centre (shown only by the
+  seat the pointer is on; touch uses the seat menu) adds a
   reminder; every one of them is also in the seat menu, for touch and
   keyboard. Pickers are dark windows: 64px tokens, a halo in the team's
   colour on a selected one, counts per team down the left, tabs and a search
