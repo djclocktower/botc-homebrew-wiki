@@ -191,21 +191,39 @@
     nomination: null, votes: [], marked: -1, history: []
   };
   var pending = null;            // {kind: 'move'|'swap'|'nominate', from}
+  /* Every seat and every reminder carries a key (`k`) of its own, so a
+     redraw can find the element it had before and move it rather than draw
+     a new one: that is what lets a seat glide to its new place, a token
+     flip, a shroud fall. Keys are kept in the saved game and the undo list. */
+  var nextKey = 1;
+  function keyed(o, k) {
+    k = Number(k) || 0;
+    if (k >= nextKey) nextKey = k + 1;
+    o.k = k || nextKey++;
+    return o;
+  }
+  function newSeat(name) { return keyed(L.newPlayer(name)); }
+  function newReminder(role, name) { return keyed({ role: role, name: name }); }
 
-  function save() {
-    try {
-      localStorage.setItem(STORE, JSON.stringify({
+  // The game as data: what is saved, what a game file holds, what undo keeps.
+  function gameData() {
+    return {
         v: 1,
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
         players: S.players.map(function (p) {
-          return { name: p.name, pronouns: p.pronouns, role: p.role ? p.role.id : '', reminders: p.reminders,
+          return { k: p.k, name: p.name, pronouns: p.pronouns, role: p.role ? p.role.id : '',
+            reminders: p.reminders.map(function (r) { return { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
         bluffs: S.bluffs.map(function (r) { return r ? r.id : ''; }),
         fabled: S.fabled.map(function (r) { return r.id; }),
         isPublic: S.isPublic, isNight: S.isNight, day: S.day, numbers: S.numbers,
         nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history
-      }));
+    };
+  }
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(gameData()));
     } catch (e) {}
   }
   function saved() {
@@ -215,11 +233,11 @@
   // a character the script does not have leaves its seat.
   function adopt(d) {
     S.players = (d.players || []).slice(0, L.MAX_PLAYERS).map(function (p) {
-      var q = L.newPlayer(String(p.name || ''));
+      var q = keyed(L.newPlayer(String(p.name || '')), p.k);
       q.pronouns = String(p.pronouns || '');
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
-        .map(function (r) { return { role: String(r.role || 'custom'), name: String(r.name) }; });
+        .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, r.k); });
       q.isDead = !!p.isDead; q.isVoteless = !!p.isVoteless && q.isDead;
       return q;
     });
@@ -239,9 +257,113 @@
       numbers: S.numbers, nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history };
     setScript(next);
     adopt(keep);
+    forget();
     changed();
   }
-  function changed() { save(); draw(); }
+  /* Undo and redo: every change keeps the game as it was before, up to a
+     hundred steps. The list is this page's only; a new script empties it,
+     as a character from another script could not come back. */
+  var undos = [], redos = [], lastSnap = null;
+  function forget() { undos = []; redos = []; lastSnap = null; }
+  function changed() {
+    var now = JSON.stringify(gameData());
+    if (lastSnap !== null && now !== lastSnap) {
+      undos.push(lastSnap);
+      if (undos.length > 100) undos.shift();
+      redos = [];
+    }
+    lastSnap = now;
+    save(); draw();
+  }
+  function travel(from, to) {
+    if (!from.length) return;
+    to.push(lastSnap);
+    var d = JSON.parse(from.pop());
+    stopSweep(); pending = null;
+    adopt(d);
+    lastSnap = JSON.stringify(gameData());
+    save(); draw();
+  }
+
+  /* ── redrawing without starting over ──
+     Every part of the page is still written as HTML, but instead of
+     replacing what is there, morph() walks the new markup beside the old
+     and changes only what differs. An element with a data-key is matched
+     by that key, the rest by position and tag. So a seat that moves keeps
+     its element and glides (a CSS transition on left/top), something new
+     plays its entrance (a CSS animation, which runs once per element), and
+     a keyed element that is gone fades out before it is removed. */
+  var still = matchMedia('(prefers-reduced-motion: reduce)');
+  function moving() { return !still.matches; }
+  function frag(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content; }
+  function syncAttrs(o, n) {
+    // A token's icon is placed once it has loaded (see FIT); a redraw made
+    // before that has no style for it, and must not take the placing away.
+    var keepStyle = o.tagName === 'IMG' && o.hasAttribute('data-fit') && !n.hasAttribute('style') &&
+      o.getAttribute('src') === n.getAttribute('src');
+    var i, a;
+    for (i = o.attributes.length - 1; i >= 0; i--) {
+      a = o.attributes[i].name;
+      if (!n.hasAttribute(a) && !(a === 'style' && keepStyle)) o.removeAttribute(a);
+    }
+    for (i = 0; i < n.attributes.length; i++) {
+      a = n.attributes[i];
+      if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+    }
+  }
+  function syncNode(o, n) {
+    if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
+    syncAttrs(o, n);
+    morphKids(o, n, false);
+  }
+  function morphKids(from, to, loose) {
+    var want = Array.prototype.slice.call(to.childNodes), byKey = {}, rest = [];
+    Array.prototype.forEach.call(from.childNodes, function (c) {
+      if (c.nodeType === 1 && c.hasAttribute('data-gone')) return;
+      var k = c.nodeType === 1 && c.getAttribute('data-key');
+      if (k) byKey[k] = c; else rest.push(c);
+    });
+    var out = want.map(function (n) {
+      var k = n.nodeType === 1 && n.getAttribute('data-key'), o = null, j;
+      if (k) { o = byKey[k] || null; delete byKey[k]; }
+      else for (j = 0; j < rest.length; j++) {
+        var c = rest[j];
+        if (c && c.nodeType === n.nodeType && (n.nodeType !== 1 || c.tagName === n.tagName)) { o = c; rest[j] = null; break; }
+      }
+      if (o) { syncNode(o, n); return o; }
+      if (loose && n.nodeType === 1) born.push(n);
+      return n;
+    });
+    Object.keys(byKey).forEach(function (k) { leave(byKey[k], loose); });
+    rest.forEach(function (c) { if (c) c.remove(); });
+    if (loose) {
+      // The board: order does not matter (z-index does the stacking), and
+      // moving an element would cut its glide short, so only add.
+      out.forEach(function (n) { if (n.parentNode !== from) from.appendChild(n); });
+      return;
+    }
+    out.forEach(function (n, i) {
+      var at = from.childNodes[i];
+      while (at && at.nodeType === 1 && at.hasAttribute('data-gone')) at = at.nextSibling;
+      if (at !== n) from.insertBefore(n, at || null);
+    });
+  }
+  // A keyed element that is no longer wanted: faded out, then removed.
+  function leave(el, fade) {
+    if (!fade || !moving() || !el.animate) { el.remove(); return; }
+    el.setAttribute('data-gone', '');
+    el.style.pointerEvents = 'none';
+    var a = el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0, scale: '0.8' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    a.onfinish = a.oncancel = function () { el.remove(); };
+  }
+  var born = [];                 // keyed elements the last loose morph created
+  function morph(el, html, loose) { born = []; morphKids(el, frag(html), loose); return born; }
+  /* A one-off movement played on an element (the Web Animations API, so a
+     redraw that rewrites its class or style cannot cut it short). */
+  function fx(el, frames, opts) {
+    if (!el || !el.animate || !moving()) return null;
+    return el.animate(frames, Object.assign({ duration: 400, easing: 'cubic-bezier(.2,.7,.3,1)' }, opts || {}));
+  }
 
   /* ── drawing ── */
   function svg(size, body) { return '<svg viewBox="0 0 20 20" width="' + size + '" height="' + size + '" aria-hidden="true">' + body + '</svg>'; }
@@ -273,7 +395,7 @@
   // A hand `len` px from pivot to tip, pivoting at (x, y), turned `deg` from twelve.
   function handHTML(kind, x, y, len, deg) {
     var h = HANDS[kind], H = len / h.pivot, W = H * h.ratio;
-    return '<img class="gm-hand" src="' + ROOT + 'assets/grimoire/' + h.src + '" alt="" style="left:' + (x - W / 2).toFixed(1) + 'px;top:' + (y - H * h.pivot).toFixed(1) +
+    return '<img class="gm-hand gm-hand-' + kind + '" data-key="h-' + kind + '" src="' + ROOT + 'assets/grimoire/' + h.src + '" alt="" style="left:' + (x - W / 2).toFixed(1) + 'px;top:' + (y - H * h.pivot).toFixed(1) +
       'px;width:' + W.toFixed(1) + 'px;height:' + H.toFixed(1) + 'px;transform-origin:50% ' + (h.pivot * 100).toFixed(2) + '%;transform:rotate(' + deg.toFixed(1) + 'deg)">';
   }
   var CLOCK = '<svg class="gm-clock" viewBox="0 0 100 100" aria-hidden="true"><g stroke="currentColor" fill="none">' +
@@ -326,13 +448,18 @@
     var st = fitStyle(FIT[src], img.dataset.fit);
     if (st) img.style.cssText = st;
   }, true);
+  /* A picture that would not load is remembered, so a redraw (which keeps
+     the element and would put the address back) asks for its fallback, or
+     for nothing, instead of failing again. */
+  var FAILED = {};
   function iconImg(role, cls) {
     if (!role || !role.icon) return '';
     cls = cls || 'gm-ticon';
-    var st = fitStyle(FIT[role.icon], cls);
-    return '<img class="' + cls + '" data-fit="' + cls + '" src="' + esc(role.icon) + '" alt="" decoding="async"' +
-      (st ? ' style="' + st + '"' : '') +
-      (role.fallback ? ' data-fb="' + esc(role.fallback) + '"' : '') + '>';
+    var src = role.icon;
+    if (FAILED[src]) { src = role.fallback && !FAILED[role.fallback] ? role.fallback : ''; if (!src) return ''; }
+    var st = fitStyle(FIT[src], cls);
+    return '<img class="' + cls + '" data-fit="' + cls + '" src="' + esc(src) + '" alt="" decoding="async"' +
+      (st ? ' style="' + st + '"' : '') + (src === role.icon && role.fallback ? ' data-fb="' + esc(role.fallback) + '"' : '') + '>';
   }
   /* A token as the official ones are printed: the frame, a leaf on the left
      if it acts on the first night and on the right if it acts on other
@@ -569,9 +696,11 @@
     var app = $('gm-app'), b = $('gm-board');
     app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY, 520) + 'px';
     var pw = sheet.id && wide() ? (sheet.full ? 520 : 250) : 0;
-    b.style.right = (34 + pw) + 'px';
-    b.style.left = (34 + (tray && wide() ? 100 : 0)) + 'px';
-    b.style.bottom = (wide() ? 8 : 64) + 'px';
+    [b, $('gm-hands')].forEach(function (el) {
+      el.style.right = (34 + pw) + 'px';
+      el.style.left = (34 + (tray && wide() ? 100 : 0)) + 'px';
+      el.style.bottom = (wide() ? 8 : 64) + 'px';
+    });
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
     var name = 30, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;
     // Shrink the tokens until no seat (token plus name plate) touches its
@@ -611,7 +740,7 @@
     var n = S.players.length, t = L.teams(S.players);
     if (pending) {
       var who = '<b data-user-content>' + esc(S.players[pending.from].name) + '</b>';
-      return { busy: true, html: '<p class="gm-prompt">' + (pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
+      return { busy: true, key: 'p' + pending.kind + pending.from, html: '<p class="gm-prompt">' + (pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
         : pending.kind === 'move' ? 'Move ' + who + ' to which seat?' : 'Swap ' + who + ' with whom?') + '</p>' +
         '<div class="gm-acts">' + btn('cancel', 'Cancel') + '</div>' };
     }
@@ -620,17 +749,17 @@
       var count = L.voters(S.players, S.votes, S.nomination[1]).length, need = L.majority(S.players, b);
       var exile = b.role && b.role.team === 'traveller';
       var marked = S.marked === S.nomination[1];
-      return { busy: true, html: '<h2 class="gm-title">' + (exile ? 'Exile' : 'Execution') + '</h2>' +
+      return { busy: true, key: 'v' + S.nomination.join('-'), html: '<h2 class="gm-title">' + (exile ? 'Exile' : 'Execution') + '</h2>' +
         '<p class="gm-prompt"><b data-user-content>' + esc(a.name) + '</b> nominates <b data-user-content>' + esc(b.name) + '</b>.<br>Majority is ' +
         need + (need === 1 ? ' vote.' : ' votes.') + '</p>' +
-        '<div class="gm-big' + (count >= need ? ' pass' : '') + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>' +
+        '<div class="gm-big' + (count >= need ? ' pass' : '') + '" data-key="n' + count + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>' +
         '<div class="gm-acts">' + (sweep ? btn('resetvote', 'Reset', 'gm-purple') : btn('startvote', 'Start', 'gm-gold')) +
         (exile ? '' : btn('block', marked ? 'Unmark' : 'Mark', 'gm-purple' + (marked ? ' on' : ''), ' aria-pressed="' + marked + '"')) +
         btn('finish', 'Close', sweep ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>' };
     }
     if (!S.isPublic && !S.day && !S.isNight && !hasRoles()) {
       var enough = L.nonTravellers(S.players) >= 5;
-      return { busy: true, html: '<h2 class="gm-title" data-user-content>' + esc(script.name) + '</h2>' +
+      return { busy: true, key: 'setup', html: '<h2 class="gm-title" data-user-content>' + esc(script.name) + '</h2>' +
         '<p class="gm-prompt">' + (!n ? 'Add a seat for each player.' : !enough ? n + (n === 1 ? ' seat. ' : ' seats. ') + 'A game needs at least 5.'
           : n + ' seats. Deal the characters when everyone is here.') + '</p><div class="gm-acts">' +
         (enough ? btn('assign', 'Assign characters', 'gm-gold') + btn('add', 'Add seat', 'gm-purple') : btn('add', 'Add seat', 'gm-gold')) +
@@ -638,11 +767,12 @@
     }
     // Idle: the script's own logo, or the wiki's with the script's name under it.
     var mine = logoSrc(script.logo);
+    if (FAILED[mine]) mine = '';
     // Lettered, it stands in for the name. The owner's own tick (publish-script's
     // "Hide the script name", hideTitle) settles it; otherwise the logo is read.
     var says = mine && (script.hideTitle || logoSaysName(mine, script.name));
     var own = mine || (script.kind === 'edition' && EDITION_LOGO[script.id] ? ART + EDITION_LOGO[script.id] : '');
-    return { busy: false, art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
+    return { busy: false, key: 'idle', art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
@@ -656,7 +786,7 @@
     var order = L.nightOrder(S.players, S.fabled);
     var grim = !S.isPublic;
     var nominee = S.nomination ? S.players[S.nomination[1]] : null;
-    var passed = {};
+    var passed = {}, wakes = grim ? nightStep() : null, lit = hoverRole ? litSeats(hoverRole) : null;
     if (sweep && S.nomination) sweepOrder().forEach(function (i, k) { if (k < sweep.k) passed[i] = true; });
     var html = '';
     S.players.forEach(function (p, i) {
@@ -665,6 +795,8 @@
       if (p.isDead) { cls.push('dead'); state.push(p.isVoteless ? 'dead without vote' : 'dead with vote'); }
       if (S.marked === i) { cls.push('marked'); state.push('marked'); }
       if (pending && pending.from === i) cls.push('from');
+      if (wakes && wakes.players && wakes.players.indexOf(p) >= 0 && !p.isDead) cls.push('wake');
+      if (lit && lit.indexOf(p) >= 0) cls.push('lit');
       if (S.nomination) {
         if (S.votes[i]) cls.push('hand');
         if (S.nomination[1] === i) cls.push('nominee');
@@ -672,20 +804,20 @@
         if (sweep && sweepOrder()[sweep.k] === i) cls.push('swept');
       }
       var label = esc(p.name) + (state.length ? ', ' + state.join(', ') : '');
-      html += '<div class="' + cls.join(' ') + '" style="left:' + at.x.toFixed(1) + 'px;top:' + at.y.toFixed(1) +
+      html += '<div class="' + cls.join(' ') + '" data-key="s' + p.k + '" style="left:' + at.x.toFixed(1) + 'px;top:' + at.y.toFixed(1) +
         'px;width:' + geo.d.toFixed(1) + 'px;--d:' + geo.d.toFixed(1) + 'px" data-i="' + i + '">' +
         '<button type="button" class="gm-token" data-act="token" data-i="' + i + '" aria-label="' + label + '"' +
         (state.length ? ' title="' + state.join(', ') + '"' : '') + '>' + tokenHTML(p.role, !grim) +
-        (S.marked === i ? '<span class="gm-badge gm-b-mark">' + ICON.skull + '</span>' : '') +
-        (S.nomination && S.votes[i] ? '<span class="gm-badge gm-b-hand">' + ICON.hand + '</span>'
-          : passed[i] && i !== S.nomination[1] ? '<span class="gm-badge gm-b-miss">' + ICON.cross + '</span>' : '') +
+        (S.marked === i ? '<span class="gm-badge gm-b-mark" data-key="mark">' + ICON.skull + '</span>' : '') +
+        (S.nomination && S.votes[i] ? '<span class="gm-badge gm-b-hand" data-key="hand">' + ICON.hand + '</span>'
+          : passed[i] && i !== S.nomination[1] ? '<span class="gm-badge gm-b-miss" data-key="miss">' + ICON.cross + '</span>' : '') +
         '</button>' +
         '<button type="button" class="gm-shroud" data-act="shroud" data-i="' + i + '" aria-label="' +
         (p.isDead ? (S.isPublic && !p.isVoteless ? 'Vote token used' : 'Bring back to life') : 'Mark as dead') + '" title="' +
         (p.isDead ? (p.isVoteless ? 'dead without vote' : 'dead with vote') : 'Mark as dead') + '"><i></i>' +
         (p.isDead && !p.isVoteless ? '<b></b>' : '') + '</button>' +
-        (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" title="First night">' + n.first + '</span>' : '') +
-        (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" title="Other nights">' + n.other + '</span>' : '') +
+        (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" data-key="n1" title="First night">' + n.first + '</span>' : '') +
+        (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" data-key="n2" title="Other nights">' + n.other + '</span>' : '') +
         '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '" aria-label="Rename ' + esc(p.name) + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
         (p.pronouns ? '<small data-user-content>' + esc(p.pronouns) + '</small>' : '') + '</span></button></div>';
       if (!grim) return;
@@ -740,52 +872,137 @@
       if (count > 1 && !fits(run)) step = Math.max(run.room / (count - 1), rs * 0.45);
       function spot(k, w) {
         var t = k === count && count ? Math.min(start + step * (count - 1) + rs * 0.8, start + Math.max(run.room, step * (count - 1)) + rs * 0.3) : start + step * k;
-        return 'left:' + (at.x + ux * t).toFixed(1) + 'px;top:' + (at.y + uy * t).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' + Math.max(w * 0.17, 6.5).toFixed(1) + 'px';
+        // Overlapping ones are stacked so that each keeps its name showing.
+        var z = k === count ? 2 : 2 + (uy > 0.3 ? count - k : k) / 100;
+        return 'left:' + (at.x + ux * t).toFixed(1) + 'px;top:' + (at.y + uy * t).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' +
+          Math.max(w * 0.17, 6.5).toFixed(1) + 'px;z-index:' + Math.round(z * 100);
       }
-      // Overlapping ones are stacked so that each keeps its name showing.
-      var rems = p.reminders.map(function (rem, k) {
-        return '<button type="button" class="gm-rem" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
+      html += p.reminders.map(function (rem, k) {
+        return '<button type="button" class="gm-rem" data-key="r' + rem.k + '" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
           '" title="Remove" aria-label="Remove reminder ' + esc(rem.name) + '">' + reminderFace(rem) + '</button>';
-      });
-      html += (uy > 0.3 ? rems.reverse() : rems).join('');
-      html += '<button type="button" class="gm-rem gm-rem-add' + (i === hot ? ' near' : '') + '" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
+      }).join('');
+      html += '<button type="button" class="gm-rem gm-rem-add' + (i === hot ? ' near' : '') + '" data-key="a' + p.k + '" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
     });
     var c = centreHTML();
     // The wiki's logo as line art, faint, behind everything on the table.
-    html += '<img class="gm-lines" src="' + WIKI_LOGO + '" alt="" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) + 'px"' + (c.art ? ' hidden' : '') + '>';
+    html += '<img class="gm-lines" data-key="lines" src="' + WIKI_LOGO + '" alt="" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) + 'px"' + (c.art ? ' hidden' : '') + '>';
     var cw = geo.cw;
-    html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
+    html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" data-key="c-' + c.key + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
-    $('gm-board').innerHTML = html;
-    /* A vote's hands stand round the centre panel, ring towards it: the
-       short one points at the nominee; the long one at the nominator, and
-       goes round the seats once the vote is started. */
+    var fresh = morph($('gm-board'), html, true);
+    drawHands();
+    $('gm-app').classList.toggle('gm-night', S.isNight);
+    $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
+    $('gm-app').classList.toggle('gm-choose', !!pending);
+    arrive(fresh);
+    react();
+  }
+  /* What came onto the table this draw makes an entrance: seats one after
+     another round the circle when several arrive together (the first draw,
+     a shuffle that brings a game back), a reminder dropped onto the table,
+     the centre panel and the clock hands. */
+  var firstDraw = true;
+  function arrive(fresh) {
+    var seats = fresh.filter(function (el) { return el.classList.contains('gm-seat'); });
+    var many = seats.length > 2;
+    seats.sort(function (a, b) { return +a.dataset.i - +b.dataset.i; }).forEach(function (el, n) {
+      fx(el, [{ opacity: 0, scale: '0.4' }, { opacity: 1, scale: '1.06', offset: 0.7 }, { opacity: 1, scale: '1' }],
+        { duration: 520, delay: many ? 120 + n * 55 : 0, fill: 'backwards' });
+    });
+    fresh.forEach(function (el) {
+      var c = el.classList;
+      if (c.contains('gm-rem') && !c.contains('gm-rem-add')) {
+        fx(el, [{ opacity: 0, scale: '1.8', translate: '0 -24px' }, { opacity: 1, scale: '0.92', translate: '0 0', offset: 0.75 }, { opacity: 1, scale: '1', translate: '0 0' }],
+          { duration: 420, delay: firstDraw ? 500 : 0, fill: 'backwards' });
+      } else if (c.contains('gm-centre')) {
+        fx(el, [{ opacity: 0, scale: '0.9' }, { opacity: 1, scale: '1' }], { duration: 380, delay: firstDraw ? 250 : 120, fill: 'backwards' });
+      } else if (c.contains('gm-lines')) {
+        fx(el, [{ opacity: 0 }, { opacity: getComputedStyle(el).opacity }], { duration: 1400, easing: 'ease-out' });
+      } else if (c.contains('gm-hand')) {
+        fx(el, [{ opacity: 0, scale: '0.2' }, { opacity: 1, scale: '1' }], { duration: 600, delay: 150, fill: 'backwards' });
+      }
+    });
+    firstDraw = false;
+  }
+  /* What changed on a seat since the last draw, played on the seat that is
+     already there: a token turned over to its new character (one after
+     another round the table when characters are dealt), the shroud falling
+     on a death, a glow on a player brought back. */
+  var was = {}, wasPublic = null;
+  function react() {
+    var now = {}, turned = 0, board = $('gm-board');
+    S.players.forEach(function (p) {
+      var st = { role: p.role ? p.role.id : '', dead: p.isDead }, before = was[p.k];
+      now[p.k] = st;
+      if (!before) return;
+      var seat = board.querySelector('.gm-seat[data-key="s' + p.k + '"]');
+      if (!seat || seat.hasAttribute('data-gone')) return;
+      var token = seat.querySelector('.gm-token');
+      if (before.role !== st.role || (wasPublic !== null && wasPublic !== S.isPublic)) {
+        // The face turns over on the blank disc, which stays put.
+        var d = Math.min(turned++, 20) * 70;
+        fx(token.querySelector('.gm-tface'), [{ transform: 'perspective(600px) rotateY(90deg)', filter: 'brightness(1.5)' },
+          { transform: 'perspective(600px) rotateY(0deg)', filter: 'brightness(1)' }], { duration: 460, delay: d, fill: 'backwards' });
+        fx(token, [{ scale: '1' }, { scale: '1.07', offset: 0.5 }, { scale: '1' }], { duration: 460, delay: d });
+      }
+      if (!before.dead && st.dead) {
+        fx(seat.querySelector('.gm-shroud i'), [{ opacity: 0, translate: '0 -60%', scale: '1.3' }, { opacity: 1, translate: '0 6%', scale: '1', offset: 0.65 },
+          { opacity: 1, translate: '0 -3%', offset: 0.85 }, { opacity: 1, translate: '0 0' }], { duration: 620, easing: 'ease-out' });
+        fx(token, [{ scale: '1' }, { scale: '0.9', offset: 0.45 }, { scale: '1' }], { duration: 500, delay: 200 });
+      } else if (before.dead && !st.dead) {
+        fx(token, [{ scale: '0.9', filter: 'brightness(1.8) drop-shadow(0 0 14px #ffe29a)' }, { scale: '1.06', offset: 0.5 }, { scale: '1' }], { duration: 650 });
+      }
+    });
+    was = now; wasPublic = S.isPublic;
+    // A vote that reaches the majority: the panel flares gold.
+    var pass = '';
+    if (S.nomination) {
+      var nominee = S.players[S.nomination[1]];
+      if (L.voters(S.players, S.votes, S.nomination[1]).length >= L.majority(S.players, nominee)) pass = S.nomination.join('-');
+    }
+    if (pass && pass !== wasPass) {
+      fx(board.querySelector('.gm-centre:not([data-gone])'), [{ boxShadow: '0 0 0 0 #ffc240' }, { boxShadow: '0 0 34px 8px #ffc240', offset: 0.3 }, { boxShadow: '0 2px 20px 1px rgba(16,6,28,.6)' }], { duration: 900, easing: 'ease-out' });
+    }
+    wasPass = pass;
+  }
+  var wasPass = '';
+  /* A vote's hands stand round the centre panel, ring towards it: the
+     short one points at the nominee; the long one at the nominator, and
+     goes round the seats once the vote is started. They are a layer of
+     their own (#gm-hands) so the panel can be measured before they are
+     placed, and they turn the short way round to each new seat. */
+  var handDeg = {};
+  function drawHands() {
+    var layer = $('gm-hands'), hands = '';
     if (S.nomination && S.players.length) {
-      var box = $('gm-board').querySelector('.gm-centre');
-      var bw = box.offsetWidth / 2 + 10, bh = box.offsetHeight / 2 + 10, hands = '';
+      var box = $('gm-board').querySelector('.gm-centre:not([data-gone])');
+      var bw = box.offsetWidth / 2 + 10, bh = box.offsetHeight / 2 + 10;
       [['short', S.nomination[1], 0.7], ['long', sweep ? sweepOrder()[sweep.k] : S.nomination[0], 1]].forEach(function (k) {
         var to = seatXY(k[1]);
         var hx = to.x - geo.cx, hy = to.y - geo.cy, dist = Math.sqrt(hx * hx + hy * hy) || 1;
         var ux = hx / dist, uy = hy / dist;
         var r0 = Math.min(bw / Math.max(Math.abs(ux), 0.001), bh / Math.max(Math.abs(uy), 0.001));
         var len = Math.max((dist - geo.d / 2 - 6 - r0) * k[2], 26);
-        hands += handHTML(k[0], geo.cx + ux * r0, geo.cy + uy * r0, len, Math.atan2(hx, -hy) * 180 / Math.PI);
+        var deg = Math.atan2(hx, -hy) * 180 / Math.PI, was = handDeg[k[0]];
+        if (was != null) deg += 360 * Math.round((was - deg) / 360);
+        handDeg[k[0]] = deg;
+        hands += handHTML(k[0], geo.cx + ux * r0, geo.cy + uy * r0, len, deg);
       });
-      $('gm-board').insertAdjacentHTML('beforeend', hands);
-    }
-    $('gm-app').classList.toggle('gm-night', S.isNight);
-    $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
+    } else handDeg = {};
+    morph(layer, hands, true);
   }
   function drawEdges() {
     var t = L.teams(S.players), n = S.players.length;
     $('gm-view').innerHTML = (S.isPublic ? ICON.eye + '<span>Town Square</span>' : ICON.book + '<span>Grimoire</span>');
     $('gm-view').setAttribute('aria-label', S.isPublic ? 'Town Square. Show the Grimoire' : 'Grimoire. Show the Town Square');
     $('gm-view').title = S.isPublic ? 'Show the Grimoire' : 'Show the Town Square';
-    $('gm-footer').innerHTML = '<div class="gm-phase"><button type="button" data-act="phaseback" aria-label="Previous phase"' +
-      (!S.day && !S.isNight ? ' disabled' : '') + '>' + ICON.prev + '</button><span>' + (S.isNight ? ICON.moon : S.day ? ICON.sun : '') + phaseName() +
+    $('gm-undo').disabled = !undos.length;
+    $('gm-redo').disabled = !redos.length;
+    morph($('gm-footer'), '<div class="gm-phase"><button type="button" data-act="phaseback" aria-label="Previous phase"' +
+      (!S.day && !S.isNight ? ' disabled' : '') + '>' + ICON.prev + '</button><span class="gm-pname" data-key="' + esc(phaseName()) + '">' + (S.isNight ? ICON.moon : S.day ? ICON.sun : '') + phaseName() +
       '</span><button type="button" data-act="phase" aria-label="Next phase">' + ICON.next + '</button></div>' +
-      (n ? '<div class="gm-alive">' + t.alive + ' / ' + n + ' players alive, ' + t.votes + (t.votes === 1 ? ' vote' : ' votes') + '</div>' : '');
+      (n ? '<div class="gm-alive"><b data-key="l' + t.alive + '">' + t.alive + '</b> / ' + n + ' players alive, <b data-key="v' + t.votes + '">' + t.votes + '</b>' + (t.votes === 1 ? ' vote' : ' votes') + '</div>' : ''));
     Array.prototype.forEach.call(document.querySelectorAll('.gm-tab'), function (el) {
       var on = el.dataset.act === 'sheet' ? sheet.id === el.dataset.id : tray === el.dataset.id;
       el.classList.toggle('on', on);
@@ -802,15 +1019,15 @@
     var el = $('gm-tray'), html = '';
     if (tray === 'bluffs') {
       html = '<h2>Bluffs</h2>' + S.bluffs.map(function (r, i) {
-        return '<button type="button" class="gm-token gm-slot' + (r ? '' : ' gm-empty') + '" data-act="bluff" data-i="' + i + '" aria-label="' +
+        return '<button type="button" class="gm-token gm-slot' + (r ? '' : ' gm-empty') + '" data-key="b' + i + (r ? esc(r.id) : '') + '" data-act="bluff" data-i="' + i + '" aria-label="' +
           (r ? esc(r.name) + ', change bluff' : 'Choose a bluff') + '">' + (r ? tokenHTML(r) : ICON.plus) + '</button>';
       }).join('');
     } else if (tray === 'fabled') {
       html = '<h2>Fabled</h2>' + S.fabled.map(function (r, i) {
-        return '<button type="button" class="gm-token gm-slot" data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(r.name) + '">' + tokenHTML(r) + '</button>';
-      }).join('') + '<button type="button" class="gm-token gm-slot gm-empty" data-act="fable" aria-label="Add a Fabled or Loric">' + ICON.plus + '</button>';
+        return '<button type="button" class="gm-token gm-slot" data-key="f' + esc(r.id) + '" data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(r.name) + '">' + tokenHTML(r) + '</button>';
+      }).join('') + '<button type="button" class="gm-token gm-slot gm-empty" data-key="fadd" data-act="fable" aria-label="Add a Fabled or Loric">' + ICON.plus + '</button>';
     }
-    if (html) el.innerHTML = html;
+    if (html) morph(el, '<div class="gm-trayin" data-key="' + tray + '">' + html + '</div>');
     el.classList.toggle('open', !!tray);
   }
   function inPlay() {
@@ -843,7 +1060,7 @@
     el.classList.toggle('open', !!sheet.id);
     el.classList.toggle('full', sheet.full);
     if (!sheet.id) return;
-    var grim = !S.isPublic, dealt = grim && hasRoles();
+    var grim = !S.isPublic, dealt = grim && hasRoles(), nth = 0;
     var html = '<button type="button" class="gm-px" data-act="closesheet" aria-label="Close">' + ICON.close + '</button>';
     if (sheet.id === 'chars') {
       html += '<h2 data-user-content>' + esc(script.name) + '</h2>' + (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '');
@@ -852,7 +1069,7 @@
       html += byTeam(script.roles, function (t, mine) {
         return ORN + '<h3 class="gm-t-' + t[0] + '">' + t[1] + '</h3><ul class="gm-list">' + mine.map(function (r) {
           var who = grim ? seatChips(S.players.filter(function (p) { return p.role === r; })) : '';
-          return '<li class="gm-li-' + esc(r.team) + '">' + sicon(r) + '<div>' +
+          return '<li class="gm-li-' + esc(r.team) + '" style="--i:' + Math.min(nth++, 24) + '" data-role="' + esc(r.id) + '">' + sicon(r) + '<div>' +
             (r.href ? '<a href="' + esc(r.href) + '" target="_blank" rel="noopener"><b>' + esc(r.name) + '</b></a>' : '<b>' + esc(r.name) + '</b>') + who +
             (sheet.full ? '<p data-user-content>' + esc(r.ability) + '</p>' : '') + '</div></li>';
         }).join('') + '</ul>';
@@ -865,8 +1082,10 @@
     } else {
       var first = sheet.id === 'first', key = first ? 'firstNightReminder' : 'otherNightReminder';
       var rows = L.nightSheet(script.roles, S.players, S.fabled, info)[first ? 'first' : 'other'];
+      var step = nightStep();
       function row(id, cls, icon, name, who, text) {
-        return '<li class="' + cls + (ticks[sheet.id + id] ? ' done' : '') + '"><button type="button" class="gm-tick" data-act="tick" data-id="' + esc(id) +
+        return '<li class="' + cls + (ticks[sheet.id + id] ? ' done' : '') + (step && step.id === id ? ' now' : '') + '" style="--i:' + Math.min(nth++, 24) +
+          '" data-role="' + esc(id) + '"><button type="button" class="gm-tick" data-act="tick" data-id="' + esc(id) +
           '" aria-label="Done: ' + esc(name) + '" aria-pressed="' + !!ticks[sheet.id + id] + '">' + ICON.check + '</button>' + icon +
           '<div><b>' + esc(name) + '</b>' + who + (sheet.full && text ? '<p data-user-content>' + marks(text) + '</p>' : '') + '</div></li>';
       }
@@ -879,32 +1098,84 @@
         row('@dawn', '', nightArt('dawn'), 'Dawn', '', 'Wait a moment, then call for eyes open and say who died.') + '</ul>';
     }
     var top = el.dataset.id === sheet.id ? el.scrollTop : 0;
-    el.innerHTML = html;
+    morph(el, '<div class="gm-sheet" data-key="' + sheet.id + (sheet.full ? '-full' : '') + '">' + html + '</div>');
     el.dataset.id = sheet.id;
     el.scrollTop = top;
+  }
+  /* The step of the night the Storyteller is on: on the open night sheet,
+     the first row not yet ticked off that a character in play wakes for.
+     Its row is marked and its seats glow on the table. */
+  function nightRows() {
+    if (sheet.id !== 'first' && sheet.id !== 'other') return [];
+    var rows = L.nightSheet(script.roles, S.players, S.fabled, info)[sheet.id];
+    var dealt = !S.isPublic && hasRoles();
+    return [{ id: '@dusk', players: [] }].concat(rows.filter(function (r) {
+      return !dealt || (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === r.id; });
+    }), [{ id: '@dawn', players: [] }]);
+  }
+  // Pointing at a row of a sheet lights the seats holding that character.
+  var hoverRole = '';
+  function litSeats(id) {
+    var row = nightRows().filter(function (r) { return r.id === id; })[0];
+    if (row && row.players) return row.players;
+    return S.players.filter(function (p) { return p.role && p.role.id === id; });
+  }
+  function nightStep() {
+    if (S.isPublic) return null;
+    return nightRows().filter(function (r) { return !ticks[sheet.id + r.id]; })[0] || null;
   }
   function draw() { paintField(); drawBoard(); drawEdges(); }
 
   /* ── windows ── */
   var lastFocus = null;
+  /* A window opens by rising into place over a veil that fades in. One
+     already open is reused: the same window drawn again (the character
+     picker after a tap) is changed in place, so nothing jumps; a different
+     one slides its new contents in. Closing plays it all backwards. */
   function openModal(title, body, cls) {
-    var had = $('gm-modal');
-    if (!had) lastFocus = document.activeElement;
-    closeModal(true);
-    var m = document.createElement('div');
-    m.className = 'gm-modal';
-    m.id = 'gm-modal';
-    m.innerHTML = '<div class="gm-win ' + (cls || '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
-      '<div class="gm-head"><h2 data-user-content>' + esc(title) + '</h2><button type="button" class="gm-x" data-act="close" aria-label="Close">' + ICON.close + '</button></div>' +
-      '<div class="gm-body">' + body + '</div></div>';
-    document.body.appendChild(m);
-    var first = m.querySelector('input[type="text"],textarea') || m.querySelector('.gm-x');
-    if (first) { first.focus(); if (first.select && first.type === 'text') first.select(); }
+    var m = $('gm-modal'), win, same = false;
+    if (!m) {
+      lastFocus = document.activeElement;
+      m = document.createElement('div');
+      m.className = 'gm-modal';
+      m.id = 'gm-modal';
+      m.innerHTML = '<div class="gm-win" role="dialog" aria-modal="true"><div class="gm-head"><h2 data-user-content></h2>' +
+        '<button type="button" class="gm-x" data-act="close" aria-label="Close">' + ICON.close + '</button></div><div class="gm-body"></div></div>';
+      document.body.appendChild(m);
+      fx(m, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+      fx(m.firstChild, [{ opacity: 0, translate: '0 28px', scale: '0.96' }, { opacity: 1, translate: '0 0', scale: '1' }], { duration: 340 });
+    } else {
+      same = m.firstChild.getAttribute('aria-label') === title;
+      modalDone = null;
+    }
+    win = m.firstChild;
+    win.className = 'gm-win ' + (cls || '');
+    win.setAttribute('aria-label', title);
+    win.querySelector('.gm-head h2').textContent = title;
+    var bodyEl = win.querySelector('.gm-body');
+    if (same) morph(bodyEl, body);
+    else {
+      bodyEl.innerHTML = body;
+      if (m.dataset.shown) fx(bodyEl, [{ opacity: 0, translate: '18px 0' }, { opacity: 1, translate: '0 0' }], { duration: 260 });
+    }
+    m.dataset.shown = '1';
+    if (!same) {
+      var first = m.querySelector('input[type="text"],textarea') || m.querySelector('.gm-x');
+      if (first) { first.focus({ preventScroll: true }); if (first.select && first.type === 'text') first.select(); }
+    }
     return m;
   }
   function closeModal(keep) {
-    var m = $('gm-modal'); if (m) m.remove(); modalDone = null;
-    if (!keep && lastFocus && lastFocus.isConnected) { try { lastFocus.focus(); } catch (e) {} }
+    var m = $('gm-modal'); modalDone = null;
+    if (m) {
+      m.removeAttribute('id');
+      m.inert = true;
+      m.style.pointerEvents = 'none';
+      var a = fx(m, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-in', fill: 'forwards' });
+      fx(m.firstChild, [{ translate: '0 0', scale: '1' }, { translate: '0 16px', scale: '0.97' }], { duration: 180, easing: 'ease-in', fill: 'forwards' });
+      if (a) a.onfinish = a.oncancel = function () { m.remove(); }; else m.remove();
+    }
+    if (!keep && lastFocus && lastFocus.isConnected) { try { lastFocus.focus({ preventScroll: true }); } catch (e) {} }
   }
   var modalDone = null;
   // A question with a text box. Resolves with the text, or null if closed.
@@ -933,7 +1204,7 @@
   }
   function teamClass(role) { return 'gm-team-' + (TEAMS.some(function (t) { return t[0] === role.team; }) ? role.team : 'other'); }
   function pickHTML(r, act, on, extra) {
-    return '<button type="button" class="gm-pick ' + teamClass(r) + (on ? ' on' : '') + '" data-act="' + act + '" data-id="' + esc(r.id) +
+    return '<button type="button" class="gm-pick ' + teamClass(r) + (on ? ' on' : '') + '" data-key="' + act + esc(r.id) + '" data-act="' + act + '" data-id="' + esc(r.id) +
       '" title="' + esc(r.ability) + '"' + (act === 'sel' ? ' aria-pressed="' + !!on + '"' : '') + '><span class="gm-token gm-small">' + tokenHTML(r) + '</span>' +
       (r.setup ? '<span class="gm-flag" title="Changes the setup">' + ICON.warn + '</span>' : '') + (extra || '') + '<span>' + esc(r.name) + '</span></button>';
   }
@@ -956,7 +1227,9 @@
     if (!pk || !$('gm-pgrid')) return;
     var q = ($('gm-pq').value || '').toLowerCase().trim();
     var items = pk.tabs[pk.tab].items.filter(function (it) { return !q || pk.text(it).toLowerCase().indexOf(q) >= 0; });
-    $('gm-pgrid').innerHTML = items.map(pk.cell).join('') || '<p class="gm-none">' + (q ? 'Nothing by that name.' : 'Nothing here.') + '</p>';
+    morph($('gm-pgrid'), items.map(function (it, k) {
+      return pk.cell(it).replace('<button ', '<button style="--i:' + Math.min(k, 30) + '" ');
+    }).join('') || '<p class="gm-none">' + (q ? 'Nothing by that name.' : 'Nothing here.') + '</p>');
     Array.prototype.forEach.call(document.querySelectorAll('.gm-ptab'), function (el) {
       var on = +el.dataset.i === pk.tab;
       el.classList.toggle('on', on); el.setAttribute('aria-pressed', on);
@@ -987,7 +1260,7 @@
       { label: 'Relevant', items: found.filter(function (rem) { return live[rem.role] || !byId[rem.role]; }) },
       { label: 'Other', items: found.filter(function (rem) { return !live[rem.role] && byId[rem.role]; }) }
     ], function (rem) {
-      return '<button type="button" class="gm-pick" data-act="pickrem" data-k="' + rem.k + '"><span class="gm-rem">' + reminderFace(rem) + '</span><span>' + esc(byId[rem.role] ? byId[rem.role].name : rem.name) + '</span></button>';
+      return '<button type="button" class="gm-pick" data-key="r' + rem.k + '" data-act="pickrem" data-k="' + rem.k + '"><span class="gm-rem">' + reminderFace(rem) + '</span><span>' + esc(byId[rem.role] ? byId[rem.role].name : rem.name) + '</span></button>';
     }, function (rem) { return rem.name + ' ' + (byId[rem.role] ? byId[rem.role].name : ''); });
   }
   /* The menu for a seat says what can be done to it right now, and leaves
@@ -1055,6 +1328,7 @@
       (S.history.length ? item('x-log', 'Vote log') : '') +
       (n ? item('x-copy', 'Copy the Town Square as text') + item('x-copygrim', 'Copy the Grimoire as text') : '') +
       item('x-numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers') +
+      (n ? item('x-savefile', 'Save the game to a file') : '') + item('x-loadfile', 'Open a game file') +
       (hasRoles() || S.fabled.length ? item('x-clearroles', 'Clear characters') : '') + (n ? item('x-clear', 'Clear all') : '') + '</div>', 'gm-narrow');
   }
 
@@ -1123,9 +1397,14 @@
   }
   function toast(text) {
     var t = $('gm-toast');
-    t.textContent = text; t.hidden = false;
+    t.textContent = text;
+    if (t.hidden) { t.hidden = false; fx(t, [{ opacity: 0, translate: '0 20px' }, { opacity: 1, translate: '0 0' }], { duration: 300 }); }
+    else fx(t, [{ scale: '1.06' }, { scale: '1' }], { duration: 240 });
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(function () { t.hidden = true; }, 2600);
+    toast.timer = setTimeout(function () {
+      var a = fx(t, [{ opacity: 1 }, { opacity: 0, translate: '0 12px' }], { duration: 260, easing: 'ease-in' });
+      if (a) a.onfinish = function () { t.hidden = true; }; else t.hidden = true;
+    }, 2600);
   }
 
   /* ── actions ── */
@@ -1143,13 +1422,7 @@
         var v = S.votes[from]; S.votes[from] = S.votes[i]; S.votes[i] = v;
         L.swap(S.players, from, i);
       }
-      if (kind === 'move') {
-        S.nomination = L.nominationAfterMove(S.nomination, from, i);
-        S.marked = S.marked < 0 ? -1 : L.nominationAfterMove([S.marked], from, i)[0];
-        while (S.votes.length < S.players.length) S.votes.push(false);
-        L.move(S.votes, from, i);
-        L.move(S.players, from, i);
-      }
+      if (kind === 'move') moveSeat(from, i);
       return changed();
     }
     if (S.nomination) {
@@ -1158,6 +1431,13 @@
       return changed();
     }
     return false;
+  }
+  function moveSeat(from, i) {
+    S.nomination = L.nominationAfterMove(S.nomination, from, i);
+    S.marked = S.marked < 0 ? -1 : L.nominationAfterMove([S.marked], from, i)[0];
+    while (S.votes.length < S.players.length) S.votes.push(false);
+    L.move(S.votes, from, i);
+    L.move(S.players, from, i);
   }
   function removeSeat(i) {
     stopSweep();
@@ -1184,12 +1464,15 @@
     seat: function (el) { var i = +el.dataset.i; if (seatTapped(i) === false) { target = i; ACT['m-rename'](); } },
     rem: function (el) { S.players[+el.dataset.i].reminders.splice(+el.dataset.k, 1); changed(); },
     addrem: function (el) { openReminders(+el.dataset.i); },
-    ptab: function (el) { pk.tab = +el.dataset.i; drawPicker(); },
+    ptab: function (el) {
+      pk.tab = +el.dataset.i; drawPicker();
+      fx($('gm-pgrid'), [{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 240 });
+    },
     pickrem: function (el) {
       var rem = openReminders.found[+el.dataset.k], p = S.players[target];
-      if (rem.role !== 'custom') { p.reminders.push({ role: rem.role, name: rem.name }); closeModal(); return changed(); }
+      if (rem.role !== 'custom') { p.reminders.push(newReminder(rem.role, rem.name)); closeModal(); return changed(); }
       ask('Custom note', '').then(function (text) {
-        if (text) { p.reminders.push({ role: 'custom', name: text }); changed(); }
+        if (text) { p.reminders.push(newReminder('custom', text)); changed(); }
       });
     },
     setrole: function (el) {
@@ -1211,7 +1494,7 @@
       if (S.players.length >= L.MAX_PLAYERS) { closeModal(); return toast(L.MAX_PLAYERS + ' seats at most.'); }
       ask('Name for seat ' + (S.players.length + 1), '').then(function (name) {
         if (!name) return;
-        S.players.push(L.newPlayer(name)); selection = null; changed();
+        S.players.push(newSeat(name)); selection = null; changed();
         ACT.add();
       });
     },
@@ -1238,7 +1521,16 @@
     },
     closesheet: function () { sheet = { id: '', full: false }; draw(); },
     tray: function (el) { tray = tray === el.dataset.id ? '' : el.dataset.id; draw(); },
-    tick: function (el) { var k = sheet.id + el.dataset.id; ticks[k] = !ticks[k]; drawPaper(); },
+    tick: function (el) {
+      var k = sheet.id + el.dataset.id; ticks[k] = !ticks[k];
+      drawPaper(); drawBoard();
+      // Keep the step now due in view.
+      var now = $('gm-paper').querySelector('li.now'), paper = $('gm-paper');
+      if (ticks[k] && now) {
+        var r = now.getBoundingClientRect(), b = paper.getBoundingClientRect();
+        if (r.bottom > b.bottom - 20 || r.top < b.top) paper.scrollBy({ top: r.top - b.top - b.height / 3, behavior: moving() ? 'smooth' : 'auto' });
+      }
+    },
     scripts: function () { openScripts(); },
     edition: function (el) { pickScript({ kind: 'edition', id: el.dataset.id }); },
     builder: function () { pickScript({ kind: 'builder' }); },
@@ -1246,13 +1538,15 @@
     view: function () { S.isPublic = !S.isPublic; changed(); },
     phase: function () {
       if (S.isNight) S.isNight = false; else { S.day++; S.isNight = true; }
-      ticks = {}; changed();
+      ticks = {}; changed(); phaseCard();
     },
     phaseback: function () {
       if (S.isNight) { S.isNight = false; S.day--; } else if (S.day) S.isNight = true;
       ticks = {}; changed();
     },
     more: function () { openMore(); },
+    undo: function () { travel(undos, redos); },
+    redo: function () { travel(redos, undos); },
     block: function () { S.marked = S.marked === S.nomination[1] ? -1 : S.nomination[1]; changed(); },
     // Start: the hand goes round from the seat after the nominee, a second a seat.
     startvote: function () {
@@ -1296,6 +1590,35 @@
       sure('Remove ' + p.name + '?', 'Remove').then(function (ok) { if (ok) removeSeat(i); });
     },
     'x-log': function () { openHistory(); },
+    // A game file is the saved game itself, so it opens on another device.
+    'x-savefile': function () {
+      closeModal();
+      var day = new Date().toISOString().slice(0, 10);
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(gameData(), null, 1)], { type: 'application/json' }));
+      a.download = 'grimoire-' + String(script.name || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + day + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      toast('Game saved.');
+    },
+    'x-loadfile': function () {
+      closeModal();
+      var input = document.createElement('input');
+      input.type = 'file'; input.accept = '.json,application/json';
+      input.addEventListener('change', function () {
+        var f = input.files && input.files[0];
+        if (!f) return;
+        f.text().then(function (text) {
+          var d = JSON.parse(text);
+          if (!d || d.v !== 1 || !Array.isArray(d.players)) throw new Error('not a game');
+          return resolveScript(d.script).then(function (next) {
+            endVote(); setScript(next); adopt(d); selection = null; forget(); ticks = {};
+            changed(); toast('Game opened.');
+          });
+        }).catch(function () { toast('That file is not a game file.'); });
+      });
+      input.click();
+    },
     'x-copy': function () { copy(asText(false)); },
     'x-copygrim': function () { copy(asText(true)); },
     'x-numbers': function () { S.numbers = !S.numbers; closeModal(); changed(); },
@@ -1308,7 +1631,7 @@
     'x-clearroles': function () {
       sure('Clear every character and reminder?', 'Clear').then(function (ok) {
         if (!ok) return;
-        S.players = L.clearRoles(S.players); S.fabled = []; S.bluffs = [null, null, null]; S.day = 0; S.isNight = false; changed();
+        S.players = L.clearRoles(S.players).map(function (q, i) { return keyed(q, S.players[i].k); }); S.fabled = []; S.bluffs = [null, null, null]; S.day = 0; S.isNight = false; changed();
       });
     },
     'x-clear': function () {
@@ -1320,6 +1643,23 @@
       });
     }
   };
+  /* Night falls, day breaks: the new phase's name over the table for a
+     moment, with the painted dusk or dawn from the night sheet. */
+  function phaseCard() {
+    var app = $('gm-app'), old = app.querySelector('.gm-phasecard');
+    if (old) old.remove();
+    if (!moving()) return;
+    var el = document.createElement('div');
+    el.className = 'gm-phasecard';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<img class="gm-pc-art" src="' + ART + 'night-' + (S.isNight ? 'dusk' : 'dawn') + '-v1.webp" alt="">' +
+      '<div class="gm-pc-name">' + esc(phaseName()) + '</div>' +
+      '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>';
+    app.appendChild(el);
+    var a = fx(el, [{ opacity: 0, scale: '0.8', filter: 'blur(6px)' }, { opacity: 1, scale: '1', filter: 'blur(0)', offset: 0.22 },
+      { opacity: 1, scale: '1.02', offset: 0.75 }, { opacity: 0, scale: '1.08', filter: 'blur(4px)' }], { duration: 2100, easing: 'ease-in-out', fill: 'forwards' });
+    if (a) a.onfinish = function () { el.remove(); };
+  }
   function copy(text) {
     closeModal();
     var done = function () { toast('Copied.'); };
@@ -1336,6 +1676,9 @@
   }
   document.addEventListener('pointerover', function (e) {
     if (e.pointerType === 'touch') return;
+    var li = e.target.closest ? e.target.closest('#gm-paper li[data-role]') : null;
+    var id = li && !S.isPublic ? li.dataset.role : '';
+    if (id !== hoverRole) { hoverRole = id; drawBoard(); }
     var el = e.target.closest ? e.target.closest('#gm-board .gm-seat, #gm-board .gm-rem') : null;
     var i = el ? +el.dataset.i : -1;
     clearTimeout(hotTimer);
@@ -1343,7 +1686,63 @@
     if (i < 0) { hotTimer = setTimeout(function () { hot = -1; showHot(); }, 450); return; }
     hot = i; showHot();
   });
+  /* Dragging a token onto another seat moves the player there, as "Move to
+     a seat" does. With a mouse it starts once the pointer has moved a
+     little; on a touch screen after a short press, so a swipe still
+     scrolls the page. While a choice or a vote is going on, tapping is
+     what seats are for and nothing drags. */
+  var drag = null, eatClick = false;
+  function dropTarget(d, x, y) {
+    var hit = document.elementFromPoint(x, y), seat = hit && hit.closest ? hit.closest('#gm-board .gm-seat') : null;
+    return seat && !seat.hasAttribute('data-gone') && +seat.dataset.i !== d.i ? seat : null;
+  }
+  function beginDrag() {
+    if (!drag || drag.on) return;
+    drag.on = true;
+    drag.seat.classList.add('dragging');
+    $('gm-app').classList.add('gm-dragging');
+    if (navigator.vibrate && drag.touch) try { navigator.vibrate(12); } catch (e) {}
+  }
+  function endDrag(e, cancel) {
+    var d = drag; drag = null;
+    if (!d) return;
+    clearTimeout(d.timer);
+    $('gm-app').classList.remove('gm-dragging');
+    Array.prototype.forEach.call(document.querySelectorAll('.gm-seat.droptarget'), function (el) { el.classList.remove('droptarget'); });
+    if (!d.on) return;
+    eatClick = true; setTimeout(function () { eatClick = false; }, 0);
+    var to = !cancel && e ? dropTarget(d, e.clientX, e.clientY) : null;
+    d.seat.classList.remove('dragging');
+    void d.seat.offsetWidth;                     // so the way back is a glide
+    if (to) { moveSeat(d.i, +to.dataset.i); changed(); }
+    else d.seat.style.translate = '';
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var tok = e.target.closest ? e.target.closest('#gm-board .gm-seat > .gm-token') : null;
+    if (!tok || e.button > 0 || pending || S.nomination || S.players.length < 2 || drag) return;
+    drag = { i: +tok.dataset.i, seat: tok.parentNode, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, touch: e.pointerType !== 'mouse' };
+    if (drag.touch) drag.timer = setTimeout(beginDrag, 380);
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y, far = Math.sqrt(dx * dx + dy * dy);
+    if (!drag.on) {
+      if (drag.touch) { if (far > 10) { clearTimeout(drag.timer); drag = null; } return; }
+      if (far < 7) return;
+      beginDrag();
+    }
+    drag.seat.style.translate = dx.toFixed(1) + 'px ' + dy.toFixed(1) + 'px';
+    var to = dropTarget(drag, e.clientX, e.clientY);
+    Array.prototype.forEach.call(document.querySelectorAll('.gm-seat.droptarget'), function (el) { if (el !== to) el.classList.remove('droptarget'); });
+    if (to) to.classList.add('droptarget');
+  });
+  document.addEventListener('pointerup', function (e) { if (drag && e.pointerId === drag.id) endDrag(e); });
+  document.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === drag.id) endDrag(e, true); });
+  // Once a touch drag has begun, the finger moves the token, not the page.
+  document.addEventListener('touchmove', function (e) { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#gm-board .gm-token')) e.preventDefault(); });
   document.addEventListener('click', function (e) {
+    if (eatClick) { e.preventDefault(); e.stopPropagation(); eatClick = false; return; }
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (el) {
       if (el.tagName === 'INPUT' && el.type === 'checkbox') return;
@@ -1366,6 +1765,11 @@
   });
   // Escape closes the newest thing: a window, a choice in progress, a sheet, the tray.
   document.addEventListener('keydown', function (e) {
+    var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing && !$('gm-modal') && !$('gm-app').hidden) {
+      var k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') { e.preventDefault(); return (k === 'y' || e.shiftKey) ? ACT.redo() : ACT.undo(); }
+    }
     if (e.key !== 'Escape') return;
     if ($('gm-modal')) return ACT.close();
     if (pending) return ACT.cancel();
@@ -1376,12 +1780,24 @@
   document.addEventListener('error', function (e) {
     var img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.closest || !img.closest('.gm-app, .gm-modal')) return;
-    if (img.dataset.own) { img.removeAttribute('data-own'); img.hidden = true; var wm = $('gm-board').querySelector('.gm-lines'); if (wm) wm.hidden = false; if (img.nextElementSibling) img.nextElementSibling.hidden = false; return; }
-    if (img.dataset.fb) { var fb = img.dataset.fb; img.removeAttribute('data-fb'); img.src = fb; }
+    var src = img.getAttribute('src');
+    if (!src || FAILED[src]) { img.style.visibility = 'hidden'; return; }
+    FAILED[src] = 1;
+    if (img.closest('.gm-app')) { drawBoard(); drawEdges(); }
+    else if (img.dataset.fb) img.src = img.dataset.fb;
     else img.style.visibility = 'hidden';
   }, true);
   var resizeTimer = 0;
-  window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawBoard, 80); });
+  // A window resized is not something to animate: the table just fits again.
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      var app = $('gm-app');
+      app.classList.add('gm-still');
+      drawBoard();
+      requestAnimationFrame(function () { requestAnimationFrame(function () { app.classList.remove('gm-still'); }); });
+    }, 80);
+  });
 
   /* ── start ── */
   function start() {

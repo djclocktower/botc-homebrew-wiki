@@ -3911,6 +3911,45 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   players; a character the new script lacks leaves its seat.
 - **The game is kept in the browser** (localStorage `botc_grimoire`, role
   ids only, rebuilt against the script on load). Nothing is on the account.
+  The same object is the **game file** (menu: "Save the game to a file",
+  "Open a game file") and what **undo** keeps (`gameData()`; `changed()`
+  pushes the previous one, 100 steps; Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y and
+  two buttons beside the view button). A new script or an opened file
+  empties the undo list (`forget()`): a character of another script cannot
+  come back.
+- **Every change moves** (the owner's ask, 2026-12). Nothing is drawn with
+  `innerHTML` any more: `morph()` walks the new markup beside the old and
+  changes only what differs, matching elements by `data-key` (seats `s{k}`,
+  reminders `r{k}`, the centre `c-{mode}`, the hands `h-*`) and the rest by
+  position. Every seat and reminder carries a key `k` of its own (`keyed()`,
+  saved with the game), so a seat that moves keeps its element and its
+  `left`/`top` transition glides it (shuffle, swap, move, add, remove,
+  resize of the circle); a new element plays its CSS entrance once; a keyed
+  element that goes fades out (`leave()`). One-off movements are the Web
+  Animations API (`fx()`), which a later redraw cannot cut short:
+  `arrive()` (seats dealt in round the circle, a reminder dropped on, the
+  centre panel, the hands) and `react()` (a token's face turned over when
+  its character changes or the view switches, staggered round the table;
+  the shroud falling on a death; a glow on a revival; the panel flaring
+  gold when a vote reaches the majority). The hands are their own layer
+  (`#gm-hands`, `drawHands()`) and turn the short way round
+  (`handDeg`). A phase change puts the phase's name over the table for a
+  moment with the painted dusk or dawn (`phaseCard()`). Windows rise in
+  and sink out; one drawn again with the same title is morphed in place.
+  `prefers-reduced-motion` switches all of it off (`moving()`, and the CSS
+  block at the end of the movement section). Rules worth keeping: a
+  redraw never moves an existing board element in the DOM (that would cut
+  its glide short; z-index does the stacking, reminders carry their own);
+  `syncAttrs()` leaves a placed icon's style alone (see `FIT`); a picture
+  that fails is remembered (`FAILED`) so a redraw does not ask again.
+- **Dragging a token onto another seat moves the player there** (mouse:
+  after a few pixels; touch: after a 380 ms press, so a swipe still
+  scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,
+  the same as "Move to a seat".
+- **The night sheet follows the night**: the first row not ticked off that
+  a character in play wakes for is marked (`nightStep()`), its seats glow
+  on the table (`.wake`), and pointing at any row lights its seats
+  (`.lit`).
 - **Look**: three earlier looks were rejected; this one follows a study of
   botc.app the owner supplied (2026-12) and he asked for it to be followed
   completely. Three surfaces: the field, which is the Fancy Scripts back
@@ -3995,8 +4034,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   goes straight up or down instead, then shrinks, then overlaps (`plan()`).
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
-- Not built yet: drag to reorder, collections as scripts, playing your own
-  drafts, a game file to export, an image of the Town Square.
+- Not built yet: collections as scripts, playing your own drafts, an image
+  of the Town Square.
 
 ## Icon Forge (`/iconforge`)
 
