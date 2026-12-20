@@ -293,9 +293,33 @@
   /* Save or unsave. The plain cache is patched in place (the button on the
      next page is right at once); the expanded one is dropped, because the
      character set it carries depends on rosters this file cannot resolve. */
+  /* The list a heart saves to: Favorites unless the reader picked another
+     in a filter box's drop-down. Kept per browser; a list that is gone
+     reads as Favorites. */
+  var TARGET_KEY = 'botc_fav_target';
+  function targetId(data) {
+    var id = 0;
+    try { id = Number(localStorage.getItem(TARGET_KEY)) || 0; } catch (e) { /* no storage */ }
+    if (!id) return 0;
+    return listsIn(data).some(function (l) { return l.id === id; }) ? id : 0;
+  }
+  function setTarget(id) {
+    try {
+      if (id) localStorage.setItem(TARGET_KEY, String(id)); else localStorage.removeItem(TARGET_KEY);
+    } catch (e) { /* no storage */ }
+    notify({ type: 'lists', action: 'target', list: id });
+  }
   function toggle(type, slug, force) {
-    return has(type, slug).then(function (on) {
+    return lists().then(function (data) {
+      var on = inLists(data, type, slug);
       var want = (force === undefined) ? !on : !!force;
+      var to = (want && !on) ? targetId(data) : 0;
+      if (to) return move(type, slug, to);
+      return toggleOn(type, slug, want);
+    });
+  }
+  function toggleOn(type, slug, want) {
+    return Promise.resolve().then(function () {
       return fetch('/api/favorite', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -492,6 +516,77 @@
       // Typing in the box must not cycle the chip it sits in.
       input.addEventListener('click', function (e) { e.stopPropagation(); });
     }
+    /* The small button after the chips: which list a heart saves to.
+       Every list is in it, the empty ones too (their chips are hidden),
+       with a box to make a new one. It opens as a row of its own under the
+       chips, so nothing can hang off a phone's screen. Redrawn with the
+       chips, so `open` is kept here. Any signed-in reader gets it, saved
+       pages or not. */
+    var open = false;
+    function paintAll() {
+      var st = o.state();
+      box.querySelectorAll('[data-fav-list]').forEach(function (b) { paintChip(b, st[b.getAttribute('data-fav-list')] || 0); });
+    }
+    function cycleList(id) {
+      var s = o.state(), cur = s[id] || 0;
+      s[id] = cur === 0 ? 1 : cur > 0 ? -1 : 0;
+      if (!s[id]) delete s[id];
+      paintAll();
+      o.onPick();
+    }
+    function menu(data) {
+      var target = targetId(data);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'filter-chip fav-menu-btn';
+      btn.setAttribute('aria-label', 'Your lists');
+      btn.title = 'The list a heart saves to';
+      btn.innerHTML = heartSVG() + (target ? '<span class="fav-menu-at">' + esc(listName(data, target)) + '</span>' : '') +
+        '<svg class="fav-menu-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+      var panel = document.createElement('div');
+      panel.className = 'fav-menu';
+      function show() {
+        panel.hidden = !open;
+        btn.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      btn.addEventListener('click', function () { open = !open; show(); });
+      var head = document.createElement('div');
+      head.className = 'fav-menu-head';
+      head.textContent = 'Hearts save to';
+      panel.appendChild(head);
+      known.forEach(function (l) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'fav-menu-row' + (l.id === target ? ' active' : '');
+        row.setAttribute('aria-pressed', l.id === target ? 'true' : 'false');
+        row.innerHTML = '<span class="fav-menu-name">' + esc(l.name) + '</span><span class="fav-menu-n">' + o.count(data, l.id) + '</span>';
+        row.addEventListener('click', function () { setTarget(l.id); });
+        panel.appendChild(row);
+      });
+      var form = document.createElement('form');
+      form.className = 'fav-menu-new';
+      form.innerHTML = '<input type="text" class="fav-rename" maxlength="40" placeholder="New list" aria-label="New list name">' +
+        '<button type="submit" class="filter-chip">Add</button>';
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var input = form.querySelector('input'), name = input.value.trim();
+        if (!name || form.busy) return;
+        form.busy = true;
+        // The lists change, every box on the page redraws (onChange), and
+        // this one comes back open on the new list, picked.
+        createList(name).then(function (out) {
+          if (out && out.list && out.list.id) setTarget(out.list.id);
+        }).catch(function (err) {
+          form.busy = false;
+          alert((err && err.message) || 'Could not make the list.');
+        });
+      });
+      panel.appendChild(form);
+      box.appendChild(btn);
+      box.appendChild(panel);
+      show();
+    }
     function refresh(quiet) {
       return o.load().then(function (data) {
         var st = o.state();
@@ -517,14 +612,11 @@
           b.title = l.id ? 'Double click to rename' : 'Characters you saved, plus those on scripts and collections you saved.';
           paintChip(b, v);
           b.addEventListener('click', onTap(b, function () {
-            var s = o.state(), cur = s[l.id] || 0;
-            s[l.id] = cur === 0 ? 1 : cur > 0 ? -1 : 0;
-            if (!s[l.id]) delete s[l.id];
-            paintChip(b, s[l.id] || 0);
-            o.onPick();
+            cycleList(l.id);
           }, function () { rename(b, l); }, function () { return l.id !== 0; }));
           box.appendChild(b);
         });
+        if (data) { menu(data); any = true; }
         box.hidden = !any;
         var active = Object.keys(st).some(function (k) { return st[k]; });
         return { any: any, active: active, was: was };
@@ -533,10 +625,7 @@
     return {
       refresh: refresh,
       // Re-paint after the box's state was replaced (Back, a reload).
-      paint: function () {
-        var st = o.state();
-        box.querySelectorAll('[data-fav-list]').forEach(function (b) { paintChip(b, st[b.getAttribute('data-fav-list')] || 0); });
-      }
+      paint: paintAll
     };
   }
 
@@ -555,7 +644,7 @@
     lists: lists, expanded: expanded, characterSlugs: characterSlugs,
     has: has, toggle: toggle, onChange: onChange,
     allLists: allLists, listOf: listOf, listName: listName, move: move, cycle: cycle,
-    createList: createList, renameList: renameList, deleteList: deleteList,
+    target: targetId, setTarget: setTarget, createList: createList, renameList: renameList, deleteList: deleteList,
     onTap: onTap, flash: flash, listChips: listChips, listsIn: listsIn, passes: passes,
     mountButton: mountButton, heartSVG: heartSVG, drop: dropCache, me: me
   };
