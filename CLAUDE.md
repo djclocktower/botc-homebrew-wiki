@@ -3967,10 +3967,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   night sheets, the shroud banner on a dead player, the sheets' divider, a
   garland closing the character sheet, the flourishes under the script's
   name, the edition skulls in the centre for the three official editions
-  (`EDITION_LOGO`), and on the field faint clouds (gone at night), books with the
-  pack's one candle in the bottom corners, and leaves (`.gm-a-*`), every one
-  of them held by an edge of the table, never floating (the owner's ask);
-  a phone keeps four of them. **The wiki's logo is line art**
+  (`EDITION_LOGO`), and on the field faint clouds (gone at night). Leaves, books and a
+  candle on the field were tried and taken out (the owner's call): do not
+  put them back without asking. **The wiki's logo is line art**
   (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
   and faint behind the centre of the table whenever no script or edition
   picture is shown there. Nothing of Town Square's own artwork or fonts is
