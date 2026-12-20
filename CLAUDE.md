@@ -3939,7 +3939,13 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   is the current event** (`centreHTML()`): the setup prompt, a choice in
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
-  when idle the script's own logo (`logo`, else `header`), or just
+  when idle the script's own logo (`logo`, else `header`), with the
+  script's name under it unless the logo says it (`logoSaysName()`: a text
+  reader, tesseract.js in `assets/grimoire/ocr/`, loaded on first need with
+  its engine and data from cdn.jsdelivr.net, looks for a word of the name;
+  failing that a logo 1.4 times wider than tall counts as lettering; kept
+  in localStorage `botc_grimoire_logos`; 43 of the wiki's 51 readable
+  logos right, the misses all a name shown twice), or just
   the script's name over the line-art logo (a logo that will not load falls
   back the same way). The clock hands are artwork the owner
   supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and

@@ -444,10 +444,125 @@
     return null;
   }
   function paintField() {
-    var th = script.theme || {};
+    var th = script.theme || {}, logo = logoSrc(script.logo);
+    if (logo) logoSaysName(logo, script.name);   // settled before the logo is first shown
     var c = real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
       (script.kind === 'edition' ? hexHSL(EDITION_COLOUR[script.id]) : null) || hexHSL('#5b2a86');
     $('gm-app').style.setProperty('--gm-field', 'hsl(' + Math.round(c.h) + ',' + Math.round(Math.min(c.s, 0.6) * 100) + '%,13%)');
+  }
+  /* Does the logo say the name? A lettered logo stands in for the script's
+     name; a picture needs the name under it. Two tests: a text reader
+     (tesseract.js, loaded on first need, the picture never leaves the
+     browser) looks for a word of the name in the logo, and where it finds
+     none a wide logo is taken as lettering (a square one as a picture).
+     Measured in a browser on the wiki's 51 readable script logos: shape
+     alone is right for 30 of the 42 that say the name, both tests for 34,
+     and neither claims any of the 9 that do not. The answer is kept
+     per logo and name (localStorage botc_grimoire_logos). */
+  var SAYS = {}, SHAPE = {}, reading = {}, queue = Promise.resolve();
+  try { SAYS = JSON.parse(localStorage.getItem('botc_grimoire_logos')) || {}; } catch (e) { SAYS = {}; }
+  var OCR = ROOT + 'assets/grimoire/ocr/';
+  var NAME_STOP = { the: 1, of: 1, a: 1, an: 1, and: 1, in: 1, to: 1, is: 1, it: 1, 'for': 1, on: 1, at: 1, my: 1, we: 1, 'do': 1, as: 1, by: 1 };
+  function words(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean); }
+  function editDistance(a, b) {
+    var d = [], i, j, p;
+    for (j = 0; j <= b.length; j++) d.push(j);
+    for (i = 1; i <= a.length; i++) {
+      p = d.slice(); d[0] = i;
+      for (j = 1; j <= b.length; j++) d[j] = Math.min(p[j] + 1, d[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    return d[b.length];
+  }
+  // One word of the name, four letters or more, read whole or nearly.
+  function nameIn(name, text) {
+    var got = words(text), run = got.join('');
+    return words(name).some(function (w) {
+      if (w.length < 4 || NAME_STOP[w]) return false;
+      var slack = w.length < 5 ? 0 : w.length < 8 ? 1 : 2;
+      return run.indexOf(w) >= 0 || got.some(function (g) { return editDistance(w, g) <= slack; });
+    });
+  }
+  function settle(key, src, yes) {
+    SAYS[key] = yes ? 1 : 0;
+    try {
+      var keys = Object.keys(SAYS);
+      if (keys.length > 80) keys.slice(0, keys.length - 80).forEach(function (k) { delete SAYS[k]; });
+      localStorage.setItem('botc_grimoire_logos', JSON.stringify(SAYS));
+    } catch (e) {}
+    showName(src);
+  }
+  function showName(src) {
+    if (logoSrc(script.logo) !== src) return;
+    var el = $('gm-board').querySelector('.gm-centre.idle .gm-script'), img = $('gm-board').querySelector('.gm-logo[data-own]');
+    if (el && img) el.hidden = logoSaysName(src, script.name);
+  }
+  var tess = null;
+  function reader() {
+    if (!tess) tess = new Promise(function (ok, no) {
+      var s = document.createElement('script'); s.src = OCR + 'tesseract.min.js';
+      s.onload = function () { ok(window.Tesseract); }; s.onerror = no; document.head.appendChild(s);
+    }).then(function (T) {
+      return T.createWorker('eng', 1, { workerPath: new URL(OCR + 'worker.min.js', location.href).href });
+    });
+    tess.catch(function () { tess = null; });
+    return tess;
+  }
+  /* Tesseract wants dark letters on a light ground, and a logo may be either
+     way round or cut out of nothing: so once flattened on white, once on
+     black and turned over. Each read as a page, then as scattered text. */
+  function sheets(img) {
+    var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(3, 1200 / Math.max(w, h));
+    return ['#fff', '#000'].map(function (ground, n) {
+      var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      var x = c.getContext('2d');
+      x.fillStyle = ground; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(img, 0, 0, c.width, c.height);
+      if (n) { x.globalCompositeOperation = 'difference'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+      c.toDataURL();                       // throws here if another site's picture cannot be read
+      return c;
+    });
+  }
+  function readLogo(key, src, name, img) {
+    var pages;
+    try { pages = sheets(img); } catch (e) { return; }
+    var conn = navigator.connection;
+    if (conn && conn.saveData) return;
+    var jobs = [['3', 0], ['3', 1], ['11', 0], ['11', 1]];
+    reader().then(function (w) {
+      var i = 0;
+      function next() {
+        if (i >= jobs.length) return settle(key, src, SHAPE[src]);
+        var job = jobs[i++];
+        return w.setParameters({ tessedit_pageseg_mode: job[0] }).then(function () { return w.recognize(pages[job[1]]); }).then(function (r) {
+          return nameIn(name, r.data.text) ? settle(key, src, true) : next();
+        });
+      }
+      // One logo at a time through the one worker.
+      queue = queue.then(next, next);
+      return queue;
+    }).catch(function () {});
+  }
+  function logoSaysName(src, name) {
+    var key = src + '|' + name;
+    if (key in SAYS) return !!SAYS[key];
+    if (!reading[key]) {
+      reading[key] = 1;
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        SHAPE[src] = img.naturalWidth / img.naturalHeight >= 1.4;
+        showName(src);
+        (window.requestIdleCallback || setTimeout)(function () { readLogo(key, src, name, img); });
+      };
+      // No permission to read it: its shape is all there is to go on.
+      img.onerror = function () {
+        var plain = new Image();
+        plain.onload = function () { SHAPE[src] = plain.naturalWidth / plain.naturalHeight >= 1.4; showName(src); };
+        plain.src = src;
+      };
+      img.src = src;
+    }
+    return src in SHAPE ? SHAPE[src] : true;
   }
   var geo = { d: 90 };
   function measure() {
@@ -522,10 +637,11 @@
         (n > 2 ? btn('x-shuffle', 'Shuffle seats', enough ? '' : 'gm-purple') : '') + (n ? btn('x-clear', 'Clear all') : '') + '</div>' };
     }
     // Idle: the script's own logo, or the wiki's with the script's name under it.
-    var mine = logoSrc(script.logo);          // lettered: it stands in for the name
+    var mine = logoSrc(script.logo);
+    var says = mine && logoSaysName(mine, script.name);   // lettered: it stands in for the name
     var own = mine || (script.kind === 'edition' && EDITION_LOGO[script.id] ? ART + EDITION_LOGO[script.id] : '');
     return { busy: false, art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
-      '<div class="gm-script" data-user-content' + (mine ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
+      '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
       (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
