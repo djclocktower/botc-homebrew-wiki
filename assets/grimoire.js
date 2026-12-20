@@ -364,7 +364,7 @@
      smaller until it fits the arc. */
   function reminderFace(rem) {
     var len = Math.max(String(rem.name).length, 1);
-    var size = Math.max(4.5, Math.min(14, 100 / (len * 0.62)));
+    var size = Math.max(5, Math.min(18, 116 / (len * 0.6)));
     return reminderIcon(rem) + '<svg class="gm-rsvg" viewBox="0 0 100 100" aria-hidden="true"><text font-size="' + size.toFixed(1) +
       '" stroke-width="' + (size * 0.2).toFixed(2) + '"><textPath href="#gm-rarc" startOffset="50%" text-anchor="middle" data-user-content>' +
       esc(rem.name) + '</textPath></text></svg>';
