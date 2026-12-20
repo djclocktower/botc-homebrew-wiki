@@ -244,8 +244,8 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 
 /* paper, from the right edge */
 .gm-paper {
-  position: absolute; top: 8px; bottom: 64px; right: 30px; width: 250px; max-width: calc(100% - 64px); z-index: 13;
-  background: var(--gm-paper); color: var(--gm-ink); border-left: 7px solid var(--gm-evil);
+  position: absolute; top: 60px; bottom: 64px; right: 30px; width: 250px; max-width: calc(100% - 64px); z-index: 13;
+  background: var(--gm-parch); color: var(--gm-ink); border-left: 7px solid var(--gm-bronze);
   box-shadow: inset 2px 0 0 var(--gm-hi), -3px 0 14px var(--gm-shade);
   overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px 20px 14px; text-align: left;
   transform: translateX(calc(100% + 40px)); visibility: hidden;
@@ -353,14 +353,15 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-count { color: var(--halo); font-family: 'Dumbledor2', serif; font-size: 1.5rem; line-height: 1; }
 .gm-count small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; margin-top: 4px; }
 .gm-none { color: var(--gm-dim); font-style: italic; }
-.gm-menu { display: flex; flex-direction: column; }
+.gm-menu { display: flex; flex-direction: column; gap: 7px; }
 .gm-item {
-  text-align: left; background: none; border: 0; border-top: 1px solid var(--gm-wash2); color: var(--gm-text); cursor: pointer;
-  padding: 11px 6px; font-family: 'IM Fell English', Georgia, serif; font-size: 1.15rem; overflow-wrap: anywhere;
+  text-align: center; background: var(--gm-parch); color: var(--gm-ink); cursor: pointer; border: 0;
+  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%, 9px 50%);
+  padding: 8px 22px; font-family: 'Dumbledor2', serif; font-size: 1.08rem; line-height: 1.2; overflow-wrap: anywhere;
 }
-.gm-item:first-child { border-top: 0; }
-.gm-item:hover, .gm-item:focus-visible { background: var(--gm-wash2); }
-.gm-item small { color: var(--gm-dim); }
+.gm-item:hover, .gm-item:focus-visible { background: var(--gm-parchhi); }
+.gm-item small { color: var(--gm-ink); opacity: .7; }
 .gm-ask { display: flex; gap: 8px; flex-wrap: wrap; }
 .gm-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0 0; }
 .gm-warn { color: var(--gm-gold); display: flex; gap: 6px; align-items: flex-start; }
