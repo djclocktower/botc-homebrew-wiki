@@ -886,7 +886,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       var code = u.querySelector('code');
       if (!code || u._edit !== !!EDIT_KEY) {
         u._edit = !!EDIT_KEY;
-        u.innerHTML = 'Page URL' + (EDIT_KEY ? ' (fixed once created)' : '') + ': <code></code>';
+        u.innerHTML = 'Page URL' + (EDIT_KEY ? ' (change it under Custom URL)' : '') + ': <code></code>';
         code = u.querySelector('code');
         code.appendChild(document.createTextNode(''));
       }

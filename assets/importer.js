@@ -432,7 +432,9 @@
 
   /* The script or collection page. extra: {logo, background, nightOrder,
      jinxEdits}. A collection is a shelf: include[] and order[], no night
-     order or jinx list. Where the project's prose goes is the person's choice:
+     order or jinx list. opts.setName is the name typed on the form, over the
+     source's own (a script JSON often has none). Where the project's prose
+     goes is the person's choice:
        opts.synopsis         [synopsis] | description | skip
        opts.projectOverview  [gameplay] | synopsis | description | skip
        opts.changelog        [wikipage] | box | skip
@@ -443,8 +445,9 @@
     extra = extra || {};
     var meta = bundle.meta || {};
     var prose = bundle.prose || {};
+    var name = opts.setName || meta.name || slug;
     var page = {
-      name: meta.name || slug,
+      name: name,
       author: opts.creator || meta.author || '',
       status: opts.status === 'published' ? 'published' : 'draft'
     };
@@ -466,7 +469,7 @@
     if (extra.background) page.theme = { background: extra.background };
     if (opts.publicEdit) page.publicEdit = opts.publicEdit;
     if (opts.destination === 'collection') {
-      return Object.assign(page, { id: slug, slug: slug, displayName: meta.name || slug,
+      return Object.assign(page, { id: slug, slug: slug, displayName: name,
         match: [], include: rosterSlugs, exclude: [], order: rosterSlugs });
     }
     page.slug = slug;

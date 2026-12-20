@@ -161,6 +161,10 @@
             <select id="o-settarget"></select>
           </div>
         </div>
+        <div class="fld" id="o-setname-fld" hidden>
+          <label for="o-setname">Page name <span class="hint">(also its address)</span></label>
+          <input type="text" id="o-setname">
+        </div>
         <div class="row2">
           <div class="fld">
             <label for="o-creator">Creator <span class="hint">(on every page)</span></label>
@@ -391,6 +395,7 @@
         ? '<div class="mu-warn"><ul>' + bundle.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>' : '';
       $('o-creator').value = m.author || (me && (me.displayName || me.username)) || '';
       $('o-appears').value = m.name || '';
+      $('o-setname').value = m.name || '';
       $('o-dest').value = m.name && bundle.source && bundle.source.base ? 'script' : 'characters';
       $('o-icons').value = 'copy';
       syncSet();
@@ -424,7 +429,7 @@
     function syncSet() {
       var dest = $('o-dest').value;
       var sel = $('o-settarget');
-      if (dest === 'characters') { $('o-settarget-fld').hidden = true; return; }
+      if (dest === 'characters') { $('o-settarget-fld').hidden = $('o-setname-fld').hidden = true; return; }
       var name = I.key((bundle.meta || {}).name);
       var list = ((account && account[dest === 'script' ? 'scripts' : 'collections']) || [])
         .filter(function (p) { return name && I.key(p.name) === name; });
@@ -437,7 +442,13 @@
       }).join('') + '<option value="">Make a new ' + dest + ' page</option>';
       if (setDone) sel.value = setDone;
       $('o-settarget-fld').hidden = false;
+      syncSetName();
     }
+    // A new page needs a name: it becomes the address, which is fixed once made.
+    function syncSetName() {
+      $('o-setname-fld').hidden = $('o-dest').value === 'characters' || !!$('o-settarget').value;
+    }
+    $('o-settarget').addEventListener('change', syncSetName);
     $('o-dest').addEventListener('change', function () { setDone = ''; syncSet(); syncAlmanac(); draw(); });
 
     /* ── the table ── */
@@ -724,7 +735,7 @@
         jinxEdits: jx.scriptAdds.length ? { add: jx.scriptAdds } : null
       };
       var meta = bundle.meta || {};
-      var slugJob = target ? Promise.resolve(target) : freeSlug(type, meta.name || 'imported-' + type, '', []);
+      var slugJob = target ? Promise.resolve(target) : freeSlug(type, opts.setName || meta.name, '', []);
       return slugJob.then(function (slug) {
         var folder = dest === 'collection' ? 'collections/' : 'scripts/';
         var pageJob = target ? loadPage(type, target) : Promise.resolve(null);
@@ -763,6 +774,7 @@
       if (!bundle || running) return;
       var opts = {
         destination: $('o-dest').value,
+        setName: $('o-setname').value.trim(),
         creator: $('o-creator').value.trim(),
         appearsIn: $('o-appears').value.trim(),
         status: $('o-publish').checked ? 'published' : 'draft',
@@ -781,6 +793,9 @@
       };
       var todo = rows.filter(function (r) { return r.include && (r.kind === 'new' || r.kind === 'update'); });
       if (!todo.length && opts.destination === 'characters') { say('run', 'err', 'Nothing is ticked to import.'); return; }
+      if (opts.destination !== 'characters' && !$('o-settarget').value && !opts.setName) {
+        say('run', 'err', 'Give the ' + opts.destination + ' page a name.'); $('o-setname').focus(); return;
+      }
       running = true;
       $('go').disabled = $('read-url').disabled = $('read-json').disabled = true;
       var made = 0, failed = 0, halted = null, setKey = '';
