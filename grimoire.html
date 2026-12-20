@@ -150,13 +150,16 @@
 .gm-seat.from .gm-token, .gm-seat.swept .gm-token { box-shadow: 0 0 10px var(--gm-white), 0 0 10px var(--gm-white); }
 .gm-seat.cantvote .gm-plate { text-decoration: line-through; opacity: .7; }
 .gm-app.gm-aim .gm-token { cursor: pointer; }
+/* Wake order: a paper diamond edged in bronze, lettered like the tokens;
+   blue for the first night, red for the others. */
 .gm-n {
-  position: absolute; top: 2%; min-width: 19px; height: 19px; padding: 0 3px; line-height: 19px; border-radius: 50%;
-  font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-weight: 700; font-size: .72rem; color: var(--gm-white); pointer-events: none; z-index: 2;
-  box-shadow: 0 0 0 1.5px var(--gm-paper);
+  position: absolute; top: -3%; width: 27px; height: 27px; display: flex; align-items: center; justify-content: center;
+  background: var(--gm-bronze); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  font-family: 'Dumbledor2', serif; font-weight: 400; font-size: .86rem; line-height: 1; pointer-events: none; z-index: 2;
 }
-.gm-n1 { left: -5px; background: var(--gm-good); }
-.gm-n2 { right: -5px; background: var(--gm-evil); }
+.gm-n::before { content: ''; position: absolute; inset: 2px; z-index: -1; background: var(--gm-parch); clip-path: inherit; }
+.gm-n1 { left: -9px; color: var(--gm-good); }
+.gm-n2 { right: -9px; color: var(--gm-evil); }
 .gm-name {
   display: block; width: 160%; margin: -7px -30% 0; padding: 0; border: 0; background: none; cursor: text;
   position: relative; z-index: 1; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 2px 2px var(--gm-shade));
@@ -373,6 +376,9 @@ li.done .gm-tick svg { visibility: visible; }
 @media (max-width: 640px) {
   .gm-plate { font-size: .86rem; padding: 1px 12px 2px; border-width: 1px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%, 6px 50%); }
   .gm-name { margin-top: -4px; }
+  .gm-n { width: 22px; height: 22px; font-size: .72rem; }
+  .gm-n1 { left: -8px; }
+  .gm-n2 { right: -8px; }
   .gm-comp { gap: 4px 8px; font-size: 1.05rem; }
   .gm-teamrow { grid-template-columns: 1fr; gap: 4px; }
   .gm-count { display: flex; align-items: baseline; gap: 8px; font-size: 1.2rem; }
