@@ -1246,6 +1246,18 @@
      version reads the main version's text, so a variant only has to write
      what is different. Also the save's sanitizer (worker.js), so the shape
      has one owner. */
+  /* An icon credit that names a gallery in plain words ("The Fridge
+     Gallery", typed by hand) links to that gallery. A credit that already
+     links it, as the galleries' own picker writes, is left alone. */
+  var GALLERY_CREDITS = [[/((?:the\s+)?fridge gallery)/i, '/fridge'], [/((?:the\s+)?starlit gallery)/i, '/starlit']];
+  function galleryLinked(text) {
+    GALLERY_CREDITS.forEach(function (g) {
+      var linked = new RegExp('\\[[^\\]]*' + g[0].source + '[^\\]]*\\]\\(', 'i');
+      if (!linked.test(text)) text = text.replace(g[0], '[$1](' + g[1] + ')');
+    });
+    return text;
+  }
+
   var ALMANAC_ALT_TEXT = ['label', 'altLabel', 'ability', 'quote', 'lede', 'creator', 'iconBy', 'translatedBy'];
   var ALMANAC_ALT_LISTS = ['summaryBullets', 'howToRun', 'callout', 'examples', 'tips', 'bluffing', 'fighting'];
   // `hasIcon`: the editors' preview of an icon picked but not uploaded yet,
@@ -1418,7 +1430,7 @@
          whitelists the href, so nothing typed here can become raw HTML; with
          the engine absent it falls back to the plain escaped text. */
       (d.translatedBy && d.translatedBy.trim() ? '<dt>Translated by:</dt><dd class="info-credit">' + inlineText(d.translatedBy.trim()) + '</dd>' : '') +
-      (d.iconBy && d.iconBy.trim() ? '<dt>' + (d.iconByLabel === 'from' ? 'Icon from:' : 'Icon by:') + '</dt><dd class="info-credit">' + inlineText(d.iconBy.trim()) + '</dd>' : '') +
+      (d.iconBy && d.iconBy.trim() ? '<dt>' + (d.iconByLabel === 'from' ? 'Icon from:' : 'Icon by:') + '</dt><dd class="info-credit">' + inlineText(galleryLinked(d.iconBy.trim())) + '</dd>' : '') +
       '</dl>'; }
     var info = pair(infoFor(d), alt ? infoFor(altD) : '');
 
