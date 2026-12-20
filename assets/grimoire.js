@@ -277,9 +277,58 @@
     '<circle cx="50" cy="50" r="46" stroke-width="2"/>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (k) {
       return '<path stroke-width="' + (k % 3 ? 1.6 : 3.4) + '" d="M50 8v' + (k % 3 ? 7 : 11) + '" transform="rotate(' + k * 30 + ' 50 50)"/>';
     }).join('') + '</g></svg><img class="gm-ch gm-ch-short" src="' + ROOT + 'assets/grimoire/hand-short-v1.webp" alt=""><img class="gm-ch gm-ch-long" src="' + ROOT + 'assets/grimoire/hand-long-v1.webp" alt="">';
+  /* Icon files do not agree on where the drawing sits in the picture or how
+     much of it it fills, so each is measured once (the box round what is not
+     transparent) and placed by that box: the same size and centred on every
+     token. A picture that cannot be read (another site's) keeps the CSS. */
+  var FIT = {};
+  function iconBox(img) {
+    var W = img.naturalWidth, H = img.naturalHeight;
+    if (!W || !H) return null;
+    var k = Math.min(1, 96 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+    try {
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      var cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(img, 0, 0, w, h);
+      var d = cx.getImageData(0, 0, w, h).data, x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      if (x1 < 0) return null;
+      // As fractions of the picture: the box's centre and its size.
+      return { cx: (x0 + x1 + 1) / 2 / w, cy: (y0 + y1 + 1) / 2 / h, bw: (x1 - x0 + 1) / w, bh: (y1 - y0 + 1) / h, ar: W / H };
+    } catch (e) { return null; }
+  }
+  // Where the drawing goes: on a token, a box above the name; elsewhere, the middle.
+  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { w: 88, h: 88 }, 'gm-sicon': { w: 96, h: 96 } };
+  function fitStyle(f, cls) {
+    var s = SPOT[cls];
+    if (!f || !s) return '';
+    if (cls === 'gm-ticon') {
+      // Percentages of the token: the picture is sized so the drawing fills the box.
+      var pw = Math.min(s.w / f.bw, s.h / f.bh * f.ar), ph = pw / f.ar;
+      return 'left:' + (s.x - f.cx * pw).toFixed(2) + '%;top:' + (s.y - f.cy * ph).toFixed(2) + '%;width:' + pw.toFixed(2) + '%;height:' + ph.toFixed(2) + '%;object-fit:fill';
+    }
+    // In the flow: the element keeps its box, the drawing is scaled and centred in it.
+    var bw = f.ar >= 1 ? f.bw : f.bw * f.ar, bh = f.ar >= 1 ? f.bh / f.ar : f.bh;
+    var z = Math.min(s.w / 100 / bw, s.h / 100 / bh, 2.4);
+    var ox = f.ar >= 1 ? f.cx - 0.5 : (f.cx - 0.5) * f.ar, oy = f.ar >= 1 ? (f.cy - 0.5) / f.ar : f.cy - 0.5;
+    return 'transform:scale(' + z.toFixed(3) + ') translate(' + (-ox * 100).toFixed(2) + '%,' + (-oy * 100).toFixed(2) + '%)';
+  }
+  document.addEventListener('load', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.dataset || !img.dataset.fit) return;
+    var src = img.getAttribute('src');
+    if (!(src in FIT)) FIT[src] = iconBox(img);
+    var st = fitStyle(FIT[src], img.dataset.fit);
+    if (st) img.style.cssText = st;
+  }, true);
   function iconImg(role, cls) {
     if (!role || !role.icon) return '';
-    return '<img class="' + (cls || 'gm-ticon') + '" src="' + esc(role.icon) + '" alt="" decoding="async"' +
+    cls = cls || 'gm-ticon';
+    var st = fitStyle(FIT[role.icon], cls);
+    return '<img class="' + cls + '" data-fit="' + cls + '" src="' + esc(role.icon) + '" alt="" decoding="async"' +
+      (st ? ' style="' + st + '"' : '') +
       (role.fallback ? ' data-fb="' + esc(role.fallback) + '"' : '') + '>';
   }
   /* A token as the official ones are printed: the frame, a leaf on the left
