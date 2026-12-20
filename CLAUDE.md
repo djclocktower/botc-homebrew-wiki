@@ -4046,9 +4046,12 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   used. Seats are placed on an ellipse, spaced evenly along its edge rather
   than by equal angles (`seatAngles()`), and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle and stop at the
-  centre block, short of another seat's reminders and clear of the
-  wake-order numbers; a run that will not fit
-  goes straight up or down instead, then shrinks, then overlaps (`plan()`).
+  centre block (measured from what it holds, and laid out again when it
+  changes size), short of another seat's reminders and clear of the
+  wake-order numbers; a run that will not fit goes straight up or down
+  instead (`plan()`), then side by side or at another angle wherever every
+  one is clear of tokens, name plates, other reminders and the corner
+  buttons (`clearRun()`), and only then overlaps.
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
 - Not built yet: collections as scripts, playing your own drafts, an image

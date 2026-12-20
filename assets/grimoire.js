@@ -728,7 +728,13 @@
       if (fits || d <= 40) break;
       d *= 0.95;
     }
-    geo = { W: W, H: H, d: d, rx: rx, ry: ry, ang: seatAngles(rx, ry, n), cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150) };
+    geo = { W: W, H: H, d: d, rx: rx, ry: ry, ang: seatAngles(rx, ry, n), cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150), keep: [] };
+    // The corner buttons sit over the table: nothing is put under them.
+    var br = b.getBoundingClientRect();
+    document.querySelectorAll('#gm-app .gm-tlbar, #gm-app .gm-tr').forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.width) geo.keep.push({ l: r.left - br.left - 6, t: r.top - br.top - 6, r: r.right - br.left + 6, b: r.bottom - br.top + 6 });
+    });
   }
   /* Where each seat sits on the oval, as an angle: spaced evenly along its
      edge, not by equal angles, which bunch seats where the oval is
@@ -811,6 +817,7 @@
       }).join('') + '</div>' : '') };
   }
   var held = false;                // a redraw asked for while a seat is being dragged
+  var centreEl = null, centreRO = null, centreH = 0;  // the middle of the table, as last measured
   function drawBoard() {
     if (drag && drag.on) { held = true; return; }
     held = false;
@@ -858,7 +865,7 @@
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
       var count = p.reminders.length, full = Math.max(geo.d * 0.56, Math.min(40, geo.d * 0.8));
-      var ca = geo.cw / 2, cb = Math.min(geo.H * 0.17, 135);
+      var ca = geo.cw / 2, cb = centreH ? centreH / 2 + 8 : Math.min(geo.H * 0.17, 135);
       // Where a run of reminders of size rs would go, and how much room it
       // has. Towards the middle it stops at the centre block (the logo, the
       // counts, a vote); straight up or down it stops at the next seat.
@@ -906,15 +913,94 @@
           for (var sz = 0.95; sz >= 0.6 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, Math.min(36, full)));
         }
       }
-      var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start;
-      var step = rs * 1.04;
-      if (count > 1 && !fits(run)) step = Math.max(run.room / (count - 1), rs * 0.45);
-      for (var q = 0; q < count; q++) placed.push({ x: at.x + ux * (start + step * q), y: at.y + uy * (start + step * q), r: rs / 2 });
+      var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start, pts = null, addAt;
+      // Too little room for a straight run: set them side by side, or at
+      // another angle, wherever every one of them is clear, before they
+      // are allowed to overlap.
+      if (count > 1 && !fits(run)) pts = clearRun();
+      var step = rs * 1.04, z0 = false;
+      if (pts) { rs = pts.rs; addAt = pts.add; z0 = !!pts.lap; uy = pts.uy; pts = pts.pts; }
+      else {
+        if (count > 1 && !fits(run)) { step = Math.max(run.room / (count - 1), rs * 0.45); z0 = true; }
+        pts = [];
+        for (var q = 0; q < count; q++) pts.push({ x: at.x + ux * (start + step * q), y: at.y + uy * (start + step * q) });
+        var t = Math.min(start + step * (count - 1) + rs * 0.8, start + Math.max(run.room, step * (count - 1)) + rs * 0.3);
+        if (!count) t = start;
+        addAt = { x: at.x + ux * t, y: at.y + uy * t };
+      }
+      pts.forEach(function (pt) { placed.push({ x: pt.x, y: pt.y, r: rs / 2 }); });
+      // Is a reminder of radius r at x, y clear of everything on the table?
+      function blocked(x, y, r) {
+        if (x - r < 0 || x + r > geo.W || y - r < 0 || y + r > geo.H) return true;
+        if (Math.abs(x - geo.cx) < ca + r && Math.abs(y - geo.cy) < cb + r) return true;
+        for (var c = 0; c < geo.keep.length; c++) { var e = geo.keep[c]; if (x + r > e.l && x - r < e.r && y + r > e.t && y - r < e.b) return true; }
+        for (var j = 0; j < S.players.length; j++) {
+          var o = seatXY(j), ex = x - o.x, ey = y - o.y;
+          if (ex * ex + ey * ey < Math.pow(geo.d / 2 + r - 2, 2)) return true;
+          // The name plate under the token.
+          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 20) return true;
+        }
+        if (S.numbers) for (var side = -1; side <= 1; side += 2) {
+          if (!(side < 0 ? n.first : n.other)) continue;
+          var nx = x - at.x - side * (geo.d / 2 - 4), ny = y - at.y + (geo.d / 2 - 10);
+          if (nx * nx + ny * ny < Math.pow(r + 15, 2)) return true;
+        }
+        for (var m = 0; m < placed.length; m++) {
+          var qx = x - placed[m].x, qy = y - placed[m].y;
+          if (qx * qx + qy * qy < Math.pow(placed[m].r + r + 1, 2)) return true;
+        }
+        return false;
+      }
+      function clearRun() {
+        var bx = dx / len, by = dy / len, dirs = [];
+        [0, 25, -25, 50, -50, 75, -75, 100, -100].forEach(function (deg) {
+          var a = deg * Math.PI / 180;
+          dirs.push([bx * Math.cos(a) - by * Math.sin(a), bx * Math.sin(a) + by * Math.cos(a)]);
+        });
+        dirs.push([0, -1], [0, 1]);
+        for (var sz = 1; sz >= 0.6; sz -= 0.1) {
+          var r2 = Math.max(full * sz, Math.min(30, full));
+          for (var wide = 1; wide <= Math.min(count, 3); wide++) for (var d = 0; d < dirs.length; d++) {
+            var got = layout(dirs[d][0], dirs[d][1], r2, wide, 1.04);
+            if (got) return got;
+          }
+        }
+        // Nowhere clear for all of them: they overlap each other, but in a
+        // clear spot, never over another seat.
+        for (var tight = 0.8; tight >= 0.45; tight -= 0.175) for (var e = 0; e < dirs.length; e++) {
+          var lap = layout(dirs[e][0], dirs[e][1], Math.min(30, full), 1, tight);
+          if (lap) { lap.lap = true; return lap; }
+        }
+        return null;
+      }
+      // count reminders in rows of `wide` along direction (vx, vy), pushed
+      // out from the token until the first row is clear of it.
+      function layout(vx, vy, r2, wide, gap) {
+        var px = -vy, py = vx, h = r2 * 0.53, rows = Math.ceil(count / wide);
+        function row(t, k) {
+          var inRow = Math.min(wide, count - k), out = [];
+          for (var s = 0; s < inRow; s++) {
+            var off = (s - (inRow - 1) / 2) * h * 2;
+            out.push({ x: at.x + vx * t + px * off, y: at.y + vy * t + py * off });
+          }
+          return out;
+        }
+        var t0 = geo.d * (wide > 1 ? 0.3 : 0.4);
+        for (var g = 0; g < 14; g++, t0 += 4) {
+          if (!row(t0, 0).some(function (q) { return blocked(q.x, q.y, r2 / 2); })) break;
+        }
+        if (g === 14) return null;
+        var all = [];
+        for (var k = 0; k < rows; k++) all = all.concat(row(t0 + r2 * gap * k, k * wide));
+        if (all.some(function (q) { return blocked(q.x, q.y, r2 / 2); })) return null;
+        var ta = t0 + r2 * gap * (rows - 1) + r2 * 0.8;
+        return { rs: r2, pts: all, add: { x: at.x + vx * ta, y: at.y + vy * ta }, uy: vy };
+      }
       function spot(k, w) {
-        var t = k === count && count ? Math.min(start + step * (count - 1) + rs * 0.8, start + Math.max(run.room, step * (count - 1)) + rs * 0.3) : start + step * k;
+        var pt = k === count ? addAt : pts[k];
         // Overlapping ones are stacked so that each keeps its name showing.
-        var z = k === count ? 2 : 2 + (uy > 0.3 ? count - k : k) / 100;
-        return 'left:' + (at.x + ux * t).toFixed(1) + 'px;top:' + (at.y + uy * t).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' +
+        var z = k === count || !z0 ? 2 : 2 + (uy > 0.3 ? count - k : k) / 100;
+        return 'left:' + pt.x.toFixed(1) + 'px;top:' + pt.y.toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' +
           Math.max(w * 0.17, 6.5).toFixed(1) + 'px;z-index:' + Math.round(z * 100);
       }
       html += p.reminders.map(function (rem, k) {
@@ -931,6 +1017,19 @@
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" data-key="c-' + c.key + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
     var fresh = morph($('gm-board'), html, true);
+    // The middle of the table is only as tall as what is in it; reminders
+    // run up to its edge, so a change in its height (a vote opening, the
+    // logo loading) lays them out again.
+    var ce = $('gm-board').querySelector(':scope > .gm-centre:not([data-gone])');
+    if (window.ResizeObserver && ce && ce !== centreEl) {
+      centreEl = ce;
+      centreRO = centreRO || new ResizeObserver(function () {
+        var h = centreEl && centreEl.isConnected ? centreEl.offsetHeight : 0;
+        if (h && Math.abs(h - centreH) > 6) { centreH = h; drawBoard(); }
+      });
+      centreRO.disconnect();
+      centreRO.observe(ce);
+    }
     fresh = fresh.concat(drawHands());
     $('gm-app').classList.toggle('gm-night', S.isNight);
     $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
