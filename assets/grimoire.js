@@ -707,9 +707,9 @@
     app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY, 520) + 'px';
     var pw = sheet.id && wide() ? (sheet.full ? 520 : 250) : 0;
     [b, $('gm-hands')].forEach(function (el) {
-      el.style.right = (30 + pw) + 'px';
-      el.style.left = (30 + (tray && wide() ? 100 : 0)) + 'px';
-      el.style.bottom = (wide() ? 8 : 52) + 'px';
+      el.style.right = (27 + pw) + 'px';
+      el.style.left = (27 + (tray && wide() ? 100 : 0)) + 'px';
+      el.style.bottom = (wide() ? 8 : 46) + 'px';
     });
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
     var name = 20, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;

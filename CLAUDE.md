@@ -3978,9 +3978,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   windows that come and go (`--gm-temp`). What stays on the table is the
   tokens' paper (`--gm-parch`, the owner found white off) edged in bronze:
   name plates, the phase bar, the corner buttons, the rows of the menu and
-  the script list, and the side tabs (gold when open) are all plain boxes
-  with a bronze line inside the edge (ribbons with cut ends were tried and
-  the owner asked for boxes); the sheets are the same paper with a bronze
+  the script list, and the side tabs (gold when open) are all compact boxes
+  with one thin bronze line round the outside and slightly rounded corners
+  (the owner's call, 2026-12, to save room; ribbons with cut ends and an
+  inner line were tried before); the sheets are the same paper with a bronze
   edge and open below the corner buttons. A dead player's token is greyed
   and darkened under its shroud; an unused vote is a paper dot on the shroud. Nothing is black: the owner asked
   for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
