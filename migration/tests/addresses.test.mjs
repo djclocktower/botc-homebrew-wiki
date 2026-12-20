@@ -57,3 +57,18 @@ test('addresses: a redirect left by a deleted page does not park the address', a
   assert.equal((await f.request('/c/anthropologist-test')).status, 404);
   assert.equal((await f.request('/c/test-set/anthropologist')).status, 404);
 });
+
+test('addresses: a redirect left in a set by a page that moved to another set does not park it', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  member(f, 1);
+  // A Sheriff once filed under the wrong set, then moved to its own.
+  assert.equal((await save(f, { slug: 'sheriff', name: 'Sheriff', appearsIn: 'Other Set' })).page, 'c/other-set/sheriff');
+  assert.equal((await save(f, { slug: 'sheriff', name: 'Sheriff', appearsIn: 'Wendigo Set' })).page, 'c/wendigo-set/sheriff');
+  assert.equal(redirectFor(f, 'other-set/sheriff'), 'sheriff');
+  // The set's real Sheriff takes the unnumbered address, and the stale
+  // redirect goes with it.
+  assert.equal((await save(f, { slug: 'sheriff-2', name: 'Sheriff', appearsIn: 'Other Set' })).page, 'c/other-set/sheriff');
+  assert.equal(redirectFor(f, 'other-set/sheriff'), undefined);
+  assert.equal((await f.request('/c/wendigo-set/sheriff')).status, 200);
+});
