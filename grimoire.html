@@ -113,7 +113,7 @@
 .gm-tab[hidden] { display: none; }
 
 /* the table */
-.gm-board { position: absolute; top: 8px; bottom: 8px; left: 34px; right: 34px; }
+.gm-board { position: absolute; top: 8px; bottom: 8px; left: 34px; right: 34px; z-index: 1; }  /* its own stack: a reminder never rides over the sheets */
 .gm-seat { position: absolute; transform: translate(-50%, -50%); text-align: center; z-index: 5; }
 .gm-token {
   position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; margin: 0 auto;
@@ -161,14 +161,14 @@
 .gm-seat.from .gm-token, .gm-seat.swept .gm-token { box-shadow: 0 0 10px var(--gm-white), 0 0 10px var(--gm-white); }
 .gm-seat.cantvote .gm-plate { text-decoration: line-through; opacity: .7; }
 .gm-app.gm-aim .gm-token { cursor: pointer; }
-/* Wake order: a paper diamond edged in bronze, lettered like the tokens;
-   blue for the first night, red for the others. */
+/* Wake order: the official night marker, a white star on purple, with the
+   number in its middle; blue for the first night, red for the others. */
 .gm-n {
-  position: absolute; top: -3%; width: 27px; height: 27px; display: flex; align-items: center; justify-content: center;
-  background: var(--gm-bronze); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  font-family: 'Dumbledor2', serif; font-weight: 400; font-size: .86rem; line-height: 1; pointer-events: none; z-index: 2;
+  position: absolute; top: -4%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  background: url('assets/grimoire/night-marker-v1.webp') center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 2px var(--gm-shade));
+  font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1rem; line-height: 1; padding-top: 1px; font-weight: 700; pointer-events: none; z-index: 2;
 }
-.gm-n::before { content: ''; position: absolute; inset: 2px; z-index: -1; background: var(--gm-parch); clip-path: inherit; }
 .gm-n1 { left: -9px; color: var(--gm-good); }
 .gm-n2 { right: -9px; color: var(--gm-evil); }
 .gm-name {
@@ -386,7 +386,7 @@ li.done .gm-tick svg { visibility: visible; }
 @media (max-width: 640px) {
   .gm-plate { font-size: .86rem; padding: 3px 8px 4px; }
   .gm-name { margin-top: -4px; }
-  .gm-n { width: 22px; height: 22px; font-size: .72rem; }
+  .gm-n { width: 24px; height: 24px; font-size: .76rem; }
   .gm-n1 { left: -8px; }
   .gm-n2 { right: -8px; }
   .gm-comp { gap: 4px 8px; font-size: 1.05rem; }
@@ -413,7 +413,7 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-rem { transition: left .5s cubic-bezier(.3,.8,.3,1), top .5s cubic-bezier(.3,.8,.3,1), width .5s cubic-bezier(.3,.8,.3,1), font-size .5s, opacity .15s; }
 .gm-centre, .gm-lines { transition: left .6s cubic-bezier(.3,.8,.3,1), top .6s cubic-bezier(.3,.8,.3,1), width .6s cubic-bezier(.3,.8,.3,1); }
 .gm-hand { transition: left .75s cubic-bezier(.34,1.25,.5,1), top .75s cubic-bezier(.34,1.25,.5,1), width .75s, height .75s, transform .75s cubic-bezier(.34,1.25,.5,1); }
-.gm-handlayer { pointer-events: none; }
+.gm-handlayer { pointer-events: none; z-index: 0; }  /* under the tokens, as before */
 .gm-still .gm-seat, .gm-still .gm-rem, .gm-still .gm-centre, .gm-still .gm-lines, .gm-still .gm-hand { transition: none; }
 .gm-app.gm-night::after, .gm-app::after { transition-duration: 1.4s; }
 .gm-app, .gm-app::before { transition-duration: 1.2s; }

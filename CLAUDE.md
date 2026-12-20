@@ -4035,7 +4035,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   night sheets, the shroud banner on a dead player, the sheets' divider, a
   garland closing the character sheet, the flourishes under the script's
   name, the edition skulls in the centre for the three official editions
-  (`EDITION_LOGO`), and on the field faint clouds (gone at night). Leaves, books and a
+  (`EDITION_LOGO`), the night markers the wake-order numbers sit in
+  (`night-marker-v1.webp`, the owner's file; blue number first night, red
+  the others), and on the field faint clouds (gone at night). Leaves, books and a
   candle on the field were tried and taken out (the owner's call): do not
   put them back without asking. **The wiki's logo is line art**
   (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
