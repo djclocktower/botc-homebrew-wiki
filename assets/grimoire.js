@@ -719,20 +719,38 @@
     for (var tries = 0; tries < 40; tries++) {
       ry = Math.max((H - d - name - top) / 2 - 10, 10);
       rx = Math.max(Math.min((W - d * 1.3) / 2 - 4, ry * 1.5), 10);
-      var fits = true;
+      var fits = true, ang = seatAngles(rx, ry, n);
       for (var i = 0; i < n && fits && n > 1; i++) {
-        var a1 = 2 * Math.PI * i / n, a2 = 2 * Math.PI * (i + 1) / n;
+        var a1 = ang[i], a2 = ang[(i + 1) % n];
         var dx = Math.abs(rx * (Math.sin(a2) - Math.sin(a1))), dy = Math.abs(ry * (Math.cos(a2) - Math.cos(a1)));
         if (dx < d * 1.12 && dy < d + name) fits = false;
       }
       if (fits || d <= 40) break;
       d *= 0.95;
     }
-    geo = { W: W, H: H, d: d, rx: rx, ry: ry, cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150) };
+    geo = { W: W, H: H, d: d, rx: rx, ry: ry, ang: seatAngles(rx, ry, n), cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150) };
+  }
+  /* Where each seat sits on the oval, as an angle: spaced evenly along its
+     edge, not by equal angles, which bunch seats where the oval is
+     narrowest (the top and bottom on a phone, the sides on a computer). */
+  function seatAngles(rx, ry, n) {
+    var steps = 360, len = [0], total = 0, out = [];
+    for (var k = 1; k <= steps; k++) {
+      var a = 2 * Math.PI * k / steps, b = 2 * Math.PI * (k - 1) / steps;
+      total += Math.hypot(rx * (Math.sin(a) - Math.sin(b)), ry * (Math.cos(a) - Math.cos(b)));
+      len.push(total);
+    }
+    for (var i = 0, j = 0; i < n; i++) {
+      var want = total * i / n;
+      while (j < steps && len[j + 1] < want) j++;
+      var f = len[j + 1] > len[j] ? (want - len[j]) / (len[j + 1] - len[j]) : 0;
+      out.push(2 * Math.PI * (j + f) / steps);
+    }
+    return out;
   }
   // Seat 1 is at twelve o'clock; the rest follow clockwise.
   function seatXY(i) {
-    var a = 2 * Math.PI * i / Math.max(S.players.length, 1);
+    var a = geo.ang && geo.ang.length === S.players.length ? geo.ang[i] : 2 * Math.PI * i / Math.max(S.players.length, 1);
     return { x: geo.cx + geo.rx * Math.sin(a), y: geo.cy - geo.ry * Math.cos(a) };
   }
   function hasRoles() { return S.players.some(function (p) { return p.role; }); }
@@ -803,6 +821,8 @@
     var passed = {}, wakes = grim ? nightStep() : null, lit = hoverRole ? litSeats(hoverRole) : null;
     if (sweep && S.nomination) sweepOrder().forEach(function (i, k) { if (k < sweep.k) passed[i] = true; });
     var html = '';
+    // Reminders already placed for earlier seats: a run stops short of them.
+    var placed = [];
     S.players.forEach(function (p, i) {
       var at = seatXY(i), n = order.get(p);
       var cls = ['gm-seat'], state = [];
@@ -837,7 +857,7 @@
       if (!grim) return;
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-      var count = p.reminders.length, full = Math.max(46, geo.d * 0.56);
+      var count = p.reminders.length, full = Math.max(geo.d * 0.56, Math.min(40, geo.d * 0.8));
       var ca = geo.cw / 2, cb = Math.min(geo.H * 0.17, 135);
       // Where a run of reminders of size rs would go, and how much room it
       // has. Towards the middle it stops at the centre block (the logo, the
@@ -855,6 +875,11 @@
         } else {
           limit = len - Math.min(ux ? ca / Math.abs(ux) : 1e9, uy ? cb / Math.abs(uy) : 1e9);
         }
+        // Another seat's reminders in the way end the run before them.
+        placed.forEach(function (q) {
+          var qx = q.x - at.x, qy = q.y - at.y, along = qx * ux + qy * uy, off = Math.abs(qx * uy - qy * ux), gap = rs / 2 + q.r + 2;
+          if (along > 0 && off < gap) limit = Math.min(limit, along - Math.sqrt(gap * gap - off * off) + rs / 2);
+        });
         // Close to the token; heading down, it starts just below the name plate.
         var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 20;
         // Heading up past a wake-order number, it starts clear of that too.
@@ -878,12 +903,13 @@
         if (fits(alt)) run = alt;
         else {
           var vert = alt.room > run.room;
-          for (var sz = 0.95; sz >= 0.6 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, 40));
+          for (var sz = 0.95; sz >= 0.6 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, Math.min(36, full)));
         }
       }
       var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start;
       var step = rs * 1.04;
       if (count > 1 && !fits(run)) step = Math.max(run.room / (count - 1), rs * 0.45);
+      for (var q = 0; q < count; q++) placed.push({ x: at.x + ux * (start + step * q), y: at.y + uy * (start + step * q), r: rs / 2 });
       function spot(k, w) {
         var t = k === count && count ? Math.min(start + step * (count - 1) + rs * 0.8, start + Math.max(run.room, step * (count - 1)) + rs * 0.3) : start + step * k;
         // Overlapping ones are stacked so that each keeps its name showing.

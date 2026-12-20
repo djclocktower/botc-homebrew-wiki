@@ -4043,9 +4043,11 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
   and faint behind the centre of the table whenever no script or edition
   picture is shown there. Nothing of Town Square's own artwork or fonts is
-  used. Seats are placed on an ellipse and shrunk until none touches its
+  used. Seats are placed on an ellipse, spaced evenly along its edge rather
+  than by equal angles (`seatAngles()`), and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle and stop at the
-  centre block and clear of the wake-order numbers; a run that will not fit
+  centre block, short of another seat's reminders and clear of the
+  wake-order numbers; a run that will not fit
   goes straight up or down instead, then shrinks, then overlaps (`plan()`).
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
