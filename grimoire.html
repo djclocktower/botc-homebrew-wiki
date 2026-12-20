@@ -396,9 +396,6 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-paper.full { width: calc(100% - 64px); }
   .gm-paper { width: 230px; }
   .gm-corner span { display: none; }
-  .gm-timer { left: 8px; bottom: 10px; }
-  .gm-tbody b { font-size: 1.3rem; }
-  .gm-tbody { min-width: 74px; padding-left: 10px; }
   .gm-title { font-size: 1.15rem; }
   .gm-prompt { font-size: 1rem; }
   .gm-big { font-size: 1.5rem; }
@@ -495,6 +492,11 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 @keyframes gm-ring { 0%, 100% { background-color: var(--gm-parch); } 50% { background-color: var(--gm-gold); } }
 .gm-timer.done { animation: gm-ring 1s ease-in-out infinite; }
 .gm-times-row { justify-content: center; }
+@media (max-width: 640px) {
+  .gm-timer { left: 8px; bottom: 10px; }
+  .gm-tbody b { font-size: 1.3rem; }
+  .gm-tbody { min-width: 74px; padding-left: 10px; }
+}
 /* a token held up to a player turns over as it is shown */
 @keyframes gm-turn { from { transform: perspective(700px) rotateY(-100deg); opacity: 0; } to { transform: perspective(700px) rotateY(0); opacity: 1; } }
 .gm-token.gm-show { animation: gm-turn .7s calc(var(--i, 0) * 180ms + 120ms) cubic-bezier(.2,.7,.3,1) backwards; }
@@ -515,6 +517,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-seat.dragging .gm-token, .gm-seat.droptarget .gm-token { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .gm-app *, .gm-app::before, .gm-app::after, .gm-modal *, .gm-toast { transition: none !important; animation: none !important; }
+  .gm-timer.done { background: var(--gm-gold); }
 }
 </style>
 </head>

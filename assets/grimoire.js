@@ -251,8 +251,8 @@
       q.isDead = !!p.isDead; q.isVoteless = !!p.isVoteless && q.isDead;
       return q;
     });
-    S.bluffs = [0, 1, 2].map(function (i) { var b = (d.bluffs || [])[i]; return byId[b && b.id ? b.id : b] || null; });
-    S.fabled = (d.fabled || []).map(function (f) { return byId[f && f.id ? f.id : f]; }).filter(Boolean);
+    S.bluffs = [0, 1, 2].map(function (i) { var b = (Array.isArray(d.bluffs) ? d.bluffs : [])[i]; return byId[b && b.id ? b.id : b] || null; });
+    S.fabled = (Array.isArray(d.fabled) ? d.fabled : []).map(function (f) { return byId[f && f.id ? f.id : f]; }).filter(Boolean);
     S.isPublic = !!d.isPublic; S.isNight = !!d.isNight; S.numbers = d.numbers !== false;
     S.day = Math.max(Math.min(Math.floor(Number(d.day)) || 0, 99), S.isNight ? 1 : 0);
     var n = S.players.length;
@@ -1492,6 +1492,8 @@
     S.nomination = L.nominationAfterRemove(S.nomination, i);
     if (!S.nomination) S.votes = []; else S.votes.splice(i, 1);
     S.marked = S.marked === i ? -1 : S.marked > i ? S.marked - 1 : S.marked;
+    if (pending && pending.from === i) pending = null;
+    else if (pending && pending.from > i) pending.from--;
     S.players.splice(i, 1); selection = null; changed();
   }
   var ACT = {
@@ -1664,8 +1666,9 @@
             endVote(); setScript(next); adopt(d); selection = null; forget(); ticks = {};
             changed(); toast('Game opened.');
           });
-        }).catch(function () { toast('That file is not a game file.'); });
+        }).catch(function () { changed(); toast('That file is not a game file.'); });
       });
+      input.addEventListener('cancel', function () { input.remove(); });
       input.hidden = true;
       document.body.appendChild(input);       // some phones drop the change event of a detached input
       input.addEventListener('change', function () { setTimeout(function () { input.remove(); }, 0); });
