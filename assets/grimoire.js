@@ -1764,8 +1764,10 @@
       '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>';
     app.appendChild(el);
     var a = fx(el, [{ opacity: 0, scale: '0.8', filter: 'blur(6px)' }, { opacity: 1, scale: '1', filter: 'blur(0)', offset: 0.22 },
-      { opacity: 1, scale: '1.02', offset: 0.75 }, { opacity: 0, scale: '1.08', filter: 'blur(4px)' }], { duration: 2100, easing: 'ease-in-out', fill: 'forwards' });
+      { opacity: 1, scale: '1.02', filter: 'blur(0)', offset: 0.75 }, { opacity: 0, scale: '1.08', filter: 'blur(4px)' }], { duration: 2100, easing: 'ease-in-out', fill: 'forwards' });
     if (a) a.onfinish = function () { el.remove(); };
+    var c = $('gm-board').querySelector('.gm-centre');
+    if (c) fx(c, [{ opacity: 1 }, { opacity: 0.25, offset: 0.2 }, { opacity: 0.25, offset: 0.75 }, { opacity: 1 }], { duration: 2100, easing: 'ease-in-out' });
   }
   function copy(text) {
     closeModal();
