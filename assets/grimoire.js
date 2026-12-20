@@ -805,7 +805,7 @@
     return { busy: false, key: 'idle-' + esc(script.kind + (script.slug || script.id || '') + script.name).replace(/[^\w-]/g, ''), art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
-      '<div class="gm-flo"><img src="' + ART + 'flourish-v1.webp" alt=""></div>' +
+      '<div class="gm-flo"><img src="' + ART + 'flourish-v2.webp" alt=""></div>' +
       (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
         ['demon', 'Demons', 'one'], ['traveller', 'Travellers', 'folk']].map(function (c) {
         return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b data-key="' + t[c[0]] + '">' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
@@ -1886,7 +1886,7 @@
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<img class="gm-pc-art" src="' + ART + 'night-' + (S.isNight ? 'dusk' : 'dawn') + '-v1.webp" alt="">' +
       '<div class="gm-pc-name">' + esc(phaseName()) + '</div>' +
-      '<div class="gm-flo"><img src="' + ART + 'flourish-v1.webp" alt=""></div>';
+      '<div class="gm-flo"><img src="' + ART + 'flourish-v2.webp" alt=""></div>';
     app.appendChild(el);
     var a = fx(el, [{ opacity: 0, scale: '0.8', filter: 'blur(6px)' }, { opacity: 1, scale: '1', filter: 'blur(0)', offset: 0.22 },
       { opacity: 1, scale: '1.02', filter: 'blur(0)', offset: 0.75 }, { opacity: 0, scale: '1.08', filter: 'blur(4px)' }], { duration: 2100, easing: 'ease-in-out', fill: 'forwards' });
