@@ -772,13 +772,13 @@
     // "Hide the script name", hideTitle) settles it; otherwise the logo is read.
     var says = mine && (script.hideTitle || logoSaysName(mine, script.name));
     var own = mine || (script.kind === 'edition' && EDITION_LOGO[script.id] ? ART + EDITION_LOGO[script.id] : '');
-    return { busy: false, key: 'idle', art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
+    return { busy: false, key: 'idle-' + esc(script.kind + (script.slug || script.id || '') + script.name).replace(/[^\w-]/g, ''), art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-left-v1.webp" alt=""><img src="' + ART + 'flourish-right-v1.webp" alt=""></div>' +
       (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
         ['demon', 'Demons', 'one'], ['traveller', 'Travellers', 'folk']].map(function (c) {
-        return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b>' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
+        return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b data-key="' + t[c[0]] + '">' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
       }).join('') + '</div>' : '') };
   }
   function drawBoard() {
