@@ -5917,6 +5917,29 @@ async function ensureRedirectsTable(env) {
 const LIVE_REDIRECT_SQL =
   "EXISTS (SELECT 1 FROM characters c WHERE (c.slug=r.to_slug OR c.url_slug=r.to_slug) AND c.status<>'deleted')";
 
+// Where the page a redirect points at lives now: its current address, read
+// beside the redirect so redirectParks() can compare the two sets.
+const REDIRECT_LIVE_AT_SQL =
+  "(SELECT c.url_slug FROM characters c WHERE (c.slug=r.to_slug OR c.url_slug=r.to_slug) AND c.status<>'deleted' LIMIT 1)";
+
+// Does a live redirect still hold its old address? Only while its page is
+// still filed under the SAME set. An address is a set and a name, and once
+// the page has moved to another set the old one says something no longer
+// true of it: the next page that really is that set's character of that name
+// has the better claim. It was built because the Wendigo Economics Sheriff
+// spent a day filed under brewulation-and-boilers in August 2026, and the
+// redirect it left parked brewulation-and-boilers/sheriff for good, so the
+// collection's own Sheriff, made in December, was pushed to sheriff-2 while
+// the unnumbered address opened somebody else's page. A rename inside one
+// set (Anthropologist to Cryptographer and back) still parks, as before.
+// setCharAddress() replaces the redirect once the address is claimed.
+function redirectParks(from, liveAt) {
+  const set = a => { const s = String(a || ''); const i = s.lastIndexOf('/'); return i < 0 ? '' : s.slice(0, i); };
+  const fromSet = set(from), nowSet = set(liveAt);
+  if (!fromSet || !nowSet) return true;
+  return fromSet === nowSet;
+}
+
 // Read side: never creates the table (a wiki that has never renamed anything
 // has none), never throws — a missing redirect is just a 404 like before.
 async function lookupRedirect(env, type, slug) {
@@ -6366,13 +6389,15 @@ async function freeCharAddress(env, qualifier, base, exceptUid) {
     // Only a redirect whose page still exists parks its address — see
     // LIVE_REDIRECT_SQL for the one pointing at a deleted page.
     const { results } = await env.DB.prepare(
-      `SELECT r.from_slug, r.to_slug FROM redirects r
+      `SELECT r.from_slug, r.to_slug, ${REDIRECT_LIVE_AT_SQL} AS live_at FROM redirects r
         WHERE r.entity_type='character' AND (r.from_slug=? OR r.from_slug LIKE ?) AND ${LIVE_REDIRECT_SQL}`
     ).bind(first, first + '-%').all();
     for (const r of results || []) {
       // An address this same page used to live at is not in the way: moving
       // back onto it just undoes the redirect.
       if (exceptUid && String(r.to_slug) === String(exceptUid)) continue;
+      // Nor is one left in this set by a page that has since moved to another.
+      if (!redirectParks(r.from_slug, r.live_at)) continue;
       if (r.from_slug) taken.add(String(r.from_slug));
     }
   } catch { /* nothing has ever moved */ }
@@ -18586,9 +18611,14 @@ const app = {
         for (const r of rows || []) if (r.url_slug) taken.add(String(r.url_slug));
         try {
           const { results } = await env.DB.prepare(
-            `SELECT r.from_slug FROM redirects r WHERE r.entity_type='character' AND ${LIVE_REDIRECT_SQL}`
+            `SELECT r.from_slug, ${REDIRECT_LIVE_AT_SQL} AS live_at FROM redirects r
+              WHERE r.entity_type='character' AND ${LIVE_REDIRECT_SQL}`
           ).all();
-          for (const r of results || []) if (r.from_slug) taken.add(String(r.from_slug));
+          // Same rule as freeCharAddress(): a redirect left in a set by a page
+          // that now lives in another one does not hold the address.
+          for (const r of results || []) {
+            if (r.from_slug && redirectParks(r.from_slug, r.live_at)) taken.add(String(r.from_slug));
+          }
         } catch { /* nothing has ever moved */ }
 
         const kinds = { collection: 0, script: 0, unregistered: 0, listed: 0, creator: 0, account: 0, fallback: 0 };
