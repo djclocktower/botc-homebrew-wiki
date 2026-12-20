@@ -161,7 +161,7 @@
         try { slugs = JSON.parse(localStorage.getItem('botc_script')) || []; } catch (e) {}
         var meta = {};
         try { meta = JSON.parse(localStorage.getItem('botc_script_meta')) || {}; } catch (e) {}
-        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', theme: meta.theme || null,
+        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', hideTitle: !!meta.hideTitle, theme: meta.theme || null,
           nightOrder: meta.nightOrder || null, jinxEdits: meta.jinxEdits || null }, slugs);
       });
     }
@@ -177,7 +177,7 @@
         if (!row && !(full && full.characters)) throw new Error('That script is not on the wiki.');
         row = row || full;
         return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
-          logo: (full && (full.logo || full.header)) || row.logo || row.header || '', theme: (full && full.theme) || null,
+          logo: (full && (full.logo || full.header)) || row.logo || row.header || '', hideTitle: !!(full && full.hideTitle), theme: (full && full.theme) || null,
           nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters);
       });
     }
@@ -494,7 +494,7 @@
   function showName(src) {
     if (logoSrc(script.logo) !== src) return;
     var el = $('gm-board').querySelector('.gm-centre.idle .gm-script'), img = $('gm-board').querySelector('.gm-logo[data-own]');
-    if (el && img) el.hidden = logoSaysName(src, script.name);
+    if (el && img) el.hidden = !!script.hideTitle || logoSaysName(src, script.name);
   }
   var tess = null;
   function reader() {
@@ -638,7 +638,9 @@
     }
     // Idle: the script's own logo, or the wiki's with the script's name under it.
     var mine = logoSrc(script.logo);
-    var says = mine && logoSaysName(mine, script.name);   // lettered: it stands in for the name
+    // Lettered, it stands in for the name. The owner's own tick (publish-script's
+    // "Hide the script name", hideTitle) settles it; otherwise the logo is read.
+    var says = mine && (script.hideTitle || logoSaysName(mine, script.name));
     var own = mine || (script.kind === 'edition' && EDITION_LOGO[script.id] ? ART + EDITION_LOGO[script.id] : '');
     return { busy: false, art: !!own, html: (own ? '<img class="gm-logo" src="' + esc(own) + '" alt="' + (mine ? esc(script.name) : '') + '"' + (mine ? ' data-own="1"' : '') + '>' : '') +
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +

@@ -3940,7 +3940,7 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
   votes", Start sends the clock hand round a seat a second, Mark, Close), or
   when idle the script's own logo (`logo`, else `header`), with the
-  script's name under it unless the logo says it (`logoSaysName()`: a text
+  script's name under it unless the owner ticked "Hide the script name" (`hideTitle`) or the logo says it (`logoSaysName()`: a text
   reader, tesseract.js in `assets/grimoire/ocr/`, loaded on first need with
   its engine and data from cdn.jsdelivr.net, looks for a word of the name;
   failing that a logo 1.4 times wider than tall counts as lettering; kept
