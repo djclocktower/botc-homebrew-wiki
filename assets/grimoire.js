@@ -1021,7 +1021,7 @@
       html = '<h2>Bluffs</h2>' + S.bluffs.map(function (r, i) {
         return '<button type="button" class="gm-token gm-slot' + (r ? '' : ' gm-empty') + '" data-key="b' + i + (r ? esc(r.id) : '') + '" data-act="bluff" data-i="' + i + '" aria-label="' +
           (r ? esc(r.name) + ', change bluff' : 'Choose a bluff') + '">' + (r ? tokenHTML(r) : ICON.plus) + '</button>';
-      }).join('');
+      }).join('') + (S.bluffs.some(Boolean) ? '<button type="button" class="gm-btn gm-gold gm-tshow" data-key="show" data-act="showbluffs">' + ICON.eye + '<span>Show</span></button>' : '');
     } else if (tray === 'fabled') {
       html = '<h2>Fabled</h2>' + S.fabled.map(function (r, i) {
         return '<button type="button" class="gm-token gm-slot" data-key="f' + esc(r.id) + '" data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(r.name) + '">' + tokenHTML(r) + '</button>';
@@ -1280,6 +1280,13 @@
       (S.players.length > 1 ? item('m-move', 'Move to a seat') + item('m-swap', 'Swap seats') : '') +
       item('m-remove', 'Remove seat') + '</div>', 'gm-narrow');
   }
+  // The three bluffs, large, to show the Demon.
+  function showBluffs() {
+    var got = S.bluffs.filter(Boolean);
+    openModal('These characters are not in play', '<div class="gm-bluffshow">' + got.map(function (r, i) {
+      return '<div style="--i:' + i + '"><span class="gm-token gm-show">' + tokenHTML(r) + '</span><b>' + esc(r.name) + '</b></div>';
+    }).join('') + '</div>');
+  }
   function showCharacter(role) {
     openModal(role.name, '<div class="gm-showbox"><span class="gm-token gm-show">' + tokenHTML(role) + '</span>' +
       '<p class="gm-ability" data-user-content>' + esc(role.ability) + '</p>' +
@@ -1482,6 +1489,7 @@
       closeModal(); changed();
     },
     bluff: function (el) { openRolePicker(-1 - (+el.dataset.i)); },
+    showbluffs: function () { showBluffs(); },
     fable: function () {
       var free = script.fabled.filter(function (r) { return S.fabled.indexOf(r) < 0; });
       openPicker('Fabled and Loric', [

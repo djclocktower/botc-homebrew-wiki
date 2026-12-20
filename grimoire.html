@@ -493,6 +493,15 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 @keyframes gm-ring { 0%, 100% { background-color: var(--gm-parch); } 50% { background-color: var(--gm-gold); } }
 .gm-timer.done { animation: gm-ring 1s ease-in-out infinite; }
 .gm-times-row { justify-content: center; }
+/* a token held up to a player turns over as it is shown */
+@keyframes gm-turn { from { transform: perspective(700px) rotateY(-100deg); opacity: 0; } to { transform: perspective(700px) rotateY(0); opacity: 1; } }
+.gm-token.gm-show { animation: gm-turn .7s calc(var(--i, 0) * 180ms + 120ms) cubic-bezier(.2,.7,.3,1) backwards; }
+.gm-bluffshow { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 22px; padding: 6px 0 10px; }
+.gm-bluffshow > div { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.gm-bluffshow .gm-token.gm-show { width: min(26vw, 190px); margin: 0; }
+.gm-bluffshow b { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.2rem; color: var(--gm-hi); }
+.gm-tshow { min-height: 34px; padding: 5px 10px; font-size: .9rem; }
+.gm-tshow svg { width: 16px; height: 16px; }
 .gm-times-row .gm-btn { min-width: 84px; }
 /* dragging a seat to another */
 .gm-seat { transition-property: left, top, width, --d, translate; transition-duration: .6s; transition-timing-function: cubic-bezier(.3,.8,.3,1); }

@@ -3942,6 +3942,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   its glide short; z-index does the stacking, reminders carry their own);
   `syncAttrs()` leaves a placed icon's style alone (see `FIT`); a picture
   that fails is remembered (`FAILED`) so a redraw does not ask again.
+- **Showing a player**: "Show {character}" in a seat's menu and "Show" in
+  the Bluffs tray (the three bluffs, large, under "These characters are not
+  in play") turn the tokens over as they appear.
 - **A timer for the day's talk** (menu: "Timer", 1 to 10 minutes): bottom
   left, a tap pauses it, the cross stops it, it rings gold at zero. Not part
   of the game: not saved, not undone (`startClock()`).
