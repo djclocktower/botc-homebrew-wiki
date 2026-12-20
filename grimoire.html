@@ -25,7 +25,7 @@
   --gm-field: #2a1538 /*keep*/; --gm-damask: #4a2a61 /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
   --gm-hi: #e5bc77 /*keep*/; --gm-gold: #ffc240 /*keep*/; --gm-goldlo: #805700 /*keep*/; --gm-goldhi: #ffe29a /*keep*/;
   --gm-purple: #5a2d82 /*keep*/; --gm-purplelo: #2f1548 /*keep*/; --gm-purplehi: #8a5cb4 /*keep*/;
-  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-black: #1c0d2e /*keep*/;
+  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-rtext: #eeebda /*keep*/; --gm-redge: #28142a /*keep*/; --gm-black: #1c0d2e /*keep*/;
   --gm-good: #006f9b /*keep*/; --gm-evil: #85171a /*keep*/; --gm-trav: #5b2a86 /*keep*/; --gm-fab: #805700 /*keep*/; --gm-lor: #2f6b3a /*keep*/;
   --gm-h-townsfolk: #1f65ff /*keep*/; --gm-c-townsfolk: #6f9bff /*keep*/; --gm-c-demon: #ff5a52 /*keep*/; --gm-h-outsider: #46d5ff /*keep*/; --gm-h-minion: #ff6900 /*keep*/; --gm-h-demon: #ce0100 /*keep*/;
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
@@ -35,6 +35,8 @@
 }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .gm-loading { text-align: center; color: var(--gm-text); padding: 60px 16px; }
+/* Open Sans SemiBold: the reminder tokens' face, the Token Tool's own file as a web font. */
+@font-face { font-family: 'Open Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url('assets/fonts/opensans-600-normal-latin-970da918.woff2') format('woff2'); }
 .gm-app {
   position: relative; isolation: isolate; overflow: hidden; height: calc(100svh - 60px); min-height: 520px; color: var(--gm-text);
   background: var(--gm-field); transition: background-color .6s ease-in-out;
@@ -165,18 +167,18 @@
 .gm-rem {
   position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 0;
   background: url('assets/grimoire/reminder-v1.webp') center / 100% 100% no-repeat; color: var(--gm-white); cursor: pointer; z-index: 2;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
-  font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-weight: 700; font-size: .56rem; line-height: 1; text-transform: uppercase;
+  overflow: hidden;
   filter: drop-shadow(0 3px 3px var(--gm-shade));
   -webkit-tap-highlight-color: transparent;
 }
-.gm-rem span { max-width: 78%; max-height: 2em; overflow: hidden; overflow-wrap: anywhere; text-align: center; }
-.gm-ricon { width: 62%; height: 62%; margin-top: -8%; object-fit: contain; display: block; flex-shrink: 0; }
-span.gm-ricon { border-radius: 50%; width: 34%; height: 34%; margin: 0 0 3px; }
+.gm-rsvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gm-rsvg text { font-family: 'Open Sans', 'Roboto', sans-serif; font-weight: 600; fill: var(--gm-rtext); stroke: var(--gm-redge); stroke-linejoin: round; paint-order: stroke; letter-spacing: .05em; }
+.gm-ricon { position: absolute; left: 22%; top: 12%; width: 56%; height: 56%; object-fit: contain; display: block; pointer-events: none; }
+span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%; }
 .gm-rgood { background: var(--gm-h-townsfolk); }
 .gm-revil { background: var(--gm-h-demon); }
 .gm-rnote { background: var(--gm-hi); }
-.gm-rem-add { background: none; border: 1px dashed var(--gm-hi); color: var(--gm-hi); opacity: .55; filter: none; }
+.gm-rem-add { display: flex; align-items: center; justify-content: center; background: none; border: 1px dashed var(--gm-hi); color: var(--gm-hi); opacity: .55; filter: none; }
 .gm-rem-add:hover, .gm-rem-add:focus-visible { opacity: 1; background: var(--gm-temp); }
 .gm-hand {
   position: absolute; pointer-events: none; z-index: 1;
@@ -310,7 +312,7 @@ li.done .gm-tick svg { visibility: visible; }
 }
 .gm-pick .gm-token, .gm-pick .gm-rem { pointer-events: none; }
 .gm-pick > span:last-child { font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .74rem; line-height: 1.1; max-height: 2.2em; overflow: hidden; overflow-wrap: anywhere; }
-.gm-pick .gm-rem { position: static; transform: none; width: 64px; font-size: .58rem; }
+.gm-pick .gm-rem { position: relative; display: block; transform: none; width: 64px; }
 .gm-pick:hover .gm-token, .gm-pick:focus-visible .gm-token { box-shadow: 0 0 10px var(--gm-hi), 0 0 10px var(--gm-hi); }
 [data-act="sel"].gm-pick { opacity: .5; }
 [data-act="sel"].gm-pick.on { opacity: 1; }
@@ -410,7 +412,7 @@ li.done .gm-tick svg { visibility: visible; }
   </nav>
 
   <h1 class="gm-sr">Grimoire</h1>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="gm-arc" d="M 14 75 A 61 61 0 0 0 136 75"/></defs></svg>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="gm-arc" d="M 14 75 A 61 61 0 0 0 136 75"/><path id="gm-rarc" d="M 10 50 A 40 40 0 0 0 90 50"/></defs></svg>
 
   <p class="gm-loading" id="gm-loading">Loading…</p>
 

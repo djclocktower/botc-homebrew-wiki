@@ -303,11 +303,11 @@
     } catch (e) { return null; }
   }
   // Where the drawing goes: on a token, a box above the name; elsewhere, the middle.
-  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { w: 88, h: 88 }, 'gm-sicon': { w: 96, h: 96 } };
+  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { x: 50, y: 40, w: 52, h: 44 }, 'gm-sicon': { w: 96, h: 96 } };
   function fitStyle(f, cls) {
     var s = SPOT[cls];
     if (!f || !s) return '';
-    if (cls === 'gm-ticon') {
+    if (s.x != null) {
       // Percentages of the token: the picture is sized so the drawing fills the box.
       var pw = Math.min(s.w / f.bw, s.h / f.bh * f.ar), ph = pw / f.ar;
       return 'left:' + (s.x - f.cx * pw).toFixed(2) + '%;top:' + (s.y - f.cy * ph).toFixed(2) + '%;width:' + pw.toFixed(2) + '%;height:' + ph.toFixed(2) + '%;object-fit:fill';
@@ -358,6 +358,16 @@
     var role = byId[rem.role];
     if (role) return iconImg(role, 'gm-ricon');
     return '<span class="gm-ricon gm-r' + (rem.role === 'good' || rem.role === 'evil' ? rem.role : 'note') + '"></span>';
+  }
+  /* A reminder token as the Token Tool prints one: the icon raised, and the
+     text in Open Sans along the bottom rim, cream with a dark edge, made
+     smaller until it fits the arc. */
+  function reminderFace(rem) {
+    var len = Math.max(String(rem.name).length, 1);
+    var size = Math.max(4.5, Math.min(14, 100 / (len * 0.62)));
+    return reminderIcon(rem) + '<svg class="gm-rsvg" viewBox="0 0 100 100" aria-hidden="true"><text font-size="' + size.toFixed(1) +
+      '" stroke-width="' + (size * 0.2).toFixed(2) + '"><textPath href="#gm-rarc" startOffset="50%" text-anchor="middle" data-user-content>' +
+      esc(rem.name) + '</textPath></text></svg>';
   }
 
   // Night reminders write *TOKEN* for a token to show; bold is all that means here.
@@ -533,7 +543,7 @@
       }
       p.reminders.forEach(function (rem, k) {
         html += '<button type="button" class="gm-rem" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
-          '" title="Remove" aria-label="Remove reminder ' + esc(rem.name) + '">' + reminderIcon(rem) + '<span data-user-content>' + esc(rem.name) + '</span></button>';
+          '" title="Remove" aria-label="Remove reminder ' + esc(rem.name) + '">' + reminderFace(rem) + '</button>';
       });
       html += '<button type="button" class="gm-rem gm-rem-add" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
@@ -774,8 +784,7 @@
       { label: 'Relevant', items: found.filter(function (rem) { return live[rem.role] || !byId[rem.role]; }) },
       { label: 'Other', items: found.filter(function (rem) { return !live[rem.role] && byId[rem.role]; }) }
     ], function (rem) {
-      return '<button type="button" class="gm-pick" data-act="pickrem" data-k="' + rem.k + '"><span class="gm-rem">' + reminderIcon(rem) +
-        '<span>' + esc(rem.name) + '</span></span><span>' + esc(byId[rem.role] ? byId[rem.role].name : rem.name) + '</span></button>';
+      return '<button type="button" class="gm-pick" data-act="pickrem" data-k="' + rem.k + '"><span class="gm-rem">' + reminderFace(rem) + '</span><span>' + esc(byId[rem.role] ? byId[rem.role].name : rem.name) + '</span></button>';
     }, function (rem) { return rem.name + ' ' + (byId[rem.role] ? byId[rem.role].name : ''); });
   }
   /* The menu for a seat says what can be done to it right now, and leaves
