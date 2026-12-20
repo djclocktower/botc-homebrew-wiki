@@ -3988,7 +3988,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   and faint behind the centre of the table whenever no script or edition
   picture is shown there. Nothing of Town Square's own artwork or fonts is
   used. Seats are placed on an ellipse and shrunk until none touches its
-  neighbour (`measure()`); reminders run from a token towards the middle.
+  neighbour (`measure()`); reminders run from a token towards the middle and stop at the
+  centre block and clear of the wake-order numbers; a run that will not fit
+  goes straight up or down instead, then shrinks, then overlaps (`plan()`).
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
 - Not built yet: drag to reorder, collections as scripts, playing your own

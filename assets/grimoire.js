@@ -564,7 +564,7 @@
     }
     return src in SHAPE ? SHAPE[src] : true;
   }
-  var geo = { d: 90 };
+  var geo = { d: 90, cw: 150 };
   function measure() {
     var app = $('gm-app'), b = $('gm-board');
     app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY, 520) + 'px';
@@ -589,7 +589,7 @@
       if (fits || d <= 40) break;
       d *= 0.95;
     }
-    geo = { W: W, H: H, d: d, rx: rx, ry: ry, cx: W / 2, cy: (H - name + top) / 2 };
+    geo = { W: W, H: H, d: d, rx: rx, ry: ry, cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150) };
   }
   // Seat 1 is at twelve o'clock; the rest follow clockwise.
   function seatXY(i) {
@@ -691,25 +691,70 @@
       if (!grim) return;
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-      var rs = Math.max(30, geo.d * 0.48);
-      var room = Math.max(len - geo.d / 2 - rs * 0.6 - Math.max(dy / len, 0) * 34, rs);
-      var step = Math.min(rs * 1.04, room / (p.reminders.length + 1));
-      function spot(k, w) {
-        // Heading down the table, a reminder starts below the name plate.
-        var t = geo.d / 2 + rs * 0.5 + Math.max(dy / len, 0) * 34 + step * k;
-        return 'left:' + (at.x + dx / len * t).toFixed(1) + 'px;top:' + (at.y + dy / len * t).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' + Math.max(w * 0.17, 5.5).toFixed(1) + 'px';
+      var count = p.reminders.length, full = Math.max(40, geo.d * 0.48);
+      var ca = geo.cw / 2, cb = Math.min(geo.H * 0.17, 135);
+      // Where a run of reminders of size rs would go, and how much room it
+      // has. Towards the middle it stops at the centre block (the logo, the
+      // counts, a vote); straight up or down it stops at the next seat.
+      function plan(vertical, rs) {
+        var ux = dx / len, uy = dy / len, limit;
+        if (vertical) {
+          ux = 0; uy = dy < -geo.d / 2 ? -1 : 1;
+          limit = uy > 0 ? geo.H - at.y : at.y;
+          S.players.forEach(function (q, j) {
+            var o = seatXY(j), gap = (o.y - at.y) * uy;
+            if (j !== i && gap > 0 && Math.abs(o.x - at.x) < geo.d / 2 + rs / 2) limit = Math.min(limit, gap - geo.d / 2 - (uy > 0 ? 14 : 32));
+          });
+          if (Math.abs(at.x - geo.cx) < ca + rs / 2 && (geo.cy - at.y) * uy > 0) limit = Math.min(limit, Math.abs(geo.cy - at.y) - cb);
+        } else {
+          limit = len - Math.min(ux ? ca / Math.abs(ux) : 1e9, uy ? cb / Math.abs(uy) : 1e9);
+        }
+        // Heading down, a reminder starts below the name plate.
+        var start = geo.d / 2 + rs * 0.5 + Math.max(uy, 0) * 34;
+        // Heading up past a wake-order number, it starts clear of that too.
+        if (S.numbers) [n.first ? -1 : 0, n.other ? 1 : 0].forEach(function (side) {
+          if (!side) return;
+          var nx = side * (geo.d / 2 - 4), ny = -(geo.d / 2 - 10);
+          for (var g = 0; g < 12; g++) {
+            var ex = ux * start - nx, ey = uy * start - ny;
+            if (Math.sqrt(ex * ex + ey * ey) >= rs / 2 + 15) break;
+            start += 4;
+          }
+        });
+        return { ux: ux, uy: uy, rs: rs, start: start, room: limit - start - rs * 0.5 };
       }
-      p.reminders.forEach(function (rem, k) {
-        html += '<button type="button" class="gm-rem" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
+      function fits(a) { return a.room >= a.rs * 1.04 * Math.max(count - 1, 0); }
+      // Full size towards the middle if they fit, else full size up or down,
+      // else smaller, and only then overlapping.
+      var run = plan(false, full);
+      if (!fits(run)) {
+        var alt = plan(true, full);
+        if (fits(alt)) run = alt;
+        else {
+          var vert = alt.room > run.room;
+          for (var sz = 0.95; sz >= 0.7 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, 40));
+        }
+      }
+      var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start;
+      var step = rs * 1.04;
+      if (count > 1 && !fits(run)) step = Math.max(run.room / (count - 1), rs * 0.45);
+      function spot(k, w) {
+        var t = k === count && count ? Math.min(start + step * (count - 1) + rs * 0.8, start + Math.max(run.room, step * (count - 1)) + rs * 0.3) : start + step * k;
+        return 'left:' + (at.x + ux * t).toFixed(1) + 'px;top:' + (at.y + uy * t).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;font-size:' + Math.max(w * 0.17, 6.5).toFixed(1) + 'px';
+      }
+      // Overlapping ones are stacked so that each keeps its name showing.
+      var rems = p.reminders.map(function (rem, k) {
+        return '<button type="button" class="gm-rem" style="' + spot(k, rs) + '" data-act="rem" data-i="' + i + '" data-k="' + k +
           '" title="Remove" aria-label="Remove reminder ' + esc(rem.name) + '">' + reminderFace(rem) + '</button>';
       });
+      html += (uy > 0.3 ? rems.reverse() : rems).join('');
       html += '<button type="button" class="gm-rem gm-rem-add' + (i === hot ? ' near' : '') + '" style="' + spot(p.reminders.length, rs * 0.56) + '" data-act="addrem" data-i="' + i +
         '" aria-label="Add a reminder to ' + esc(p.name) + '" title="Add a reminder">' + ICON.plus + '</button>';
     });
     var c = centreHTML();
     // The wiki's logo as line art, faint, behind everything on the table.
     html += '<img class="gm-lines" src="' + WIKI_LOGO + '" alt="" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) + 'px"' + (c.art ? ' hidden' : '') + '>';
-    var cw = Math.max(Math.min(2 * geo.rx - geo.d - 20, 360), 150);
+    var cw = geo.cw;
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
     $('gm-board').innerHTML = html;
