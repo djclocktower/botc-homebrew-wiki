@@ -3989,8 +3989,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   Nights; a press opens the short index, a second the full sheet, a third
   closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk
   and Dawn. **Left edge**: Bluffs and Fabled trays. Top left is the view
-  (Grimoire / Town Square, which draws clock faces and nothing private), top
-  right the menu, bottom right the phase (`S.day` + `S.isNight`:
+  (Grimoire / Town Square, which draws clock faces and nothing private) joined
+  with undo and redo in one strip flush in the corner, top right the menu, bottom right the phase (`S.day` + `S.isNight`:
   Setup, First Night, First Day, Night 2…) and the alive count. **The centre
   is the current event** (`centreHTML()`): the setup prompt, a choice in
   progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N

@@ -87,22 +87,28 @@
 .gm-corner {
   position: absolute; top: 8px; z-index: 12; background: var(--gm-parch); color: var(--gm-ink); border: 0;
   box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
-  min-width: 48px; height: 42px; padding: 0 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
-  font-family: 'Dumbledor2', serif; font-size: 1rem; -webkit-tap-highlight-color: transparent;
+  min-width: 34px; height: 34px; padding: 0 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: 'Dumbledor2', serif; font-size: .88rem; -webkit-tap-highlight-color: transparent;
 }
 .gm-corner:hover { background: var(--gm-parchhi); }
-.gm-tlbar { position: absolute; top: 8px; left: 8px; z-index: 12; display: flex; gap: 6px; }
-.gm-tlbar .gm-corner { position: relative; top: auto; }
-.gm-corner.gm-sq { min-width: 42px; padding: 0; }
+/* The view, undo and redo buttons are one strip in the corner. */
+.gm-tlbar { position: absolute; top: 0; left: 0; z-index: 12; display: flex; background: var(--gm-parch); box-shadow: 0 2px 4px var(--gm-shade); }
+.gm-tlbar::after { content: ''; position: absolute; inset: 2px; border: 1px solid var(--gm-bronze); pointer-events: none; }
+.gm-tlbar .gm-corner { position: relative; top: auto; background: transparent; box-shadow: none; }
+.gm-tlbar .gm-corner:hover { background: var(--gm-parchhi); }
+.gm-tlbar .gm-corner + .gm-corner::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--gm-bronze); }
+.gm-corner.gm-sq { min-width: 34px; padding: 0; }
+.gm-corner svg { width: 16px; height: 16px; }
 .gm-corner[disabled] { opacity: .45; cursor: default; }
 .gm-corner[disabled]:hover { background: var(--gm-parch); }
-.gm-tr { right: 8px; }
-.gm-tabs { position: absolute; top: 58px; bottom: 58px; z-index: 14; pointer-events: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.gm-tlbar .gm-corner[disabled]:hover { background: transparent; }
+.gm-tr { top: 0; right: 0; padding: 0; }
+.gm-tabs { position: absolute; top: 42px; bottom: 48px; z-index: 14; pointer-events: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
 .gm-tabs-r { right: 0; }
 .gm-tabs-l { left: 0; }
 .gm-tab {
-  pointer-events: auto; writing-mode: vertical-rl; width: 34px; padding: 14px 0; border: 0; cursor: pointer;
-  background: var(--gm-parch); color: var(--gm-ink); font-family: 'Dumbledor2', serif; font-size: .86rem; letter-spacing: .12em; text-transform: uppercase;
+  pointer-events: auto; writing-mode: vertical-rl; width: 27px; padding: 10px 0; border: 0; cursor: pointer;
+  background: var(--gm-parch); color: var(--gm-ink); font-family: 'Dumbledor2', serif; font-size: .74rem; letter-spacing: .1em; text-transform: uppercase;
   box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
   white-space: nowrap; -webkit-tap-highlight-color: transparent; position: relative;
 }
@@ -236,22 +242,22 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 
 /* status, bottom right */
 .gm-footer {
-  position: absolute; right: 38px; bottom: 8px; z-index: 10; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  position: absolute; right: 32px; bottom: 4px; z-index: 10; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
   font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .82rem; color: var(--gm-text);
 }
 .gm-footer > * { filter: drop-shadow(0 2px 2px var(--gm-shade)); }
 .gm-phase {
-  display: flex; align-items: center; background: var(--gm-parch); padding: 3px 6px;
+  display: flex; align-items: center; background: var(--gm-parch); padding: 2px 4px;
   box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
 }
-.gm-phase button { background: none; border: 0; color: var(--gm-ink); width: 38px; height: 38px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.gm-phase button { background: none; border: 0; color: var(--gm-ink); width: 28px; height: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
 .gm-phase button[disabled] { opacity: .3; cursor: default; }
-.gm-phase span { font-family: 'Dumbledor2', serif; font-size: 1.1rem; color: var(--gm-ink); padding: 0 6px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.gm-alive { padding: 3px 12px 0; text-shadow: 0 1px 2px var(--gm-black), 0 0 4px var(--gm-black); }
+.gm-phase span { font-family: 'Dumbledor2', serif; font-size: .95rem; color: var(--gm-ink); padding: 0 4px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.gm-alive { padding: 1px 8px 0; text-shadow: 0 1px 2px var(--gm-black), 0 0 4px var(--gm-black); }
 
 /* paper, from the right edge */
 .gm-paper {
-  position: absolute; top: 60px; bottom: 64px; right: 30px; width: 250px; max-width: calc(100% - 64px); z-index: 13;
+  position: absolute; top: 42px; bottom: 52px; right: 27px; width: 250px; max-width: calc(100% - 64px); z-index: 13;
   background: var(--gm-parch); color: var(--gm-ink); border-left: 7px solid var(--gm-bronze);
   box-shadow: inset 2px 0 0 var(--gm-hi), -3px 0 14px var(--gm-shade);
   overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px 20px 14px; text-align: left;
@@ -293,7 +299,7 @@ li.done .gm-tick svg { visibility: visible; }
 
 /* the tray, from the left edge */
 .gm-tray {
-  position: absolute; left: 30px; top: 50%; z-index: 9; width: 96px; max-height: calc(100% - 120px); overflow-y: auto;
+  position: absolute; left: 27px; top: 50%; z-index: 9; width: 96px; max-height: calc(100% - 120px); overflow-y: auto;
   background: var(--gm-temp); border: 1px solid var(--gm-line); box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 8px 9px 10px;
   transform: translate(calc(-100% - 40px), -50%); visibility: hidden; transition: transform .25s ease-in-out, visibility .25s;
   display: flex; flex-direction: column; gap: 8px; align-items: center;
