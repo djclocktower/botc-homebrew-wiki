@@ -82,12 +82,11 @@
   box-shadow: inset 0 1px 0 var(--gm-purplehi), 0 2px 3px var(--gm-shade);
 }
 .gm-btn.gm-purple:hover, .gm-btn.gm-purple.on { background: var(--gm-purplehi); }
-/* The two corner buttons are ribbons too, cut like the phase bar. */
+/* The two corner buttons: boxes lined in bronze, like the side tabs. */
 .gm-corner {
   position: absolute; top: 8px; z-index: 12; background: var(--gm-parch); color: var(--gm-ink); border: 0;
-  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%, 9px 50%);
-  min-width: 56px; height: 42px; padding: 0 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
+  min-width: 48px; height: 42px; padding: 0 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
   font-family: 'Dumbledor2', serif; font-size: 1rem; -webkit-tap-highlight-color: transparent;
 }
 .gm-corner:hover { background: var(--gm-parchhi); }
@@ -126,10 +125,12 @@
 .gm-ch { position: absolute; left: 50%; top: 50%; width: auto; pointer-events: none; filter: drop-shadow(0 0 1px var(--gm-ink)) drop-shadow(0 1px 1px var(--gm-ink)); }
 .gm-ch-long { height: 45%; transform-origin: 50% 94.53%; transform: translate(-50%, -94.53%); }
 .gm-ch-short { height: 34%; transform-origin: 50% 92.02%; transform: translate(-50%, -92.02%) rotate(120deg); }
-.gm-seat.dead .gm-tface { filter: grayscale(.85); }
+.gm-seat.dead .gm-tface { filter: grayscale(1); }
+.gm-seat.dead .gm-tface::after { content: ''; position: absolute; inset: 0; background: var(--gm-shade); }
+.gm-seat.dead .gm-n { opacity: .55; }
 /* The top of a disc is the shroud: the banner when dead, an outline to aim at when alive. */
 .gm-shroud {
-  position: absolute; left: 50%; top: calc(var(--d) * -.07); width: calc(var(--d) * .34); height: calc(var(--d) * .4); margin-left: calc(var(--d) * -.17);
+  position: absolute; left: 50%; top: calc(var(--d) * -.15); width: calc(var(--d) * .34); height: calc(var(--d) * .48); margin-left: calc(var(--d) * -.17);
   padding: 0; border: 0; background: none; cursor: pointer; z-index: 2; -webkit-tap-highlight-color: transparent;
 }
 .gm-shroud i {
@@ -138,7 +139,7 @@
 }
 .gm-shroud:hover i, .gm-shroud:focus-visible i { opacity: .35; }
 .gm-seat.dead .gm-shroud i { opacity: 1; }
-.gm-shroud b { position: absolute; left: 50%; top: 78%; pointer-events: none; width: 46%; aspect-ratio: 1; margin-left: -23%; border-radius: 50%; background: var(--gm-paper); }
+.gm-shroud b { position: absolute; left: 50%; top: 50%; pointer-events: none; width: 40%; aspect-ratio: 1; margin-left: -20%; border-radius: 50%; background: var(--gm-parch); box-shadow: 0 0 0 2px var(--gm-bronze), 0 1px 3px var(--gm-shade); }
 .gm-badge {
   position: absolute; width: 30%; height: 30%; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   pointer-events: none; color: var(--gm-white); z-index: 3;
@@ -167,16 +168,15 @@
   position: relative; z-index: 1; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 2px 2px var(--gm-shade));
   pointer-events: none;
 }
-/* The name plate: a paper ribbon with cut ends, lettered like the tokens. */
+/* The name plate: a paper box lined in bronze, lettered like the tokens. */
 .gm-plate {
-  display: inline-block; pointer-events: auto; max-width: 100%; padding: 2px 17px 3px; background: var(--gm-parch); color: var(--gm-ink);
-  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%, 8px 50%);
+  display: inline-block; pointer-events: auto; max-width: 100%; padding: 4px 12px 5px; background: var(--gm-parch); color: var(--gm-ink);
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
   font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.08rem; line-height: 1.1; letter-spacing: .02em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
 }
 .gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .68rem; letter-spacing: 0; color: var(--gm-ink); opacity: .7; overflow: hidden; text-overflow: ellipsis; }
-.gm-seat.dead .gm-plate { background: var(--gm-parchlo); }
+.gm-seat.dead .gm-plate { background: var(--gm-parchlo); box-shadow: inset 0 0 0 2px var(--gm-parchlo), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade); }
 .gm-rem {
   position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 0;
   background: url('assets/grimoire/reminder-v2.webp') center / 100% 100% no-repeat; color: var(--gm-white); cursor: pointer; z-index: 2;
@@ -233,9 +233,8 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 }
 .gm-footer > * { filter: drop-shadow(0 2px 2px var(--gm-shade)); }
 .gm-phase {
-  display: flex; align-items: center; background: var(--gm-parch); padding: 0 10px;
-  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%, 10px 50%);
+  display: flex; align-items: center; background: var(--gm-parch); padding: 3px 6px;
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
 }
 .gm-phase button { background: none; border: 0; color: var(--gm-ink); width: 38px; height: 38px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
 .gm-phase button[disabled] { opacity: .3; cursor: default; }
@@ -356,9 +355,8 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-menu { display: flex; flex-direction: column; gap: 7px; }
 .gm-item {
   text-align: center; background: var(--gm-parch); color: var(--gm-ink); cursor: pointer; border: 0;
-  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%, 9px 50%);
-  padding: 8px 22px; font-family: 'Dumbledor2', serif; font-size: 1.08rem; line-height: 1.2; overflow-wrap: anywhere;
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze);
+  padding: 10px 16px; font-family: 'Dumbledor2', serif; font-size: 1.08rem; line-height: 1.2; overflow-wrap: anywhere;
 }
 .gm-item:hover, .gm-item:focus-visible { background: var(--gm-parchhi); }
 .gm-item small { color: var(--gm-ink); opacity: .7; }
@@ -378,7 +376,7 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-credit { text-align: center; color: var(--gm-dim); font-size: .74rem; margin: 10px 8px 0; }
 .gm-credit a { color: inherit; }
 @media (max-width: 640px) {
-  .gm-plate { font-size: .86rem; padding: 1px 12px 2px; border-width: 1px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%, 6px 50%); }
+  .gm-plate { font-size: .86rem; padding: 3px 8px 4px; }
   .gm-name { margin-top: -4px; }
   .gm-n { width: 22px; height: 22px; font-size: .72rem; }
   .gm-n1 { left: -8px; }

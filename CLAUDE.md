@@ -3925,10 +3925,12 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   paper for what carries information (tokens, the sheets), near-black for
   windows that come and go (`--gm-temp`). What stays on the table is the
   tokens' paper (`--gm-parch`, the owner found white off) edged in bronze:
-  name plates and the phase bar are ribbons with cut ends, the corner
-  buttons are ribbons too, as are the rows of the menu and the script list;
-  the sheets are the same paper with a bronze edge and open below the corner
-  buttons, and the side tabs double-lined plaques (gold when open). Nothing is black: the owner asked
+  name plates, the phase bar, the corner buttons, the rows of the menu and
+  the script list, and the side tabs (gold when open) are all plain boxes
+  with a bronze line inside the edge (ribbons with cut ends were tried and
+  the owner asked for boxes); the sheets are the same paper with a bronze
+  edge and open below the corner buttons. A dead player's token is greyed
+  and darkened under its shroud; an unused vote is a paper dot on the shroud. Nothing is black: the owner asked
   for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
   windows, the shroud and shadows all use it). Seat 1 is at twelve
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
