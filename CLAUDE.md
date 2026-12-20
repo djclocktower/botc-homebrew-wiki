@@ -3989,7 +3989,12 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
   Nights; a press opens the short index, a second the full sheet, a third
   closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk
-  and Dawn. **Left edge**: Bluffs and Fabled trays. Top left is the view
+  and Dawn. **Left edge**: Bluffs and Fabled trays. On a phone (640px and
+  under) the tabs leave the sides so the seats can spread to the edges: the
+  three sheets are a joined strip in the top bar between the view strip and
+  the menu, Fabled and Bluffs sit in the bottom-left corner. The centre's
+  counts are one number per team in the team's colour with a thin rule
+  between them (Travellers only when there are any). Top left is the view
   (Grimoire / Town Square, which draws blank tokens and nothing private) joined
   with undo and redo in one strip flush in the corner, top right the menu, bottom right the phase (`S.day` + `S.isNight`:
   Setup, First Night, First Day, Night 2…) and the alive count. **The centre
@@ -4046,12 +4051,15 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   used. Seats are placed on an ellipse, spaced evenly along its edge rather
   than by equal angles (`seatAngles()`), and shrunk until none touches its
   neighbour (`measure()`); reminders run from a token towards the middle and stop at the
-  centre block (measured from what it holds, and laid out again when it
-  changes size), short of another seat's reminders and clear of the
-  wake-order numbers; a run that will not fit goes straight up or down
-  instead (`plan()`), then side by side or at another angle wherever every
-  one is clear of tokens, name plates, other reminders and the corner
-  buttons (`clearRun()`), and only then overlaps.
+  centre block, short of another seat's reminders and clear of the
+  wake-order numbers. A run too short there first tries other angles still
+  facing the middle (`clearRun(true)`), then straight up or down (`plan()`),
+  then side by side or at another angle, then free spots picked one at a
+  time nearest the token (`scatter()`), and only then overlaps. What counts
+  as in the way is measured from the page: each piece of the centre (logo,
+  name, flourish, counts) is its own box (`centreParts()`, so the corners
+  beside the counts are usable), and each name plate its drawn width
+  (`plateW`); a change in either lays the reminders out again.
   Every question is an in-page window (`ask()`, `sure()`), never
   `prompt()`/`confirm()`.
 - Not built yet: collections as scripts, playing your own drafts, an image

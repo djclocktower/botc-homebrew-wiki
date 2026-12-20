@@ -389,9 +389,6 @@
     moon: svg(18, '<path d="M14.5 13.5A7 7 0 0 1 7 3a7.5 7.5 0 1 0 9.6 9.3 7 7 0 0 1-2.1 1.2z" fill="currentColor"/>'),
     sun: svg(18, '<circle cx="10" cy="10" r="4" fill="currentColor"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.2 2.2M14.2 14.2l2.2 2.2M3.6 16.4l2.2-2.2M14.2 5.8l2.2-2.2" stroke="currentColor" stroke-width="1.8"/>'),
     warn: svg(16, '<path d="M10 1.5L19 18H1z" fill="currentColor"/><path d="M10 7v6M10 14.6v1.6" stroke="#211b30" stroke-width="1.8"/>'),
-    // The count line: a figure for one player, two for a team of several.
-    one: svg(18, '<circle cx="10" cy="5.5" r="3.6" fill="currentColor"/><path d="M3 18c0-4.4 3-7 7-7s7 2.6 7 7z" fill="currentColor"/>'),
-    folk: svg(18, '<circle cx="7" cy="6" r="3.2" fill="currentColor"/><path d="M1 18c0-4 2.6-6.4 6-6.4s6 2.4 6 6.4z" fill="currentColor"/><circle cx="14.2" cy="5" r="2.6" fill="currentColor" opacity=".7"/><path d="M13.6 9.4c3.2 0 5.4 2.2 5.4 5.8h-4.6c-.4-2.2-1.4-3.9-3-4.9.6-.6 1.4-.9 2.2-.9z" fill="currentColor" opacity=".7"/>'),
     prev: svg(14, '<path d="M13 3l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
     next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>')
   };
@@ -702,8 +699,10 @@
     app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY, 520) + 'px';
     var pw = sheet.id && wide() ? (sheet.full ? 520 : 250) : 0;
     [b, $('gm-hands')].forEach(function (el) {
-      el.style.right = (27 + pw) + 'px';
-      el.style.left = (27 + (tray && wide() ? 100 : 0)) + 'px';
+      // A phone's tabs are in the top bar and the corner, not on the edges.
+      var edge = $('gm-app').clientWidth <= 640 ? 4 : 27;
+      el.style.right = (edge + pw) + 'px';
+      el.style.left = (edge + (tray && wide() ? 100 : 0)) + 'px';
       el.style.bottom = (wide() ? 8 : 46) + 'px';
     });
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
@@ -724,9 +723,9 @@
       d *= 0.95;
     }
     geo = { W: W, H: H, d: d, rx: rx, ry: ry, ang: seatAngles(rx, ry, n), cx: W / 2, cy: (H - name + top) / 2, cw: Math.max(Math.min(2 * rx - d - 20, 360), 150), keep: [] };
-    // The corner buttons sit over the table: nothing is put under them.
+    // The corner buttons (and a phone's tabs) sit over the table: nothing is put under them.
     var br = b.getBoundingClientRect();
-    document.querySelectorAll('#gm-app .gm-tlbar, #gm-app .gm-tr').forEach(function (el) {
+    document.querySelectorAll('#gm-app .gm-tlbar, #gm-app .gm-tr, #gm-tabs-l, #gm-tabs-r').forEach(function (el) {
       var r = el.getBoundingClientRect();
       if (r.width) geo.keep.push({ l: r.left - br.left - 6, t: r.top - br.top - 6, r: r.right - br.left + 6, b: r.bottom - br.top + 6 });
     });
@@ -806,13 +805,36 @@
       '<div class="gm-script" data-user-content' + (says ? ' hidden' : '') + '>' + esc(script.name) + '</div>' +
       (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-v2.webp" alt=""></div>' +
-      (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'folk'], ['outsider', 'Outsiders', 'folk'], ['minion', 'Minions', 'folk'],
-        ['demon', 'Demons', 'one'], ['traveller', 'Travellers', 'folk']].map(function (c) {
-        return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b data-key="' + t[c[0]] + '">' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
+      // The counts: one number per team, in the team's colour.
+      (t.enough ? '<div class="gm-comp">' + [['townsfolk', 'Townsfolk', 'Townsfolk'], ['outsider', 'Outsider', 'Outsiders'], ['minion', 'Minion', 'Minions'],
+        ['demon', 'Demon', 'Demons'], ['traveller', 'Traveller', 'Travellers']].map(function (c) {
+        var k = t[c[0]];
+        return c[0] === 'traveller' && !k ? '' : '<span class="gm-ct gm-c-' + c[0] + '" title="' + k + ' ' + (k === 1 ? c[1] : c[2]) + '"><b data-key="' + k + '">' + k + '</b></span>';
       }).join('') + '</div>' : '') };
   }
   var held = false;                // a redraw asked for while a seat is being dragged
-  var centreEl = null, centreRO = null, centreH = 0;  // the middle of the table, as last measured
+  var centreEl = null, centreRO = null, centreH = 0, centreW = 0;  // the middle of the table, as last measured
+  // How wide what the middle holds actually is: a resting panel is only its
+  // logo, name and counts, narrower than the box they sit in.
+  // What the middle actually holds: its width, and a box round each piece
+  // (the logo, the name, the flourish, the counts), measured from the
+  // middle's own centre, so reminders can use the corners beside them.
+  var centreRects = null, plateW = {}, plateRedraw = false;  // plateW: each seat's name plate width, by key
+  function centreParts(el) {
+    if (el.classList.contains('busy')) return { w: el.offsetWidth, rects: null };
+    var er = el.getBoundingClientRect(), W = el.offsetWidth, H = el.offsetHeight;
+    var sx = er.width ? W / er.width : 1, sy = er.height ? H / er.height : 1, w = 0, rects = [];
+    Array.prototype.forEach.call(el.children, function (c) {
+      if (c.hidden || !c.offsetHeight) return;
+      var r;
+      if (/^(IMG)$/.test(c.tagName) || getComputedStyle(c).display.indexOf('inline') === 0) r = c.getBoundingClientRect();
+      else { var rg = document.createRange(); rg.selectNodeContents(c); r = rg.getBoundingClientRect(); }
+      if (!r.width || !r.height) return;
+      w = Math.max(w, r.width * sx);
+      rects.push({ l: (r.left - er.left) * sx - W / 2, r: (r.right - er.left) * sx - W / 2, t: (r.top - er.top) * sy - H / 2, b: (r.bottom - er.top) * sy - H / 2 });
+    });
+    return { w: w ? Math.min(w, W) : W, rects: rects.length ? rects : null };
+  }
   function drawBoard() {
     if (drag && drag.on) { held = true; return; }
     held = false;
@@ -860,7 +882,7 @@
       // Reminders run from the token towards the middle of the table.
       var dx = geo.cx - at.x, dy = geo.cy - at.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
       var count = p.reminders.length, full = Math.max(geo.d * 0.56, Math.min(40, geo.d * 0.8));
-      var ca = geo.cw / 2, cb = centreH ? centreH / 2 + 8 : Math.min(geo.H * 0.17, 135);
+      var ca = centreW ? centreW / 2 + 8 : geo.cw / 2, cb = centreH ? centreH / 2 + 8 : Math.min(geo.H * 0.17, 135);
       // Where a run of reminders of size rs would go, and how much room it
       // has. Towards the middle it stops at the centre block (the logo, the
       // counts, a vote); straight up or down it stops at the next seat.
@@ -899,8 +921,12 @@
       function fits(a) { return a.room >= a.rs * 1.04 * Math.max(count - 1, 0); }
       // Full size towards the middle if they fit, else full size up or down,
       // else smaller, and only then overlapping.
-      var run = plan(false, full);
-      if (!fits(run)) {
+      var run = plan(false, full), pts = null;
+      // A straight run to the middle too short: first look for a clear spot
+      // still facing the middle (at an angle, or side by side) before going
+      // up or down past the token.
+      if (count && !fits(run)) pts = clearRun(true);
+      if (!pts && !fits(run)) {
         var alt = plan(true, full);
         if (fits(alt)) run = alt;
         else {
@@ -908,11 +934,11 @@
           for (var sz = 0.95; sz >= 0.6 && !fits(run); sz -= 0.05) run = plan(vert, Math.max(full * sz, Math.min(36, full)));
         }
       }
-      var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start, pts = null, addAt;
+      var ux = run.ux, uy = run.uy, rs = run.rs, start = run.start, addAt;
       // Too little room for a straight run: set them side by side, or at
       // another angle, wherever every one of them is clear, before they
       // are allowed to overlap.
-      if (count && !fits(run)) pts = clearRun();
+      if (!pts && count && !fits(run)) pts = clearRun();
       var step = rs * 1.04, z0 = false;
       if (pts) { rs = pts.rs; addAt = pts.add; z0 = !!pts.lap; uy = pts.uy; pts = pts.pts; }
       else {
@@ -927,13 +953,18 @@
       // Is a reminder of radius r at x, y clear of everything on the table?
       function blocked(x, y, r) {
         if (x - r < 0 || x + r > geo.W || y - r < 0 || y + r > geo.H) return true;
-        if (Math.abs(x - geo.cx) < ca + r && Math.abs(y - geo.cy) < cb + r) return true;
+        if (centreRects) {
+          for (var cr = 0; cr < centreRects.length; cr++) {
+            var b = centreRects[cr];
+            if (x + r > geo.cx + b.l - 6 && x - r < geo.cx + b.r + 6 && y + r > geo.cy + b.t - 6 && y - r < geo.cy + b.b + 6) return true;
+          }
+        } else if (Math.abs(x - geo.cx) < ca + r && Math.abs(y - geo.cy) < cb + r) return true;
         for (var c = 0; c < geo.keep.length; c++) { var e = geo.keep[c]; if (x + r > e.l && x - r < e.r && y + r > e.t && y - r < e.b) return true; }
         for (var j = 0; j < S.players.length; j++) {
           var o = seatXY(j), ex = x - o.x, ey = y - o.y;
           if (ex * ex + ey * ey < Math.pow(geo.d / 2 + r + 1, 2)) return true;
-          // The name plate under the token.
-          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 14) return true;
+          // The name plate under the token, about as wide as the name.
+          if (Math.abs(ex) < plateHalf(j) + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 14) return true;
           // Its wake-order numbers.
           var nj = S.numbers && order.get(S.players[j]);
           if (nj) for (var side = -1; side <= 1; side += 2) {
@@ -948,19 +979,34 @@
         }
         return false;
       }
-      function clearRun() {
+      // Half the width of a seat's name plate, from the length of the name.
+      function plateHalf(j) {
+        var seen = plateW[S.players[j].k];
+        if (seen) return seen / 2 + 2;
+        var px = geo.W <= 640 ? 6.6 : 8.2;
+        return Math.max(Math.min(geo.d * 1.6, String(S.players[j].name || '').length * px + 14) / 2, 14);
+      }
+      // near: only directions facing the middle, near full size, no overlap.
+      function clearRun(near) {
         var bx = dx / len, by = dy / len, dirs = [];
-        [0, 25, -25, 50, -50, 75, -75, 100, -100].forEach(function (deg) {
+        (near ? [0, 25, -25, 50, -50] : [0, 25, -25, 50, -50, 75, -75, 100, -100]).forEach(function (deg) {
           var a = deg * Math.PI / 180;
           dirs.push([bx * Math.cos(a) - by * Math.sin(a), bx * Math.sin(a) + by * Math.cos(a)]);
         });
-        dirs.push([0, -1], [0, 1]);
-        for (var sz = 1; sz >= 0.5; sz -= 0.1) {
+        if (!near) dirs.push([0, -1], [0, 1]);
+        for (var sz = 1; sz >= (near ? 0.8 : 0.5); sz -= 0.1) {
           var r2 = Math.max(full * sz, Math.min(count > 1 ? 30 : 24, full));
           for (var wide = 1; wide <= Math.min(count, 3); wide++) for (var d = 0; d < dirs.length; d++) {
             var got = layout(dirs[d][0], dirs[d][1], r2, wide, 1.04);
             if (got) return got;
           }
+        }
+        if (near) return null;
+        // No straight run anywhere: pick free spots one at a time, as close
+        // to the token as they come, keeping to the side facing the middle.
+        for (var sc = Math.min(Math.max(full * 0.75, 30), full); sc >= 20; sc -= 4) {
+          var got2 = scatter(sc);
+          if (got2) return got2;
         }
         // Nowhere clear for all of them: they overlap each other, but in a
         // clear spot, never over another seat.
@@ -969,6 +1015,25 @@
           if (lap) { lap.lap = true; return lap; }
         }
         return null;
+      }
+      function scatter(r2) {
+        var bx = dx / len, by = dy / len, reach = geo.d * 1.7, cand = [], picks = [];
+        for (var gx = -reach; gx <= reach; gx += 4) for (var gy = -reach; gy <= reach; gy += 4) {
+          var dist = Math.sqrt(gx * gx + gy * gy);
+          if (dist > reach || dist < geo.d / 2) continue;
+          // Distance from the token, plus a cost for facing away from the middle.
+          cand.push({ x: at.x + gx, y: at.y + gy, s: dist + (1 - (gx * bx + gy * by) / dist) * geo.d * 0.35 });
+        }
+        cand.sort(function (a, b) { return a.s - b.s; });
+        for (var c2 = 0; c2 < cand.length && picks.length < count; c2++) {
+          if (blocked(cand[c2].x, cand[c2].y, r2 / 2)) continue;
+          picks.push(cand[c2]);
+          placed.push({ x: cand[c2].x, y: cand[c2].y, r: r2 / 2 });
+        }
+        placed.length -= picks.length;
+        if (picks.length < count) return null;
+        var last = picks[picks.length - 1], ax = last.x - at.x, ay = last.y - at.y, al = Math.sqrt(ax * ax + ay * ay) || 1;
+        return { rs: r2, pts: picks.map(function (q) { return { x: q.x, y: q.y }; }), add: { x: last.x + ax / al * r2 * 0.8, y: last.y + ay / al * r2 * 0.8 }, uy: ay / al };
       }
       // count reminders in rows of `wide` along direction (vx, vy), pushed
       // out from the token until the first row is clear of it.
@@ -1014,6 +1079,15 @@
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" data-key="c-' + c.key + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
     var fresh = morph($('gm-board'), html, true);
+    // Name plates as drawn: a long name runs past its token, and reminders
+    // keep clear of the plate, so a change in a plate's width lays them out again.
+    var platesMoved = false;
+    S.players.forEach(function (p) {
+      var pl = $('gm-board').querySelector(':scope > [data-key="s' + p.k + '"] .gm-plate');
+      var w = pl ? pl.offsetWidth : 0;
+      if (w && Math.abs(w - (plateW[p.k] || 0)) > 3) { plateW[p.k] = w; platesMoved = true; }
+    });
+    if (platesMoved && !plateRedraw) { plateRedraw = true; requestAnimationFrame(function () { drawBoard(); plateRedraw = false; }); }
     // The middle of the table is only as tall as what is in it; reminders
     // run up to its edge, so a change in its height (a vote opening, the
     // logo loading) lays them out again.
@@ -1021,8 +1095,13 @@
     if (window.ResizeObserver && ce && ce !== centreEl) {
       centreEl = ce;
       centreRO = centreRO || new ResizeObserver(function () {
-        var h = centreEl && centreEl.isConnected ? centreEl.offsetHeight : 0;
-        if (h && Math.abs(h - centreH) > 6) { centreH = h; drawBoard(); }
+        var h = centreEl && centreEl.isConnected ? centreEl.offsetHeight : 0, cp = h ? centreParts(centreEl) : null;
+        if (!cp) return;
+        var moved = Math.abs(h - centreH) > 6 || Math.abs(cp.w - centreW) > 6 || !centreRects !== !cp.rects ||
+          (cp.rects && centreRects && (cp.rects.length !== centreRects.length || cp.rects.some(function (q, k) {
+            var o = centreRects[k]; return Math.abs(q.l - o.l) + Math.abs(q.r - o.r) + Math.abs(q.t - o.t) + Math.abs(q.b - o.b) > 12;
+          })));
+        if (moved) { centreH = h; centreW = cp.w; centreRects = cp.rects; drawBoard(); }
       });
       centreRO.disconnect();
       centreRO.observe(ce);

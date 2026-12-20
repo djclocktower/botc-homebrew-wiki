@@ -221,10 +221,11 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 .gm-script[hidden] { display: none; }
 .gm-script { font-family: 'Dumbledor2', serif; font-size: clamp(1.05rem, 2.6vw, 1.9rem); line-height: 1.05; letter-spacing: .04em; color: var(--gm-hi); overflow-wrap: anywhere; }
 .gm-by { font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: .9rem; color: var(--gm-dim); overflow-wrap: anywhere; }
-.gm-comp { display: inline-flex; justify-content: center; gap: 4px 14px; white-space: nowrap; margin-top: 8px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: 1.25rem; line-height: 1; filter: drop-shadow(0 1px 2px var(--gm-black)); }
-.gm-comp span { display: inline-flex; align-items: center; gap: 4px; }
-.gm-comp b { color: var(--gm-white); font-weight: 700; }
-.gm-comp svg { width: 1em; height: 1em; }
+/* The counts: a number per team in the team's colour, thin rules between. */
+.gm-comp { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; margin-top: 6px; font-family: 'Dumbledor2', serif; font-size: 1.55rem; line-height: 1; text-shadow: 0 1px 2px var(--gm-black), 0 0 4px var(--gm-black); }
+.gm-ct { padding: 2px .42em 0; }
+.gm-ct + .gm-ct { border-left: 1px solid var(--gm-line); }
+.gm-ct b { font-weight: 400; }
 .gm-c-townsfolk { color: var(--gm-c-townsfolk); }
 .gm-c-outsider { color: var(--gm-h-outsider); }
 .gm-c-minion { color: var(--gm-h-minion); }
@@ -391,7 +392,7 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-n { width: 24px; height: 24px; font-size: 1.12rem; }
   .gm-n1 { left: -8px; }
   .gm-n2 { right: -8px; }
-  .gm-comp { gap: 4px 8px; font-size: 1.05rem; }
+  .gm-comp { font-size: 1.3rem; }
   .gm-teamrow { grid-template-columns: 1fr; gap: 4px; }
   .gm-count { display: flex; align-items: baseline; gap: 8px; font-size: 1.2rem; }
   .gm-count small { margin: 0; }
@@ -403,6 +404,23 @@ li.done .gm-tick svg { visibility: visible; }
   .gm-big { font-size: 1.5rem; }
   .gm-app::before { box-shadow: inset 0 0 70px 14px var(--gm-edge); background-size: 760px 380px; }
   .gm-centre .gm-btn { font-size: .88rem; padding: 6px 9px; min-height: 36px; }
+  /* On a phone the side tabs leave the edges to the table: the sheets'
+     tabs join the top bar, the trays' sit in the bottom corner. */
+  .gm-tabs { flex-direction: row; justify-content: center; gap: 0; bottom: auto; }
+  .gm-tabs-r { top: 0; left: 96px; right: 36px; }
+  .gm-tabs-l { top: auto; bottom: 0; left: 0; }
+  .gm-tab { writing-mode: horizontal-tb; width: auto; height: 30px; padding: 1px 7px 0; font-size: .62rem; letter-spacing: .04em; border: 1px solid var(--gm-bronze); border-radius: 0; box-shadow: 0 1px 3px var(--gm-shade); }
+  .gm-tabs-l .gm-tab { transform: none; height: 28px; }
+  .gm-tabs-r .gm-tab { border-top: 0; }
+  .gm-tabs-r .gm-tab + .gm-tab, .gm-tabs-l .gm-tab + .gm-tab { border-left: 0; }
+  .gm-tabs-r .gm-tab:first-child { border-radius: 0 0 0 4px; }
+  .gm-tabs-r .gm-tab:last-child { border-radius: 0 0 4px 0; }
+  .gm-tabs-l .gm-tab { border-bottom: 0; border-left: 0; }
+  .gm-tabs-l .gm-tab:last-child { border-radius: 0 4px 0 0; }
+  .gm-tabs .gm-tab:hover { translate: none; }
+  .gm-footer { right: 6px; }
+  .gm-paper { right: 0; top: 36px; }
+  .gm-tray { left: 0; }
 }
 
 /* ── movement ──
@@ -495,7 +513,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-timer.done { animation: gm-ring 1s ease-in-out infinite; }
 .gm-times-row { justify-content: center; }
 @media (max-width: 640px) {
-  .gm-timer { left: 8px; bottom: 10px; }
+  .gm-timer { left: 8px; bottom: 40px; }
   .gm-tbody b { font-size: 1.3rem; }
   .gm-tbody { min-width: 74px; padding-left: 10px; }
 }
