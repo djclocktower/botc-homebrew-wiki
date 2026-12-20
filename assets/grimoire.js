@@ -408,10 +408,6 @@
     return '<img class="gm-hand gm-hand-' + kind + '" data-key="h-' + kind + '" src="' + ROOT + 'assets/grimoire/' + h.src + '" alt="" style="left:' + (x - W / 2).toFixed(1) + 'px;top:' + (y - H * h.pivot).toFixed(1) +
       'px;width:' + W.toFixed(1) + 'px;height:' + H.toFixed(1) + 'px;transform-origin:50% ' + (h.pivot * 100).toFixed(2) + '%;transform:rotate(' + deg.toFixed(1) + 'deg)">';
   }
-  var CLOCK = '<svg class="gm-clock" viewBox="0 0 100 100" aria-hidden="true"><g stroke="currentColor" fill="none">' +
-    '<circle cx="50" cy="50" r="46" stroke-width="2"/>' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (k) {
-      return '<path stroke-width="' + (k % 3 ? 1.6 : 3.4) + '" d="M50 8v' + (k % 3 ? 7 : 11) + '" transform="rotate(' + k * 30 + ' 50 50)"/>';
-    }).join('') + '</g></svg><img class="gm-ch gm-ch-short" src="' + ROOT + 'assets/grimoire/hand-short-v1.webp" alt=""><img class="gm-ch gm-ch-long" src="' + ROOT + 'assets/grimoire/hand-long-v1.webp" alt="">';
   /* Icon files do not agree on where the drawing sits in the picture or how
      much of it it fills, so each is measured once (the box round what is not
      transparent) and placed by that box: the same size and centred on every
@@ -476,12 +472,11 @@
      nights, a leaf along the top per reminder, the flower if it changes the
      setup, and the name curved along the bottom edge. The art is the Token
      Tool's, in small copies (assets/grimoire/, made from assets/tokens/).
-     In the Town Square a seat shows a clock face and nothing private. */
+     In the Town Square a seat shows a blank token and nothing private. */
   var ART = ROOT + 'assets/grimoire/';
   function leaf(name) { return '<img class="gm-leaf" src="' + ART + 'leaf-' + name + '-v1.webp" alt="" decoding="async">'; }
   function tokenHTML(role, hidden) {
-    if (hidden) return '<span class="gm-tface">' + CLOCK + '</span>';
-    if (!role) return '<span class="gm-tface"></span>';
+    if (hidden || !role) return '<span class="gm-tface"></span>';
     var n = Math.min(role.reminders.length, 6);
     var len = Math.max(String(role.name).length, 1);
     var size = Math.max(9, Math.min(20, 315 / len));

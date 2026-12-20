@@ -3990,7 +3990,7 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   Nights; a press opens the short index, a second the full sheet, a third
   closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk
   and Dawn. **Left edge**: Bluffs and Fabled trays. Top left is the view
-  (Grimoire / Town Square, which draws clock faces and nothing private) joined
+  (Grimoire / Town Square, which draws blank tokens and nothing private) joined
   with undo and redo in one strip flush in the corner, top right the menu, bottom right the phase (`S.day` + `S.isNight`:
   Setup, First Night, First Day, Night 2…) and the alive count. **The centre
   is the current event** (`centreHTML()`): the setup prompt, a choice in
@@ -4008,8 +4008,7 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and
   `hand-short-v1.webp` (`HANDS` holds each one's pivot and shape). In a
   vote the short hand points at the nominee and the long one at the
-  nominator, then goes round once Start is pressed; the Town Square's clock
-  faces carry both. The sheets' divider is
+  nominator, then goes round once Start is pressed. The sheets' divider is
   `divider-v1.webp`. **Click map**: nameplate renames,
   the middle of a disc opens that seat's menu (only what applies now), the
   top of a disc is the shroud, the dashed circle towards the centre (shown only by the
