@@ -510,6 +510,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-seat.dragging .gm-token { scale: 1.12; opacity: .82; box-shadow: 0 14px 26px 4px var(--gm-shade); }
 .gm-seat.droptarget .gm-token { box-shadow: 0 0 0 3px var(--gm-gold), 0 0 22px 6px var(--gm-gold); scale: 1.05; }
 .gm-app.gm-dragging, .gm-app.gm-dragging * { cursor: grabbing; }
+.gm-seat.dragging .gm-token, .gm-seat.droptarget .gm-token { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .gm-app *, .gm-app::before, .gm-app::after, .gm-modal *, .gm-toast { transition: none !important; animation: none !important; }
 }

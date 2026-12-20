@@ -232,12 +232,22 @@
   // Put a saved game (or the game in hand) onto the script now loaded:
   // a character the script does not have leaves its seat.
   function adopt(d) {
-    S.players = (d.players || []).slice(0, L.MAX_PLAYERS).map(function (p) {
-      var q = keyed(L.newPlayer(String(p.name || '')), p.k);
+    var list = (Array.isArray(d.players) ? d.players : []).filter(function (p) { return p && typeof p === 'object'; }).slice(0, L.MAX_PLAYERS);
+    // Keys must stay unique: a hand-edited file could repeat one or leave
+    // some out, and two seats with one key would be one element.
+    var seen = {};
+    function own(k) { k = Number(k) || 0; if (!k || seen[k]) return 0; seen[k] = 1; return k; }
+    list.forEach(function (p) {
+      if (Number(p.k) >= nextKey) nextKey = Number(p.k) + 1;
+      (Array.isArray(p.reminders) ? p.reminders : []).forEach(function (r) { if (r && Number(r.k) >= nextKey) nextKey = Number(r.k) + 1; });
+    });
+    pending = null;
+    S.players = list.map(function (p) {
+      var q = keyed(L.newPlayer(String(p.name || '')), own(p.k));
       q.pronouns = String(p.pronouns || '');
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
-        .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, r.k); });
+        .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k)); });
       q.isDead = !!p.isDead; q.isVoteless = !!p.isVoteless && q.isDead;
       return q;
     });
@@ -279,7 +289,7 @@
     if (!from.length) return;
     to.push(lastSnap);
     var d = JSON.parse(from.pop());
-    stopSweep(); pending = null;
+    stopSweep(); pending = null; selection = null;
     adopt(d);
     lastSnap = JSON.stringify(gameData());
     save(); draw();
@@ -738,6 +748,7 @@
   }
   function centreHTML() {
     var n = S.players.length, t = L.teams(S.players);
+    if (pending && !S.players[pending.from]) pending = null;
     if (pending) {
       var who = '<b data-user-content>' + esc(S.players[pending.from].name) + '</b>';
       return { busy: true, key: 'p' + pending.kind + pending.from, html: '<p class="gm-prompt">' + (pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
@@ -781,7 +792,10 @@
         return c[0] === 'traveller' && !t.traveller ? '' : '<span class="gm-c-' + c[0] + '" title="' + c[1] + '"><b data-key="' + t[c[0]] + '">' + t[c[0]] + '</b>' + ICON[c[2]] + '</span>';
       }).join('') + '</div>' : '') };
   }
+  var held = false;                // a redraw asked for while a seat is being dragged
   function drawBoard() {
+    if (drag && drag.on) { held = true; return; }
+    held = false;
     measure();
     var order = L.nightOrder(S.players, S.fabled);
     var grim = !S.isPublic;
@@ -891,12 +905,36 @@
     html += '<div class="gm-centre ' + (c.busy ? 'busy' : 'idle') + '" data-key="c-' + c.key + '" style="left:' + geo.cx.toFixed(1) + 'px;top:' + geo.cy.toFixed(1) +
       'px;width:' + cw.toFixed(0) + 'px">' + c.html + '</div>';
     var fresh = morph($('gm-board'), html, true);
-    drawHands();
+    fresh = fresh.concat(drawHands());
     $('gm-app').classList.toggle('gm-night', S.isNight);
     $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
     $('gm-app').classList.toggle('gm-choose', !!pending);
     arrive(fresh);
     react();
+    clearTimeout(tidy.timer);
+    tidy.timer = setTimeout(tidy, 900);
+  }
+  /* Redraws only ever add to the table, so after moves and swaps the order
+     of the elements is not the order of the seats, which is the order the
+     Tab key and a screen reader follow. Once things have settled, put them
+     back in seat order, where the browser can move an element without
+     restarting it (moveBefore). */
+  function tidy() {
+    var board = $('gm-board');
+    if (!board.moveBefore || (drag && drag.on)) return;
+    var want = [];
+    S.players.forEach(function (p) {
+      ['s' + p.k].concat(p.reminders.map(function (r) { return 'r' + r.k; }), 'a' + p.k).forEach(function (k) {
+        var el = board.querySelector(':scope > [data-key="' + k + '"]:not([data-gone])');
+        if (el) want.push(el);
+      });
+    });
+    var at = board.firstElementChild;
+    want.forEach(function (el) {
+      while (at && at.hasAttribute('data-gone')) at = at.nextElementSibling;
+      if (el === at) { at = at.nextElementSibling; return; }
+      try { board.moveBefore(el, at); } catch (e) {}
+    });
   }
   /* What came onto the table this draw makes an entrance: seats one after
      another round the circle when several arrive together (the first draw,
@@ -990,7 +1028,7 @@
         hands += handHTML(k[0], geo.cx + ux * r0, geo.cy + uy * r0, len, deg);
       });
     } else handDeg = {};
-    morph(layer, hands, true);
+    return morph(layer, hands, true);
   }
   function drawEdges() {
     var t = L.teams(S.players), n = S.players.length;
@@ -1146,7 +1184,8 @@
       fx(m.firstChild, [{ opacity: 0, translate: '0 28px', scale: '0.96' }, { opacity: 1, translate: '0 0', scale: '1' }], { duration: 340 });
     } else {
       same = m.firstChild.getAttribute('aria-label') === title;
-      modalDone = null;
+      var was = modalDone; modalDone = null;
+      if (was) was(null);
     }
     win = m.firstChild;
     win.className = 'gm-win ' + (cls || '');
@@ -1405,19 +1444,20 @@
   }
   function toast(text) {
     var t = $('gm-toast');
+    if (toast.fade) { toast.fade.onfinish = null; toast.fade.cancel(); toast.fade = null; }
     t.textContent = text;
     if (t.hidden) { t.hidden = false; fx(t, [{ opacity: 0, translate: '0 20px' }, { opacity: 1, translate: '0 0' }], { duration: 300 }); }
     else fx(t, [{ scale: '1.06' }, { scale: '1' }], { duration: 240 });
     clearTimeout(toast.timer);
     toast.timer = setTimeout(function () {
-      var a = fx(t, [{ opacity: 1 }, { opacity: 0, translate: '0 12px' }], { duration: 260, easing: 'ease-in' });
-      if (a) a.onfinish = function () { t.hidden = true; }; else t.hidden = true;
+      var a = toast.fade = fx(t, [{ opacity: 1 }, { opacity: 0, translate: '0 12px' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+      if (a) a.onfinish = function () { t.hidden = true; a.cancel(); toast.fade = null; }; else t.hidden = true;
     }, 2600);
   }
 
   /* ── actions ── */
   function stopSweep() { if (sweep) clearInterval(sweep.timer); sweep = null; }
-  function endVote() { stopSweep(); S.nomination = null; S.votes = []; }
+  function endVote() { stopSweep(); S.nomination = null; S.votes = []; pending = null; }
   function seatTapped(i) {
     if (pending) {
       var from = pending.from, kind = pending.kind;
@@ -1619,13 +1659,16 @@
         if (!f) return;
         f.text().then(function (text) {
           var d = JSON.parse(text);
-          if (!d || d.v !== 1 || !Array.isArray(d.players)) throw new Error('not a game');
+          if (!d || d.v !== 1 || !Array.isArray(d.players) || !d.players.every(function (p) { return p && typeof p === 'object'; })) throw new Error('not a game');
           return resolveScript(d.script).then(function (next) {
             endVote(); setScript(next); adopt(d); selection = null; forget(); ticks = {};
             changed(); toast('Game opened.');
           });
         }).catch(function () { toast('That file is not a game file.'); });
       });
+      input.hidden = true;
+      document.body.appendChild(input);       // some phones drop the change event of a detached input
+      input.addEventListener('change', function () { setTimeout(function () { input.remove(); }, 0); });
       input.click();
     },
     'x-copy': function () { copy(asText(false)); },
@@ -1653,6 +1696,7 @@
     'x-clearroles': function () {
       sure('Clear every character and reminder?', 'Clear').then(function (ok) {
         if (!ok) return;
+        pending = null;
         S.players = L.clearRoles(S.players).map(function (q, i) { return keyed(q, S.players[i].k); }); S.fabled = []; S.bluffs = [null, null, null]; S.day = 0; S.isNight = false; changed();
       });
     },
@@ -1773,12 +1817,13 @@
     $('gm-app').classList.remove('gm-dragging');
     Array.prototype.forEach.call(document.querySelectorAll('.gm-seat.droptarget'), function (el) { el.classList.remove('droptarget'); });
     if (!d.on) return;
+    if (!d.moved) { d.seat.classList.remove('dragging'); if (held) drawBoard(); return; }
     eatClick = true; setTimeout(function () { eatClick = false; }, 0);
     var to = !cancel && e ? dropTarget(d, e.clientX, e.clientY) : null;
     d.seat.classList.remove('dragging');
     void d.seat.offsetWidth;                     // so the way back is a glide
     if (to) { moveSeat(d.i, +to.dataset.i); changed(); }
-    else d.seat.style.translate = '';
+    else { d.seat.style.translate = ''; if (held) drawBoard(); }
   }
   document.addEventListener('pointerdown', function (e) {
     var tok = e.target.closest ? e.target.closest('#gm-board .gm-seat > .gm-token') : null;
@@ -1794,6 +1839,7 @@
       if (far < 7) return;
       beginDrag();
     }
+    drag.moved = true;
     drag.seat.style.translate = dx.toFixed(1) + 'px ' + dy.toFixed(1) + 'px';
     var to = dropTarget(drag, e.clientX, e.clientY);
     Array.prototype.forEach.call(document.querySelectorAll('.gm-seat.droptarget'), function (el) { if (el !== to) el.classList.remove('droptarget'); });
