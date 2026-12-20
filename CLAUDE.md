@@ -3921,7 +3921,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   `panel`, an official edition's own colour, else the wiki's purple; only
   the hue is taken, the field is always dark; the owner's ask), warm
   paper for what carries information (tokens, the sheets), near-black for
-  controls that come and go (`--gm-temp`). Nothing is black: the owner asked
+  windows that come and go (`--gm-temp`). What stays on the table is the
+  tokens' paper (`--gm-parch`, the owner found white off) edged in bronze:
+  name plates and the phase bar are ribbons with cut ends, the corner
+  buttons and side tabs double-lined plaques (gold when open). Nothing is black: the owner asked
   for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
   windows, the shroud and shadows all use it). Seat 1 is at twelve
   o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other

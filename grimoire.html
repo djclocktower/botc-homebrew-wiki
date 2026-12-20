@@ -25,7 +25,7 @@
   --gm-field: #2a1538 /*keep*/; --gm-damask: #4a2a61 /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
   --gm-hi: #e5bc77 /*keep*/; --gm-gold: #ffc240 /*keep*/; --gm-goldlo: #805700 /*keep*/; --gm-goldhi: #ffe29a /*keep*/;
   --gm-purple: #5a2d82 /*keep*/; --gm-purplelo: #2f1548 /*keep*/; --gm-purplehi: #8a5cb4 /*keep*/;
-  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-rtext: #eeebda /*keep*/; --gm-redge: #28142a /*keep*/; --gm-black: #1c0d2e /*keep*/;
+  --gm-text: #faf7f0 /*keep*/; --gm-dim: #c2b6cf /*keep*/; --gm-white: #ffffff /*keep*/; --gm-parch: #e2d6bb /*keep*/; --gm-parchhi: #efe6d0 /*keep*/; --gm-bronze: #8a6426 /*keep*/; --gm-parchlo: #ada28b /*keep*/; --gm-rtext: #eeebda /*keep*/; --gm-redge: #28142a /*keep*/; --gm-black: #1c0d2e /*keep*/;
   --gm-good: #006f9b /*keep*/; --gm-evil: #85171a /*keep*/; --gm-trav: #5b2a86 /*keep*/; --gm-fab: #805700 /*keep*/; --gm-lor: #2f6b3a /*keep*/;
   --gm-h-townsfolk: #1f65ff /*keep*/; --gm-c-townsfolk: #6f9bff /*keep*/; --gm-c-demon: #ff5a52 /*keep*/; --gm-h-outsider: #46d5ff /*keep*/; --gm-h-minion: #ff6900 /*keep*/; --gm-h-demon: #ce0100 /*keep*/;
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
@@ -83,24 +83,27 @@
 }
 .gm-btn.gm-purple:hover, .gm-btn.gm-purple.on { background: var(--gm-purplehi); }
 .gm-corner {
-  position: absolute; top: 8px; z-index: 12; background: var(--gm-temp); color: var(--gm-hi); border: 1px solid var(--gm-line);
-  min-width: 42px; height: 42px; padding: 0 10px; cursor: pointer; display: flex; align-items: center; gap: 7px;
+  position: absolute; top: 8px; z-index: 12; background: var(--gm-parch); color: var(--gm-ink); border: 0;
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
+  min-width: 44px; height: 44px; padding: 0 12px; cursor: pointer; display: flex; align-items: center; gap: 7px;
   font-family: 'Dumbledor2', serif; font-size: .95rem; -webkit-tap-highlight-color: transparent;
 }
+.gm-corner:hover { background: var(--gm-parchhi); }
 .gm-tl { left: 8px; }
 .gm-tr { right: 8px; }
 .gm-tabs { position: absolute; top: 58px; bottom: 58px; z-index: 14; pointer-events: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
 .gm-tabs-r { right: 0; }
 .gm-tabs-l { left: 0; }
 .gm-tab {
-  pointer-events: auto; writing-mode: vertical-rl; width: 30px; padding: 12px 0; border: 1px solid var(--gm-line); cursor: pointer;
-  background: var(--gm-temp); color: var(--gm-hi); font-family: 'Dumbledor2', serif; font-size: .82rem; letter-spacing: .12em; text-transform: uppercase;
+  pointer-events: auto; writing-mode: vertical-rl; width: 34px; padding: 14px 0; border: 0; cursor: pointer;
+  background: var(--gm-parch); color: var(--gm-ink); font-family: 'Dumbledor2', serif; font-size: .86rem; letter-spacing: .12em; text-transform: uppercase;
+  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
   white-space: nowrap; -webkit-tap-highlight-color: transparent; position: relative;
 }
-.gm-tabs-r .gm-tab { border-right: 0; }
-.gm-tabs-l .gm-tab { border-left: 0; transform: rotate(180deg); }
-.gm-tab.on { background: var(--gm-purple); color: var(--gm-white); }
-.gm-tab.now::after { content: ''; position: absolute; left: 50%; top: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--gm-gold); }
+.gm-tab:hover { background: var(--gm-parchhi); }
+.gm-tabs-l .gm-tab { transform: rotate(180deg); }
+.gm-tab.on { background: var(--gm-gold); box-shadow: inset 0 0 0 2px var(--gm-gold), inset 0 0 0 3px var(--gm-goldlo), 0 2px 4px var(--gm-shade); }
+.gm-tab.now::after { content: ''; position: absolute; left: 50%; top: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--gm-evil); }
 .gm-tab[hidden] { display: none; }
 
 /* the table */
@@ -161,14 +164,14 @@
 }
 /* The name plate: a paper ribbon with cut ends, lettered like the tokens. */
 .gm-plate {
-  display: inline-block; pointer-events: auto; max-width: 100%; padding: 2px 17px 3px; background: var(--gm-paper); color: var(--gm-ink);
-  border-top: 2px solid var(--gm-hi); border-bottom: 2px solid var(--gm-hi);
+  display: inline-block; pointer-events: auto; max-width: 100%; padding: 2px 17px 3px; background: var(--gm-parch); color: var(--gm-ink);
+  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
   clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%, 8px 50%);
   font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.08rem; line-height: 1.1; letter-spacing: .02em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
 }
 .gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .68rem; letter-spacing: 0; color: var(--gm-ink); opacity: .7; overflow: hidden; text-overflow: ellipsis; }
-.gm-seat.dead .gm-plate { background: var(--gm-dim); }
+.gm-seat.dead .gm-plate { background: var(--gm-parchlo); }
 .gm-rem {
   position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 0;
   background: url('assets/grimoire/reminder-v2.webp') center / 100% 100% no-repeat; color: var(--gm-white); cursor: pointer; z-index: 2;
@@ -222,11 +225,16 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
   position: absolute; right: 38px; bottom: 8px; z-index: 10; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
   font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .82rem; color: var(--gm-text);
 }
-.gm-phase { display: flex; align-items: center; background: var(--gm-temp); border: 1px solid var(--gm-line); }
-.gm-phase button { background: none; border: 0; color: var(--gm-hi); width: 38px; height: 38px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.gm-footer > * { filter: drop-shadow(0 2px 2px var(--gm-shade)); }
+.gm-phase {
+  display: flex; align-items: center; background: var(--gm-parch); padding: 0 10px;
+  border-top: 2px solid var(--gm-bronze); border-bottom: 2px solid var(--gm-bronze);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%, 10px 50%);
+}
+.gm-phase button { background: none; border: 0; color: var(--gm-ink); width: 38px; height: 38px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
 .gm-phase button[disabled] { opacity: .3; cursor: default; }
-.gm-phase span { font-family: 'Dumbledor2', serif; font-size: 1.05rem; color: var(--gm-hi); padding: 0 6px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.gm-alive { background: var(--gm-black); padding: 1px 7px; }
+.gm-phase span { font-family: 'Dumbledor2', serif; font-size: 1.1rem; color: var(--gm-ink); padding: 0 6px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.gm-alive { padding: 3px 12px 0; text-shadow: 0 1px 2px var(--gm-black), 0 0 4px var(--gm-black); }
 
 /* paper, from the right edge */
 .gm-paper {
