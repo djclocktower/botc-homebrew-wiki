@@ -184,13 +184,13 @@
 }
 /* The name plate: a paper box lined in bronze, lettered like the tokens. */
 .gm-plate {
-  display: inline-block; pointer-events: auto; max-width: 100%; padding: 4px 12px 5px; background: var(--gm-parch); color: var(--gm-ink);
-  box-shadow: inset 0 0 0 2px var(--gm-parch), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade);
-  font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.08rem; line-height: 1.1; letter-spacing: .02em;
+  display: inline-block; pointer-events: auto; max-width: 100%; padding: 2px 8px 3px; border-radius: 5px; background: var(--gm-parch); color: var(--gm-ink);
+  box-shadow: inset 0 0 0 1.5px var(--gm-parch), inset 0 0 0 2.5px var(--gm-bronze), 0 1px 3px var(--gm-shade);
+  font-family: 'Dumbledor2', serif; font-weight: 400; font-size: .98rem; line-height: 1.05; letter-spacing: .01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
 }
-.gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .68rem; letter-spacing: 0; color: var(--gm-ink); opacity: .7; overflow: hidden; text-overflow: ellipsis; }
-.gm-seat.dead .gm-plate { background: var(--gm-parchlo); box-shadow: inset 0 0 0 2px var(--gm-parchlo), inset 0 0 0 3px var(--gm-bronze), 0 2px 4px var(--gm-shade); }
+.gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .62rem; letter-spacing: 0; color: var(--gm-ink); opacity: .7; overflow: hidden; text-overflow: ellipsis; }
+.gm-seat.dead .gm-plate { background: var(--gm-parchlo); box-shadow: inset 0 0 0 1.5px var(--gm-parchlo), inset 0 0 0 2.5px var(--gm-bronze), 0 1px 3px var(--gm-shade); }
 .gm-rem {
   position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 0;
   background: url('assets/grimoire/reminder-v2.webp') center / 100% 100% no-repeat; color: var(--gm-white); cursor: pointer; z-index: 2;
@@ -390,8 +390,8 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-credit { text-align: center; color: var(--gm-dim); font-size: .74rem; margin: 10px 8px 0; }
 .gm-credit a { color: inherit; }
 @media (max-width: 640px) {
-  .gm-plate { font-size: .86rem; padding: 3px 8px 4px; }
-  .gm-name { margin-top: -4px; }
+  .gm-plate { font-size: .78rem; padding: 1px 5px 2px; border-radius: 4px; }
+  .gm-name { margin-top: -5px; }
   .gm-n { width: 24px; height: 24px; font-size: 1.12rem; }
   .gm-n1 { left: -8px; }
   .gm-n2 { right: -8px; }

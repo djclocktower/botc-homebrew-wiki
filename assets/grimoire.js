@@ -712,7 +712,7 @@
       el.style.bottom = (wide() ? 8 : 52) + 'px';
     });
     var W = b.clientWidth, H = b.clientHeight, n = Math.max(S.players.length, 1);
-    var name = 30, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;
+    var name = 24, top = 26, d = Math.min(Math.min(W, H) * 0.3, 150), rx, ry;
     // Shrink the tokens until no seat (token plus name plate) touches its
     // neighbour: side by side they need the plate's width, stacked they need
     // the token and the plate.
@@ -888,7 +888,7 @@
           if (along > 0 && off < gap) limit = Math.min(limit, along - Math.sqrt(gap * gap - off * off) + rs / 2);
         });
         // Close to the token; heading down, it starts just below the name plate.
-        var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 20;
+        var start = geo.d * 0.46 + rs * 0.5 + Math.max(uy, 0) * 16;
         // Heading up past a wake-order number, it starts clear of that too.
         if (S.numbers) [n.first ? -1 : 0, n.other ? 1 : 0].forEach(function (side) {
           if (!side) return;
@@ -938,7 +938,7 @@
           var o = seatXY(j), ex = x - o.x, ey = y - o.y;
           if (ex * ex + ey * ey < Math.pow(geo.d / 2 + r - 2, 2)) return true;
           // The name plate under the token.
-          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 20) return true;
+          if (Math.abs(ex) < geo.d / 2 + r && ey + r > geo.d / 2 - 6 && ey - r < geo.d / 2 + 16) return true;
         }
         if (S.numbers) for (var side = -1; side <= 1; side += 2) {
           if (!(side < 0 ? n.first : n.other)) continue;
