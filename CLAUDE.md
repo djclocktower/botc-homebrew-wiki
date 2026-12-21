@@ -4018,6 +4018,14 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   (`hintHTML()`): Empath and Chef so far, with a note when a Recluse or Spy
   may register otherwise or the reader is drunk or poisoned. Nothing here
   goes in grimoire-logic.js.
+- **About a character** (`openAbout()`): ability, what to do on the first
+  and other nights, reminders, its jinxes on this script (marked "In play"
+  in the Grimoire view only) and a link to its wiki page. Opened from a
+  seat's menu ("About …", Back returns to the menu) and from a name on the
+  character sheet, which used to leave for the wiki.
+- **"Suggest" in the Bluffs tray** fills the empty slots (`H.bluffs()`):
+  good characters of the script nobody holds, at most one Outsider. One
+  undo step; a slot already chosen is kept.
 - **The night sheets**: the button beside the cross switches short and full
   (`ACT.growsheet`); the step now due shows its instruction even in the
   short sheet; N ticks it off.

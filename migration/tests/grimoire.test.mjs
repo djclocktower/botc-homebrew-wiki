@@ -315,3 +315,17 @@ test('help: a Recluse is noted, never counted, and a poisoned reader is flagged'
   assert.equal(h.differs[0].seat, 1);
   assert.ok(h.impaired);
 });
+test('help: suggested bluffs are good, unheld, distinct, and keep a chosen slot', () => {
+  const r = rng(7);
+  const roles = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, team: 'townsfolk' }))
+    .concat([{ id: 'o1', team: 'outsider' }, { id: 'o2', team: 'outsider' }, { id: 'm', team: 'minion' }, { id: 'x', team: 'demon' }]);
+  const players = [{ role: roles[0] }, { role: roles[6] }, { role: roles[9] }, { role: null }];
+  for (let k = 0; k < 100; k++) {
+    const got = H.bluffs(roles, players, [null, roles[1], null], r);
+    assert.equal(got[1], roles[1]);
+    assert.equal(new Set(got.map((x) => x.id)).size, 3);
+    for (const x of got) assert.ok(['townsfolk', 'outsider'].includes(x.team) && x.id !== 'a' && x.id !== 'o1');
+    assert.ok(got.filter((x) => x.team === 'outsider').length <= 1);
+  }
+  assert.deepEqual(H.bluffs([roles[0]], players, [null, null, null], r), [null, null, null]);
+});

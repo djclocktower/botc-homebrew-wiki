@@ -152,6 +152,28 @@
 
   var api = { brackets: brackets, readBracket: readBracket, setup: setup, fits: fits,
     livingNeighbours: livingNeighbours, evilPairs: evilPairs, hint: hint };
+  /* Bluffs to offer the Demon: good characters of the script that nobody
+     holds and that are not bluffs already, Townsfolk before Outsiders in
+     no more than one slot. Returns the three slots filled where empty. */
+  function bluffs(roles, players, slots, rnd) {
+    rnd = rnd || Math.random;
+    var taken = {};
+    players.forEach(function (p) { if (p.role) taken[p.role.id] = true; });
+    slots.forEach(function (r) { if (r) taken[r.id] = true; });
+    function pool(team) {
+      var out = roles.filter(function (r) { return r.team === team && !taken[r.id]; });
+      for (var i = out.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = out[i]; out[i] = out[j]; out[j] = t; }
+      return out;
+    }
+    var town = pool('townsfolk'), outs = pool('outsider');
+    var hasOut = slots.some(function (r) { return r && r.team === 'outsider'; });
+    return slots.map(function (r) {
+      if (r) return r;
+      if (!hasOut && outs.length && (rnd() < 0.34 || !town.length)) { hasOut = true; return outs.pop(); }
+      return town.pop() || outs.pop() || null;
+    });
+  }
+  api.bluffs = bluffs;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GrimoireHelp = api;
 })(typeof window !== 'undefined' ? window : this);

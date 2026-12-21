@@ -1325,7 +1325,8 @@
       html = '<h2>Bluffs</h2>' + S.bluffs.map(function (r, i) {
         return '<button type="button" class="gm-token gm-slot' + (r ? '' : ' gm-empty') + '" data-key="b' + i + (r ? esc(r.id) : '') + '" data-act="bluff" data-i="' + i + '" aria-label="' +
           (r ? esc(r.name) + ', change bluff' : 'Choose a bluff') + '">' + (r ? tokenHTML(r) : ICON.plus) + '</button>';
-      }).join('') + (S.bluffs.some(Boolean) ? '<button type="button" class="gm-btn gm-gold gm-tshow" data-key="show" data-act="showbluffs">' + ICON.eye + '<span>Show</span></button>' : '');
+      }).join('') + (H && hasRoles() && !S.bluffs.every(Boolean) ? '<button type="button" class="gm-btn gm-tshow" data-key="sug" data-act="suggestbluffs"><span>Suggest</span></button>' : '') +
+        (S.bluffs.some(Boolean) ? '<button type="button" class="gm-btn gm-gold gm-tshow" data-key="show" data-act="showbluffs">' + ICON.eye + '<span>Show</span></button>' : '');
     } else if (tray === 'fabled') {
       html = '<h2>Fabled</h2>' + S.fabled.map(function (r, i) {
         return '<button type="button" class="gm-token gm-slot" data-key="f' + esc(r.id) + '" data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(r.name) + '">' + tokenHTML(r) + '</button>';
@@ -1376,7 +1377,7 @@
         return ORN + '<h3 class="gm-t-' + t[0] + '">' + t[1] + '</h3><ul class="gm-list">' + mine.map(function (r) {
           var who = grim ? seatChips(S.players.filter(function (p) { return p.role === r; })) : '';
           return '<li class="gm-li-' + esc(r.team) + '" style="--i:' + Math.min(nth++, 24) + '" data-role="' + esc(r.id) + '">' + sicon(r) + '<div>' +
-            (r.href ? '<a href="' + esc(r.href) + '" target="_blank" rel="noopener"><b>' + esc(r.name) + '</b></a>' : '<b>' + esc(r.name) + '</b>') + who +
+            '<button type="button" class="gm-lname" data-act="about" data-id="' + esc(r.id) + '"><b>' + esc(r.name) + '</b></button>' + who +
             (sheet.full ? '<p data-user-content>' + esc(r.ability) + '</p>' : '') + '</div></li>';
         }).join('') + '</ul>';
       }) || '<p>This script has no characters.</p>';
@@ -1636,6 +1637,7 @@
     if (grim) who += hintHTML(index);
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
+        grim && p.role ? it('m-about', 'script', 'About ' + esc(p.role.name)) : '',
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
@@ -1746,6 +1748,32 @@
     }).join('');
     return '<ul class="gm-ws' + (ws.changed && !fits ? ' off' : '') + '">' + rows + '</ul>' +
       (ws.changed && !ws.expected.length ? '<p class="gm-warn">' + ICON.warn + '<span>These characters cannot all be in one game of this size.</span></p>' : '');
+  }
+
+  /* The almanac in the book: one character's ability, what to do with it at
+     night, its reminders and its jinxes on this script, with the way to its
+     wiki page. From a seat (back goes to that seat's menu) or the sheet. */
+  function openAbout(role, index) {
+    var team = (TEAMS.filter(function (t) { return t[0] === role.team; })[0] || [])[1] || 'Other';
+    var mine = function (e) { return e && (e === role.src || (e.slug || e.id) === role.id); };
+    var live = {};
+    // Who is in play is the Storyteller's to know.
+    if (!S.isPublic) inPlay().forEach(function (r) { live[r.id] = true; });
+    var jx = jinxes(script.roles).filter(function (j) { return mine(j.a) || mine(j.b); });
+    function part(h, text) { return text ? '<h3 class="gm-ab-h">' + h + '</h3><p class="gm-ab-p" data-user-content>' + marks(text) + '</p>' : ''; }
+    var rems = role.reminders.concat(role.remindersGlobal);
+    var body = '<div class="gm-who ' + teamClass(role) + '"><span class="gm-token gm-small">' + tokenHTML(role) + '</span><div><b data-user-content>' + esc(role.name) + '</b>' +
+      '<small>' + team.replace(/s$/, '') + (role.creator ? ' <span data-user-content>by ' + esc(role.creator) + '</span>' : '') + '</small></div></div>' +
+      '<p class="gm-ab-p gm-ab-a" data-user-content>' + esc(role.ability) + '</p>' +
+      part('First night', role.firstNightReminder) + part('Other nights', role.otherNightReminder) +
+      (rems.length ? '<h3 class="gm-ab-h">Reminders</h3><p class="gm-ab-r" data-user-content>' + rems.map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</p>' : '') +
+      (jx.length ? '<h3 class="gm-ab-h">Jinxes</h3><ul class="gm-jinx gm-ab-j">' + jx.map(function (j) {
+        var other = mine(j.a) ? j.b : j.a, on = live[other.slug || other.id];
+        return '<li><b data-user-content>' + esc(other.name) + '</b>' + (on ? ' <em>In play</em>' : '') + ': <span data-user-content>' + esc(j.text) + '</span></li>';
+      }).join('') + '</ul>' : '') +
+      '<p class="gm-foot">' + (index >= 0 ? btn('m-back', 'Back') : '') +
+      (role.href ? '<a class="gm-btn gm-purple" href="' + esc(role.href) + '" target="_blank" rel="noopener">' + (role.official ? 'Official wiki' : 'Wiki page') + '</a>' : '') + '</p>';
+    openModal('About', body, 'gm-narrow');
   }
 
   function openHistory() {
@@ -1922,6 +1950,9 @@
     },
     bluff: function (el) { openRolePicker(-1 - (+el.dataset.i)); },
     showbluffs: function () { showBluffs(); },
+    // Help only: fill the empty bluff slots with good characters nobody holds.
+    suggestbluffs: function () { S.bluffs = H.bluffs(script.roles, S.players, S.bluffs); changed(); },
+    about: function (el) { var r = byId[el.dataset.id]; if (r) openAbout(r, -1); },
     fable: function () {
       var free = script.fabled.filter(function (r) { return S.fabled.indexOf(r) < 0; });
       openPicker('Fabled and Loric', [
@@ -2015,6 +2046,8 @@
       closeModal(); changed();
     },
     'm-ghost': function () { var p = S.players[target]; p.isVoteless = !p.isVoteless; closeModal(); changed(); },
+    'm-about': function () { openAbout(S.players[target].role, target); },
+    'm-back': function () { openSeat(target); },
     'm-show': function () { showCharacter(S.players[target].role); },
     'm-nominate': function () { closeModal(); pending = { kind: 'nominate', from: target }; changed(); },
     'm-move': function () { closeModal(); pending = { kind: 'move', from: target }; changed(); },
