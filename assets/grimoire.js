@@ -523,7 +523,8 @@
   function reminderIcon(rem) {
     var role = byId[rem.role];
     if (role) return iconImg(role, 'gm-ricon');
-    return '<span class="gm-ricon gm-r' + (rem.role === 'good' || rem.role === 'evil' ? rem.role : 'note') + '"></span>';
+    // Good, Evil and a note of one's own: the two gloves and the quill (the owner's art).
+    return '<img class="gm-ricon" src="' + ART + 'rem-' + (rem.role === 'good' || rem.role === 'evil' ? rem.role : 'note') + '-v1.webp" alt="" decoding="async">';
   }
   /* A reminder token as the Token Tool prints one: the icon raised, and the
      text in Open Sans along the bottom rim, cream with a dark edge, made
