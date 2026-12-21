@@ -1602,6 +1602,7 @@
   var target = -1;               // the seat (or -1 - bluff slot) a window is about
   function openRolePicker(index) {
     target = index;
+    if (pass) pass.pick = -1;
     var roles = script.roles;
     // RoleModal.vue: a bluff is never a character a player already holds.
     if (index < 0) roles = roles.filter(function (r) { return !S.players.some(function (p) { return p.role === r; }); });
@@ -1776,6 +1777,76 @@
     openModal('About', body, 'gm-narrow');
   }
 
+  /* Pass the phone round: each player in turn sees their own character and
+     nobody else's. For a table with one phone and no tokens. The table goes
+     to the Town Square first and stays there, so the Grimoire is never
+     behind the window. A character that does not know what it is (Drunk,
+     Lunatic, Marionette) is shown as what the Storyteller picks. Nothing of
+     it is saved. */
+  var pass = null;                // { i, as: {seat key: role}, pick }
+  var UNAWARE = /do(?:es)? not know (?:you are|that you are)|you think you are/i;
+  function unaware(p) { return !!(p.role && UNAWARE.test(p.role.ability)); }
+  function startPass() {
+    pass = { i: -1, as: {}, pick: -1 };
+    if (S.players.some(unaware)) openPassPrep(); else passGo();
+  }
+  function openPassPrep() {
+    var rows = '', ready = true;
+    S.players.forEach(function (p, i) {
+      if (!unaware(p)) return;
+      var as = pass.as[p.k];
+      if (!as) ready = false;
+      rows += '<li><span><b data-user-content>' + esc(p.name) + '</b> is the ' + esc(p.role.name) + '</span>' +
+        '<button type="button" class="gm-btn gm-tshow" data-act="p-as" data-i="' + i + '">' + (as ? 'Sees ' + esc(as.name) : 'Choose what they see') + '</button></li>';
+    });
+    openModal('Pass the phone round', '<ul class="gm-ws gm-passprep">' + rows + '</ul><p class="gm-foot">' +
+      btn('p-go', 'Start', 'gm-gold', ready ? '' : ' disabled') + '</p>', 'gm-narrow');
+  }
+  function passGo() {
+    if (!S.isPublic) { S.isPublic = true; changed(); }
+    passNext();
+  }
+  function passNext() {
+    do { pass.i++; } while (pass.i < S.players.length && !S.players[pass.i].role);
+    var p = S.players[pass.i];
+    if (!p) {
+      pass = null;
+      return openModal('Pass the phone round', '<div class="gm-card gm-pass"><span class="gm-cardsay">Hand the phone back to the Storyteller</span>' +
+        btn('x-close', 'Done', 'gm-gold') + '</div>', 'gm-cardwin');
+    }
+    openModal('Pass the phone round', '<div class="gm-card gm-pass"><span class="gm-passto">Pass the phone to</span><span class="gm-cardsay" data-user-content>' + esc(p.name) + '</span>' +
+      '<button type="button" class="gm-btn gm-gold" data-act="p-show">I am <span data-user-content>' + esc(p.name) + '</span></button></div>', 'gm-cardwin');
+  }
+  function passShow() {
+    var p = S.players[pass.i], role = pass.as[p.k] || p.role;
+    openModal('Pass the phone round', '<div class="gm-card gm-pass"><span class="gm-token gm-show">' + tokenHTML(role) + '</span>' +
+      '<span class="gm-passname ' + teamClass(role) + '" data-user-content>' + esc(role.name) + '</span>' +
+      '<p class="gm-ability" data-user-content>' + esc(role.ability) + '</p>' + btn('p-next', 'Hide and pass on', 'gm-gold') + '</div>', 'gm-cardwin');
+  }
+
+  /* The end of the game: who won, and every seat with its character, to
+     show the table. The Grimoire is the Storyteller's until this is opened
+     on purpose. */
+  function openReveal(side) {
+    var body = '<p class="gm-foot gm-revside">' + ['Good', 'Evil'].map(function (w) {
+      return btn('x-reveal', w + ' wins', side === w ? (w === 'Good' ? 'gm-purple on' : 'gm-gold on') : '', ' data-id="' + w + '" aria-pressed="' + (side === w) + '"');
+    }).join('') + '</p>';
+    if (side) body += '<h3 class="gm-revwin gm-rev-' + side.toLowerCase() + '">' + side + ' wins</h3>';
+    body += '<ul class="gm-reveal">' + S.players.map(function (p) {
+      var r = p.role;
+      return '<li class="' + (p.isDead ? 'dead ' : '') + (r ? teamClass(r) : '') + '"><span class="gm-token gm-small">' + (r ? tokenHTML(r) : '') + '</span><div><b data-user-content>' + esc(p.name) + '</b>' +
+        '<small data-user-content>' + (r ? esc(r.name) : 'No character') + (p.isDead ? ' (dead)' : '') + '</small></div></li>';
+    }).join('') + '</ul>' + (S.bluffs.some(Boolean) ? '<p class="gm-revbluffs" data-user-content>Bluffs: ' + esc(S.bluffs.filter(Boolean).map(function (r) { return r.name; }).join(', ')) + '</p>' : '') +
+      '<p class="gm-foot">' + btn('x-copyreveal', 'Copy as text', '', side ? ' data-id="' + side + '"' : '') + '</p>';
+    openModal('The game is over', body);
+  }
+  function revealText(side) {
+    var lines = [script.name + (side ? ': ' + side + ' wins' : '')];
+    S.players.forEach(function (p, i) { lines.push((i + 1) + '. ' + p.name + ': ' + (p.role ? p.role.name : 'no character') + (p.isDead ? ' (dead)' : '')); });
+    if (S.bluffs.some(Boolean)) lines.push('Bluffs: ' + S.bluffs.filter(Boolean).map(function (r) { return r.name; }).join(', '));
+    return lines.join('\n');
+  }
+
   function openHistory() {
     openModal('Vote log', S.history.length ? '<ol class="gm-log">' + S.history.map(function (h) {
       return '<li><b data-user-content>' + esc(h.nominator) + '</b> nominated <b data-user-content>' + esc(h.nominee) + '</b> (' + esc(h.type) + '): ' +
@@ -1787,6 +1858,7 @@
     openModal('Grimoire', menuGroups([
       [it('scripts', 'script', 'Script: <span data-user-content>' + esc(script.name) + '</span>'), it('add', 'add', 'Add seat'),
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
+      [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
         S.history.length ? it('x-log', 'log', 'Vote log') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
@@ -1945,6 +2017,7 @@
     },
     setrole: function (el) {
       var role = byId[el.dataset.id] || null;
+      if (pass && pass.pick >= 0) { if (role) pass.as[S.players[pass.pick].k] = role; pass.pick = -1; return openPassPrep(); }
       if (target < 0) S.bluffs[-target - 1] = role; else S.players[target].role = role;
       closeModal(); changed();
     },
@@ -2046,6 +2119,21 @@
       closeModal(); changed();
     },
     'm-ghost': function () { var p = S.players[target]; p.isVoteless = !p.isVoteless; closeModal(); changed(); },
+    'x-pass': function () { startPass(); },
+    'p-as': function (el) {
+      pass.pick = +el.dataset.i;
+      var held = {};
+      S.players.forEach(function (p) { if (p.role) held[p.role.id] = true; });
+      openPicker('What ' + S.players[pass.pick].name + ' sees', [{ label: 'Not in play', items: script.roles.filter(function (r) { return !held[r.id]; }) }, { label: 'All', items: script.roles }],
+        function (r) { return pickHTML(r, 'setrole', r === pass.as[S.players[pass.pick].k]); }, roleText);
+    },
+    'p-go': function () { passGo(); },
+    'p-show': function () { passShow(); },
+    'p-next': function () { passNext(); },
+    'x-close': function () { closeModal(); },
+    'x-end': function () { openReveal(''); },
+    'x-reveal': function (el) { openReveal(el.dataset.id); },
+    'x-copyreveal': function (el) { copy(revealText(el.dataset.id || '')); },
     'm-about': function () { openAbout(S.players[target].role, target); },
     'm-back': function () { openSeat(target); },
     'm-show': function () { showCharacter(S.players[target].role); },

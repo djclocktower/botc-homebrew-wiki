@@ -4026,6 +4026,16 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **"Suggest" in the Bluffs tray** fills the empty slots (`H.bluffs()`):
   good characters of the script nobody holds, at most one Outsider. One
   undo step; a slot already chosen is kept.
+- **Pass the phone round** (menu; `startPass()`, `pass`): each player in
+  turn presses "I am {name}", sees their own character and ability, and
+  hides it for the next. For a table with one phone and no tokens. The view
+  switches to the Town Square first and stays there. A character that does
+  not know what it is (`UNAWARE`: Drunk, Lunatic, Marionette) is shown as
+  the character the Storyteller picks before the round starts. Nothing of
+  it is saved.
+- **End the game** (menu; `openReveal()`): Good wins / Evil wins, then
+  every seat with its character and the bluffs, with "Copy as text". It
+  changes nothing in the game.
 - **The night sheets**: the button beside the cross switches short and full
   (`ACT.growsheet`); the step now due shows its instruction even in the
   short sheet; N ticks it off.

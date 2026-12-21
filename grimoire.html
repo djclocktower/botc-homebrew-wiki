@@ -434,6 +434,30 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-ws-n .gm-c-minion { color: var(--gm-h-minion); } .gm-ws-n .gm-c-demon { color: var(--gm-c-demon); }
 .gm-ws-aim { border-top: 1px solid var(--gm-line); margin-top: 4px; padding-top: 6px; }
 .gm-ws.off .gm-ws-aim > span:first-child { color: var(--gm-gold); }
+/* Pass the phone round, and the end of the game. */
+.gm-pass { cursor: default; gap: 3vh; }
+.gm-pass .gm-btn { font-size: 1.15rem; padding: 12px 22px; min-height: 52px; }
+.gm-passto { font-family: 'IM Fell English', serif; font-size: 1.3rem; color: var(--gm-dim); }
+.gm-pass .gm-token.gm-show { width: min(52vw, 240px); margin: 0; }
+.gm-passname { font-family: 'Dumbledor2', serif; font-size: 2rem; line-height: 1; color: var(--halo, var(--gm-hi)); }
+.gm-pass .gm-ability { max-width: 30em; margin: 0; text-align: center; }
+.gm-passprep li { align-items: center; flex-wrap: wrap; }
+.gm-reveal { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
+.gm-reveal li { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.gm-reveal li::before { content: none; }
+.gm-reveal .gm-token { cursor: default; margin: 0; flex: none; }
+@media (max-width: 640px) { .gm-reveal .gm-token.gm-small { width: 44px; height: 44px; } .gm-reveal small { font-size: .95rem; } .gm-reveal li { gap: 7px; } }
+.gm-reveal li > div { min-width: 0; }
+.gm-reveal b { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: 1rem; overflow-wrap: anywhere; }
+.gm-reveal small { display: block; font-family: 'Dumbledor2', serif; font-size: 1.05rem; color: var(--halo, var(--gm-hi)); overflow-wrap: anywhere; }
+.gm-reveal li.dead .gm-token { filter: grayscale(.8) brightness(.7); }
+.gm-reveal li.dead b { color: var(--gm-dim); }
+.gm-revside { margin-top: 0; }
+#gm-modal h3.gm-revwin { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 2rem; text-align: center; margin: 12px 0 4px; }
+#gm-modal h3.gm-rev-good { color: var(--gm-c-townsfolk); } #gm-modal h3.gm-rev-evil { color: var(--gm-c-demon); }
+.gm-reveal li.gm-team-townsfolk small, .gm-passname.gm-team-townsfolk { color: var(--gm-c-townsfolk); }
+.gm-reveal li.gm-team-demon small, .gm-passname.gm-team-demon { color: var(--gm-c-demon); }
+.gm-revbluffs { margin: 12px 0 0; font-family: 'TradeGothicLT', 'Roboto', sans-serif; color: var(--gm-dim); }
 /* About a character. */
 .gm-ab-h { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1rem; color: var(--gm-hi); margin: 14px 0 3px; }
 .gm-ab-p { margin: 0; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: 1rem; line-height: 1.32; overflow-wrap: anywhere; }
