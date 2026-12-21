@@ -3967,6 +3967,35 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **A timer for the day's talk** (menu: "Timer", 1 to 10 minutes): bottom
   left, a tap pauses it, the cross stops it, it rings gold at zero. Not part
   of the game: not saved, not undone (`startClock()`).
+- **A note on a player** (`p.note`, up to `NOTE_MAX` 400 characters, seat
+  menu: "Write a note"): the Storyteller's own, saved with the game, shown
+  at the top of that seat's menu and as a small pencil mark on the token,
+  never in the Town Square. "Copy the Grimoire as text" includes it.
+- **Show a message** (seat menu, the main menu, key M; `openCard()` /
+  `showCard()`): words (the phrases in `PHRASES`, a number, or typed) and up
+  to three characters, shown large on a dark card to hold up to one player.
+  Nothing of it is saved. Not offered in the Town Square.
+- **Keys** (`KEYS`, listed by `?` and by "Keyboard shortcuts" in the menu on
+  a device with a mouse): C, F, O the three sheets, B bluffs, V the view, M
+  a message, T timer, A add seat. Ignored while typing, while a window is
+  open, with a modifier and on key repeat; B and M do nothing in the Town
+  Square.
+- **The view is not a step of the game**: switching Grimoire / Town Square
+  makes no undo step, and undo or redo keep the view showing (`snap()`), so
+  an undo in front of the players cannot uncover the Grimoire.
+- **A player may nominate themself**: after "Nominate", a tap on the same
+  seat nominates it (Cancel in the centre, or Escape, backs out). Swap and
+  Move still cancel on the same seat.
+- **A browser that will not keep the game** (`save()` failing) says so once
+  and the menu's "Save the game to a file" row says it too.
+- **Test tables**: `migration/tests/fixtures/grimoire/*.json` are game files
+  (empty, five, eight with a Baron and Drunk, twelve with repeats, fifteen
+  with long names and stacked reminders, Travellers, a custom script with an
+  unfinished character). `node migration/tests/browser/grimoire-journeys.mjs`
+  opens each on a desktop and a phone screen (needs Playwright and a local
+  server; not part of `node --test`) and checks overlaps, that the Town
+  Square holds nothing private, the keys, a note, a message and a
+  self-nomination. Run it after touching grimoire.js.
 - **Dragging a token onto another seat moves the player there** (mouse:
   after a few pixels; touch: after a 380 ms press, so a swipe still
   scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,

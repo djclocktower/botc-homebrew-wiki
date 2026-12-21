@@ -212,3 +212,49 @@ test('grimoire: a script JSON keeps known characters and drops unusable entries'
   assert.equal(got.roles[2].firstNight, 3);
   assert.deepEqual(got.fabled.map(r => r.id), ['story']);
 });
+
+// ── saved-game fixtures (fixtures/grimoire) ──
+// The tables the browser journeys in migration/tests/browser open. Here they
+// are held to what the page's reader expects of a game file.
+import { readdirSync } from 'node:fs';
+const fixDir = new URL('./fixtures/grimoire/', import.meta.url);
+const fixtures = readdirSync(fixDir).filter((f) => f.endsWith('.json')).map((f) => [f, JSON.parse(readFileSync(new URL(f, fixDir)))]);
+const officialIds = new Set(JSON.parse(readFileSync(new URL('../../assets/roles.json', import.meta.url))).map((r) => 'off-' + r.id));
+
+test('fixtures: every table is a version 1 game file with keys of its own', () => {
+  assert.ok(fixtures.length >= 7);
+  for (const [name, g] of fixtures) {
+    assert.equal(g.v, 1, name);
+    assert.ok(g.players.length <= L.MAX_PLAYERS, name);
+    const keys = g.players.flatMap((p) => [p.k, ...p.reminders.map((r) => r.k)]);
+    assert.equal(new Set(keys).size, keys.length, name + ': a key is used twice');
+    for (const p of g.players) {
+      assert.equal(typeof p.name, 'string', name);
+      assert.ok(!p.isVoteless || p.isDead, name + ': a spent vote on a living player');
+    }
+    if (g.nomination) g.nomination.forEach((i) => assert.ok(i >= 0 && i < g.players.length, name));
+    assert.ok(g.marked < g.players.length, name);
+  }
+});
+test('fixtures: official tables name characters the roster has', () => {
+  for (const [name, g] of fixtures) {
+    if (g.script.kind !== 'edition') continue;
+    for (const id of [...g.players.map((p) => p.role), ...g.bluffs].filter(Boolean)) assert.ok(officialIds.has(id), name + ': ' + id);
+  }
+});
+test('fixtures: the eight-seat Baron table holds 3 Townsfolk and 3 Outsiders', () => {
+  const g = fixtures.find(([n]) => n === 'eight-setup.json')[1];
+  assert.deepEqual(L.composition(8), { townsfolk: 5, outsider: 1, minion: 1, demon: 1 });
+  const roles = JSON.parse(readFileSync(new URL('../../assets/roles.json', import.meta.url)));
+  const team = (id) => roles.find((r) => 'off-' + r.id === id).team;
+  const count = (t) => g.players.filter((p) => team(p.role) === t).length;
+  assert.deepEqual([count('townsfolk'), count('outsider'), count('minion'), count('demon')], [3, 3, 1, 1]);
+});
+test('fixtures: the custom script reads, its unfinished character left out', () => {
+  const g = fixtures.find(([n]) => n === 'custom-incomplete.json')[1];
+  const got = L.customRoles(g.script.json, () => null);
+  assert.equal(got.meta.name, 'Fixture Script');
+  // Town Square's rule: a character with no name, ability or team is left out,
+  // so the seat that holds it in the file is empty once opened.
+  assert.deepEqual(got.roles.map((r) => r.id), ['apothecary']);   // imp and baron are official: the page hands those in
+});

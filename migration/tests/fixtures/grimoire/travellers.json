@@ -1,0 +1,120 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "edition",
+  "id": "tb",
+  "name": "Trouble Brewing"
+ },
+ "players": [
+  {
+   "k": 1,
+   "name": "Ash",
+   "pronouns": "",
+   "note": "",
+   "role": "off-washerwoman",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 2,
+   "name": "Bee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-chef",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 3,
+   "name": "Cy",
+   "pronouns": "",
+   "note": "",
+   "role": "off-empath",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 4,
+   "name": "Dee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-recluse",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 5,
+   "name": "Eli",
+   "pronouns": "",
+   "note": "",
+   "role": "off-poisoner",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 6,
+   "name": "Fen",
+   "pronouns": "",
+   "note": "",
+   "role": "off-imp",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 7,
+   "name": "Gus",
+   "pronouns": "",
+   "note": "",
+   "role": "off-scapegoat",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 8,
+   "name": "Hal",
+   "pronouns": "",
+   "note": "",
+   "role": "off-gunslinger",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 9,
+   "name": "Ivy",
+   "pronouns": "",
+   "note": "",
+   "role": "off-beggar",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 10,
+   "name": "Jo",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  }
+ ],
+ "bluffs": [],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": false,
+ "day": 1,
+ "numbers": true,
+ "nomination": null,
+ "votes": [],
+ "marked": -1,
+ "history": []
+}

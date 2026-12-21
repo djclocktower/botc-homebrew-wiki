@@ -202,6 +202,7 @@
     o.k = k || nextKey++;
     return o;
   }
+  var NOTE_MAX = 400;
   function newSeat(name) { return keyed(L.newPlayer(name)); }
   function newReminder(role, name) { return keyed({ role: role, name: name }); }
 
@@ -211,7 +212,7 @@
         v: 1,
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
         players: S.players.map(function (p) {
-          return { k: p.k, name: p.name, pronouns: p.pronouns, role: p.role ? p.role.id : '',
+          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '',
             reminders: p.reminders.map(function (r) { return { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
@@ -221,10 +222,17 @@
         nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history
     };
   }
+  // A browser that will not keep the game (private browsing, storage full)
+  // says so once, and the menu then offers the file.
+  var unsaved = false;
   function save() {
     try {
       localStorage.setItem(STORE, JSON.stringify(gameData()));
-    } catch (e) {}
+      unsaved = false;
+    } catch (e) {
+      if (!unsaved) setTimeout(function () { toast('This browser is not keeping the game. Save it to a file from the menu.'); }, 0);
+      unsaved = true;
+    }
   }
   function saved() {
     try { var d = JSON.parse(localStorage.getItem(STORE)); return d && d.v === 1 ? d : null; } catch (e) { return null; }
@@ -245,6 +253,7 @@
     S.players = list.map(function (p) {
       var q = keyed(L.newPlayer(String(p.name || '')), own(p.k));
       q.pronouns = String(p.pronouns || '');
+      q.note = String(p.note || '').slice(0, NOTE_MAX);
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
         .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k)); });
@@ -275,8 +284,12 @@
      as a character from another script could not come back. */
   var undos = [], redos = [], lastSnap = null;
   function forget() { undos = []; redos = []; lastSnap = null; }
+  /* Which side of the Grimoire is showing is not a step of the game: it
+     makes no undo step, and undo never turns the Town Square back into the
+     Grimoire in front of the players. */
+  function snap() { var d = gameData(); delete d.isPublic; return JSON.stringify(d); }
   function changed() {
-    var now = JSON.stringify(gameData());
+    var now = snap();
     if (lastSnap !== null && now !== lastSnap) {
       undos.push(lastSnap);
       if (undos.length > 100) undos.shift();
@@ -289,9 +302,11 @@
     if (!from.length) return;
     to.push(lastSnap);
     var d = JSON.parse(from.pop());
+    var view = S.isPublic;
     stopSweep(); pending = null; selection = null;
     adopt(d);
-    lastSnap = JSON.stringify(gameData());
+    S.isPublic = view;
+    lastSnap = snap();
     save(); draw();
   }
 
@@ -415,6 +430,9 @@
     vote: line('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="2.5"/>'),
     nominate: line('<path d="M3 16.5h8M4.5 13.5l7-7M7.5 5.5l3-3 5 5-3 3zM12.5 12.5l4.5 4.5"/>'),
     rename: line('<path d="M3 17l1-4L14 3l3 3L7 16zM12 5l3 3"/>'),
+    name: line('<rect x="2.5" y="5" width="15" height="10"/><path d="M6 10h8"/>'),
+    card: line('<rect x="3" y="4" width="14" height="12"/><path d="M6.5 8.5h7M6.5 11.5h4"/>'),
+    keys: line('<rect x="2" y="5" width="16" height="10"/><path d="M5 8h.01M8 8h.01M11 8h.01M14 8h.01M6 12h8"/>'),
     pronouns: line('<path d="M3 4h14v9H9l-4 3.5V13H3z"/>'),
     move: line('<path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/>'),
     swap: line('<path d="M3 7h13M12.5 3.5L16 7l-3.5 3.5M17 13H4M7.5 9.5L4 13l3.5 3.5"/>'),
@@ -909,6 +927,7 @@
         '<button type="button" class="gm-token" data-act="token" data-i="' + i + '" aria-label="' + label + '"' +
         (state.length ? ' title="' + state.join(', ') + '"' : '') + '>' + tokenHTML(p.role, !grim) +
         (S.marked === i ? '<span class="gm-badge gm-b-mark" data-key="mark">' + ICON.skull + '</span>' : '') +
+        (grim && p.note ? '<span class="gm-badge gm-b-note" data-key="note">' + MI.rename + '</span>' : '') +
         (S.nomination && S.votes[i] ? '<span class="gm-badge gm-b-hand" data-key="hand">' + ICON.hand + '</span>'
           : passed[i] && i !== S.nomination[1] ? '<span class="gm-badge gm-b-miss" data-key="miss">' + ICON.cross + '</span>' : '') +
         '</button>' +
@@ -1468,6 +1487,47 @@
       modalDone = resolve;
     });
   }
+  // The same with room to write: a note about a player.
+  function askLong(title, value) {
+    return new Promise(function (resolve) {
+      openModal(title, '<form class="gm-ask gm-askl" data-form="ask"><textarea rows="5" maxlength="' + NOTE_MAX + '" aria-label="' + esc(title) + '">' +
+        esc(value || '') + '</textarea><button type="submit" class="gm-btn gm-gold">Save</button></form>', 'gm-narrow');
+      modalDone = resolve;
+    });
+  }
+  /* A message to show one player: words, and up to three characters. It
+     is written in a window only the Storyteller sees, then shown large on a
+     dark card to hold up or hand over. Nothing of it is kept. */
+  var PHRASES = ['You are', 'You are now', 'You learn', 'This is the Demon', 'These are your Minions', 'These characters are not in play',
+    'This player is', 'You are good', 'You are evil', 'Yes', 'No', 'Did you nominate today?', 'Did you vote today?', 'Choose a player', 'Choose a character'];
+  var card = null;
+  function openCard() {
+    if (!card) card = { text: '', roles: [] };
+    openModal('Show a message', '<div class="gm-cardmk"><input type="text" class="gm-input" id="gm-cardtext" maxlength="120" placeholder="Message" aria-label="Message" autocomplete="off" value="' + esc(card.text) + '">' +
+      '<div class="gm-chips">' + PHRASES.map(function (t, k) { return '<button type="button" class="gm-chip" data-act="c-say" data-k="' + k + '">' + t + '</button>'; }).join('') +
+      [0, 1, 2, 3, 4, 5, 6].map(function (n) { return '<button type="button" class="gm-chip gm-num" data-act="c-num" data-k="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
+      '<div class="gm-cardroles">' + card.roles.map(function (r, k) {
+        return '<button type="button" class="gm-pick ' + teamClass(r) + '" data-act="c-unrole" data-k="' + k + '" title="Take off"><span class="gm-token gm-small">' + tokenHTML(r) + '</span><span>' + esc(r.name) + '</span></button>';
+      }).join('') + (card.roles.length < 3 ? btn('c-role', 'Add a character', 'gm-purple') : '') + '</div>' +
+      '<p class="gm-foot">' + btn('c-show', 'Show', 'gm-gold') + btn('c-clear', 'Clear') + '</p></div>');
+    $('gm-cardtext').addEventListener('input', function () { card.text = this.value; });
+    // On a phone the keyboard would cover the phrases: the box takes focus only when tapped.
+    if (!fine.matches) $('gm-cardtext').blur();
+  }
+  function showCard() {
+    var many = card.roles.length;
+    openModal('Message', '<button type="button" class="gm-card" data-act="c-back" aria-label="Back to the message">' +
+      (card.text ? '<span class="gm-cardsay' + (card.text.length < 5 ? ' gm-big' : '') + '" data-user-content>' + esc(card.text) + '</span>' : '') +
+      (many ? '<span class="gm-bluffshow">' + card.roles.map(function (r, i) {
+        return '<span style="--i:' + i + '"><span class="gm-token gm-show">' + tokenHTML(r) + '</span><b>' + esc(r.name) + '</b></span>';
+      }).join('') + '</span>' : '') + '</button>', 'gm-cardwin');
+  }
+  var KEYS = [['C', 'Characters'], ['F', 'First night'], ['O', 'Other nights'], ['B', 'Bluffs'], ['V', 'Grimoire or Town Square'], ['M', 'Show a message'],
+    ['T', 'Timer'], ['A', 'Add seat'], ['Ctrl Z', 'Undo'], ['Ctrl Y', 'Redo'], ['Esc', 'Close'], ['?', 'This list']];
+  function openKeys() {
+    openModal('Keyboard shortcuts', '<dl class="gm-keys">' + KEYS.map(function (k) { return '<dt><kbd>' + k[0] + '</kbd></dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>', 'gm-narrow');
+  }
+  var fine = matchMedia('(pointer: fine)');
   function sure(title, yes) {
     return new Promise(function (resolve) {
       openModal(title, '<div class="gm-ask">' + btn('yes', esc(yes), 'gm-gold') + btn('close', 'Cancel') + '</div>', 'gm-narrow');
@@ -1553,13 +1613,15 @@
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
+    if (grim && p.note) who += '<p class="gm-note" data-user-content>' + esc(p.note) + '</p>';
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
-        grim ? it('m-rem', 'rem', 'Add a reminder') : ''],
+        grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
+        grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
         p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
         !S.nomination && many ? it('m-nominate', 'nominate', 'Nominate') : ''],
-      [it('m-rename', 'rename', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
+      [it('m-rename', 'name', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
       [it('m-remove', 'remove', 'Remove seat', 'gm-danger')]
     ]), 'gm-narrow');
   }
@@ -1613,10 +1675,11 @@
     openModal('Grimoire', menuGroups([
       [it('scripts', 'script', 'Script: <span data-user-content>' + esc(script.name) + '</span>'), it('add', 'add', 'Add seat'),
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
-      [it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
+      [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
         S.history.length ? it('x-log', 'log', 'Vote log') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
-        n ? it('x-savefile', 'save', 'Save the game to a file') : '', it('x-loadfile', 'open', 'Open a game file')],
+        n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file')],
+      [fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
       [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
@@ -1678,6 +1741,7 @@
       var bits = [p.isDead ? (p.isVoteless ? 'dead, no vote' : 'dead, has vote') : 'alive'];
       if (grim && p.role) bits.unshift(p.role.name);
       if (grim && p.reminders.length) bits.push(p.reminders.map(function (r) { return r.name; }).join(', '));
+      if (grim && p.note) bits.push('note: ' + p.note.replace(/\s+/g, ' '));
       lines.push((i + 1) + '. ' + p.name + (S.marked === i ? ' [marked]' : '') + ' (' + bits.join('; ') + ')');
     });
     lines.push(t.alive + ' alive, ' + t.votes + ' votes, ' + Math.ceil(t.alive / 2) + ' to execute');
@@ -1704,7 +1768,7 @@
     if (pending) {
       var from = pending.from, kind = pending.kind;
       pending = null;
-      if (from === i) return changed();
+      if (from === i && kind !== 'nominate') return changed();
       if (kind === 'nominate') { S.nomination = [from, i]; S.votes = []; }
       if (kind === 'swap') {
         S.nomination = L.nominationAfterSwap(S.nomination, from, i);
@@ -1870,6 +1934,23 @@
     'm-nominate': function () { closeModal(); pending = { kind: 'nominate', from: target }; changed(); },
     'm-move': function () { closeModal(); pending = { kind: 'move', from: target }; changed(); },
     'm-swap': function () { closeModal(); pending = { kind: 'swap', from: target }; changed(); },
+    'm-note': function () {
+      var p = S.players[target];
+      askLong('Note on ' + p.name, p.note).then(function (text) { if (text !== null) { p.note = text.slice(0, NOTE_MAX); changed(); } });
+    },
+    'm-card': function () { openCard(); },
+    'c-say': function (el) { card.text = PHRASES[+el.dataset.k]; openCard(); },
+    'c-num': function (el) { card.text = /^(You learn|This player is)?$/.test(card.text) ? (card.text ? card.text + ' ' : '') + el.dataset.k : el.dataset.k; openCard(); },
+    'c-role': function () {
+      openPicker('Character to show', [{ label: 'This script', items: script.roles }, { label: 'Other Travellers', items: otherTravellers }],
+        function (r) { return pickHTML(r, 'c-pick'); }, roleText);
+    },
+    'c-pick': function (el) { var r = byId[el.dataset.id]; if (r && card.roles.length < 3) card.roles.push(r); openCard(); },
+    'c-unrole': function (el) { card.roles.splice(+el.dataset.k, 1); openCard(); },
+    'c-clear': function () { card = null; openCard(); },
+    'c-show': function () { if (card.text || card.roles.length) showCard(); },
+    'c-back': function () { openCard(); },
+    'x-keys': function () { openKeys(); },
     'm-rename': function () {
       var p = S.players[target];
       ask('Player name', p.name).then(function (name) { if (name) { p.name = name; changed(); } });
@@ -2115,7 +2196,7 @@
   document.addEventListener('submit', function (e) {
     if (!e.target.dataset || e.target.dataset.form !== 'ask') return;
     e.preventDefault();
-    var done = modalDone, text = e.target.querySelector('input').value.trim();
+    var done = modalDone, text = e.target.querySelector('input,textarea').value.trim();
     closeModal();
     if (done) done(text);
   });
@@ -2125,6 +2206,17 @@
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing && !$('gm-modal') && !$('gm-app').hidden) {
       var k = e.key.toLowerCase();
       if (k === 'z' || k === 'y') { e.preventDefault(); return (k === 'y' || e.shiftKey) ? ACT.redo() : ACT.undo(); }
+    }
+    if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing && !$('gm-modal') && !$('gm-app').hidden) {
+      var key = e.key.toLowerCase(), sheetOf = { c: 'chars', f: 'first', o: 'other' };
+      // The bluffs and a message are the Storyteller's: no key opens them in front of the town.
+      if (sheetOf[key]) return ACT.sheet({ dataset: { id: sheetOf[key] } });
+      if (key === 'b') { if (!S.isPublic) ACT.tray({ dataset: { id: 'bluffs' } }); return; }
+      if (key === 'm') { if (!S.isPublic) { e.preventDefault(); openCard(); } return; }
+      if (key === 'v') return ACT.view();
+      if (key === 't') return ACT['x-timer']();
+      if (key === 'a') { e.preventDefault(); return ACT.add(); }
+      if (key === '?') return openKeys();
     }
     if (e.key !== 'Escape') return;
     if ($('gm-modal')) return ACT.close();

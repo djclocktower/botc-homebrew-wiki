@@ -1,0 +1,93 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "custom",
+  "name": "Fixture Script",
+  "json": [
+   {
+    "id": "_meta",
+    "name": "Fixture Script",
+    "author": "Tests"
+   },
+   {
+    "id": "apothecary",
+    "name": "Apothecary",
+    "team": "townsfolk",
+    "ability": "Each night, choose a player: they are drunk until dusk.",
+    "otherNight": 12,
+    "otherNightReminder": "Choose a player.",
+    "reminders": [
+     "Drunk"
+    ]
+   },
+   {
+    "id": "blank",
+    "name": "Blank"
+   },
+   "imp",
+   "baron"
+  ]
+ },
+ "players": [
+  {
+   "k": 1,
+   "name": "Ash",
+   "pronouns": "",
+   "note": "",
+   "role": "x-apothecary",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 2,
+   "name": "Bee",
+   "pronouns": "",
+   "note": "",
+   "role": "x-blank",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 3,
+   "name": "Cy",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 4,
+   "name": "Dee",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 5,
+   "name": "Eli",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  }
+ ],
+ "bluffs": [],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": false,
+ "day": 0,
+ "numbers": true,
+ "nomination": null,
+ "votes": [],
+ "marked": -1,
+ "history": []
+}
