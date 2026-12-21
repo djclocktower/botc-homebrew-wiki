@@ -38,6 +38,16 @@
     return esc(s).replace(/\[\[([^\]\n]{1,160})\]\]/g, '<span class="tok">$1</span>');
   }
   function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+  // encodeURIComponent throws on half a surrogate pair, and one odd name must
+  // not take the whole page down.
+  function encURI(s) {
+    s = String(s);
+    try { return encodeURIComponent(s); } catch (e) {
+      return encodeURIComponent(s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+        function (m) { return m.length > 1 ? m : '\ufffd'; }));
+    }
+  }
+  function asList(v) { return Array.isArray(v) ? v : []; }
 
   var TEAMS = [
     ['townsfolk', 'Townsfolk'], ['outsider', 'Outsider'], ['minion', 'Minion'],
@@ -765,7 +775,7 @@
       var ma = manual[a.slug] != null ? manual[a.slug] : Infinity;
       var mb = manual[b.slug] != null ? manual[b.slug] : Infinity;
       if (ma !== mb) return ma - mb;
-      return (a.name || '').localeCompare(b.name || '');
+      return String(a.name || '').localeCompare(String(b.name || ''));
     });
   }
 
@@ -773,7 +783,7 @@
   function b64url(str) {
     var b64 = '';
     if (typeof btoa === 'function') {
-      b64 = btoa(unescape(encodeURIComponent(str)));
+      b64 = btoa(unescape(encURI(str)));
     } else if (typeof Buffer !== 'undefined') {
       b64 = Buffer.from(str, 'utf8').toString('base64');
     } else {
@@ -789,7 +799,7 @@
      Rows without one (the editors' live preview, a legacy import) get the
      bare URL, which still revalidates every time as it always did. */
   function artVer(c) {
-    return c && c.v ? '?v=' + encodeURIComponent(String(c.v)) : '';
+    return c && c.v ? '?v=' + encURI(String(c.v)) : '';
   }
   function artSrc(c, root) {
     if (c.art) return root + 'assets/' + c.art + artVer(c);
@@ -846,7 +856,7 @@
     return artSrc(c, root);
   }
   function charHref(c, root) {
-    var p = c.page || ('c/' + c.slug);
+    var p = String(c.page || ('c/' + c.slug));
     if (/^https?:/i.test(p)) return p;
     return root + p.replace(/\.html$/, '');
   }
@@ -863,7 +873,7 @@
     // An image picked in an editor and not uploaded yet (the live preview).
     if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(p)) return p;
     return root + 'assets/' + p + (version
-      ? (p.indexOf('?') === -1 ? '?' : '&') + 'v=' + encodeURIComponent(String(version)) : '');
+      ? (p.indexOf('?') === -1 ? '?' : '&') + 'v=' + encURI(String(version)) : '');
   }
   /* The srcset for a banner or logo: the browser-made WebP copies at the
      320/640/1280 slots (media/{slot}/{path}.webp, see assets/art-thumb.js).
@@ -876,9 +886,10 @@
      the three slots as they always were — the copies made before the
      no-enlarging rule really are those widths. */
   function responsiveAttrs(root, path, version, sizes, imageW) {
-    if (!/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(String(path || ''))) return '';
-    var encodedPath = path.split('/').map(encodeURIComponent).join('/');
-    var query = version ? '?v=' + encodeURIComponent(String(version)) : '';
+    path = String(path || '');
+    if (!/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(path)) return '';
+    var encodedPath = path.split('/').map(encURI).join('/');
+    var query = version ? '?v=' + encURI(String(version)) : '';
     var srcW = typeof imageW === 'number' ? imageW
       : (imageW && typeof imageW === 'object' ? Number(imageW[path]) : 0);
     srcW = srcW > 0 && srcW <= 20000 ? Math.round(srcW) : 0;
@@ -956,7 +967,7 @@
     var hasCurata = !!(c.curata || cls === 'curata');
     return ' data-team="' + esc(c.team || '') + '"' +
       ' data-tags="' + esc(c.tags || '') + '"' +
-      ' data-creator="' + esc((c.creator || '').trim()) + '"' +
+      ' data-creator="' + esc(String(c.creator || '').trim()) + '"' +
       ' data-name="' + esc(c.name || '') + '"' +
       // The set this character's own "Appears in" row names — the typed
       // line, else a collection that lists it by hand — for "Group: By
@@ -1071,7 +1082,7 @@
         '<h2 class="type-header' + teamCls(key) + '">' +
         // A renamed Other heading ("Spirit") is not the Other team page.
         (key === 'other' && label !== 'Other' ? esc(label)
-          : '<a class="team-header-link" href="' + esc(root) + 'team?t=' + encodeURIComponent(key) + '">' + esc(label) + '</a>') +
+          : '<a class="team-header-link" href="' + esc(root) + 'team?t=' + encURI(key) + '">' + esc(label) + '</a>') +
         ' <span class="coll-team-count">(' + grp.length + ')</span></h2>' +
         '<div class="type-rule"></div>' +
         '<div class="char-grid">' + grp.map(cardHTML).join('') + '</div></section>';
@@ -1098,7 +1109,8 @@
 
     var out = [], seen = Object.create(null);
     entries.forEach(function (c) {
-      (c.jinxes || []).forEach(function (j) {
+      asList(c.jinxes).forEach(function (j) {
+        if (!j) return;
         var t = resolve(j, root);
         if (!t.external) return;                 // a wiki pair, already listed
         var key = normJinxId(t.name);
@@ -1119,7 +1131,7 @@
      synopsis ('top'), or as a box in the sidebar under the information box
      ('side'). */
   function renderBootlegger(rules, side) {
-    var list = (rules || []).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
+    var list = asList(rules).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     if (!list.length) return '';
     var items = '<ul class="sv-boot-list">' + list.map(function (r) {
       return '<li>' + tok(r) + '</li>';
@@ -1164,7 +1176,7 @@
       // A jinx whose other half has left the roster simply stops applying.
       // Not an error, and the entry stays put in case it comes back.
       if (!a || !b || a === b) return;
-      out.push({ a: a, b: b, text: (j.text || '').trim(), custom: true });
+      out.push({ a: a, b: b, text: String(j.text || '').trim(), custom: true });
     });
     return out;
   }
@@ -1277,7 +1289,7 @@
     return keyed.sort(function (a, b) {
       return a.key - b.key || a.it.n - b.it.n ||
         (b.it.mark ? 1 : 0) - (a.it.mark ? 1 : 0) ||
-        (a.it.c.name || '').localeCompare(b.it.c.name || '');
+        String(a.it.c.name || '').localeCompare(String(b.it.c.name || ''));
     }).map(function (x) { return x.it; });
   }
 
@@ -1331,7 +1343,7 @@
       '<p class="sv-credits-sub">Creators with characters on this page</p>' +
       '<ul class="sv-credits-list">' + names.map(function (n) {
         var mf = dep('creatorMarkHTML'), mk = mf ? mf(n) : '';
-        return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +
+        return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
           (mk ? ' ' + mk : '') +
           ' <span class="sv-credits-count">(' + counts[n] + ')</span></li>';
       }).join('') + '</ul></div>';
@@ -1358,7 +1370,7 @@
       function (s) { return String(s || '').split(',').map(function (n) { return n.trim(); }).filter(Boolean); })(opts.author);
     var authorLink = authors.map(function (n) {
       var mk = typeof markFn === 'function' ? (markFn(n) || '') : '';
-      return '<a class="author-link" href="' + esc(root) + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +
+      return '<a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
         (mk ? ' ' + mk : '');
     }).join(', ');
     var rows = '';
@@ -1420,14 +1432,46 @@
   /* The id the exported JSON uses for a character, the same one buildSchema
      writes, so a jinx can point at it. */
   function exportId(c) {
-    var slugId = dep('slugId');
-    return c.jsonId || (slugId ? slugId(c.name) : String(c.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+    var slugId = dep('slugId') || function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+    return c.jsonId || slugId(c.name) || slugId(c.slug);
+  }
+  /* The ids of one export, which have to differ: the app tells characters
+     apart by them and nothing else. Two pages of one name on one roster are
+     ordinary here, so the first keeps the plain id and a later one takes its
+     identity (unique on the wiki), or a number after that. An official
+     character always keeps its own. Returns {of(c), changed(c), has(id)};
+     with no clash `of` is exportId and nothing is `changed`. */
+  function exportIds(entries) {
+    var taken = Object.create(null), bySlug = Object.create(null);
+    var list = asList(entries);
+    list.forEach(function (c) { if (c.official) taken[String(c.slug).replace(/^off-/, '')] = 1; });
+    list.forEach(function (c) {
+      if (c.official || !c.slug || bySlug[c.slug]) return;
+      var id = String(exportId(c)), use = id;
+      if (taken[use]) use = String(c.slug).toLowerCase().replace(/[^a-z0-9]/g, '') || id;
+      for (var n = 2; taken[use]; n++) use = id + n;
+      taken[use] = 1;
+      bySlug[c.slug] = { id: use, changed: use !== id };
+    });
+    function own(c) { return c.official ? null : bySlug[c.slug]; }
+    return {
+      of: function (c) { var o = own(c); return o && o.changed ? o.id : exportId(c); },
+      changed: function (c) { var o = own(c); return !!(o && o.changed); },
+      has: function (id) { return !!taken[id]; }
+    };
+  }
+  /* A character's jinx with somebody who is NOT on this roster, but whose id
+     belongs to a character who is: written out, the app would pair the two. */
+  function strayJinx(j, c, ids) {
+    var jid = dep('jinxExportId');
+    var id = jid && jid(j, c);
+    return !!id && ids.has(id);
   }
 
   /* Per-character jinx lists for the export, but ONLY for the characters this
      script's own jinx edits actually touch. Everyone else exports exactly what
      they always did. Returns null when the script has no jinx edits at all. */
-  function jinxExportMap(entries, edits) {
+  function jinxExportMap(entries, edits, ids) {
     edits = edits || {};
     var off = Array.isArray(edits.off) ? edits.off : [];
     var add = Array.isArray(edits.add) ? edits.add : [];
@@ -1450,8 +1494,8 @@
       // Jinxes this character carries with someone who is NOT on this script
       // stay exactly as written: they are part of the character, and this
       // script has no business editing them out of it.
-      var kept = (c.jinxes || []).filter(function (j) {
-        return !resolve(j, c);
+      var kept = asList(c.jinxes).filter(function (j) {
+        return j && !resolve(j, c) && !strayJinx(j, c, ids);
       }).map(function (j) {
         // The same id the character's own export would write for this jinx
         // (render.js jinxExportId), so the two cannot disagree.
@@ -1460,14 +1504,14 @@
       });
       final.forEach(function (j) {
         if (j.a !== c) return;
-        kept.push({ id: exportId(j.b), reason: j.text });
+        kept.push({ id: ids.of(j.b), reason: j.text });
       });
       // Only characters whose jinxes actually CHANGED go in the map. Switching
       // a jinx off touches both ends of the pair, but the text usually lives
       // on one of them, and forcing the other into the map would export an
       // official character as a full object, quietly replacing the app's own
       // copy of it to say nothing at all.
-      var before = JSON.stringify((c.jinxes || []).map(function (j) {
+      var before = JSON.stringify(asList(c.jinxes).filter(Boolean).map(function (j) {
         return [j.id || '', j.text || j.reason || ''];
       }));
       var after = JSON.stringify(kept.map(function (j) {
@@ -1492,12 +1536,12 @@
   var NIGHT_META = null;
   function setNightMeta(list) { NIGHT_META = Array.isArray(list) ? list : null; }
 
-  function nightSequences(entries, nightOrder) {
+  function nightSequences(entries, nightOrder, ids) {
     if (!nightOrder || (!(nightOrder.first || []).length && !(nightOrder.other || []).length)) return null;
     if (!NIGHT_META || !NIGHT_META.length) return null;
     var lists = nightItems(entries, nightOrder);
     function seq(which) {
-      return lists[which].map(function (it) { return it.mark || exportId(it.c); });
+      return lists[which].map(function (it) { return it.mark || ids.of(it.c); });
     }
     return { first: seq('first'), other: seq('other') };
   }
@@ -1570,10 +1614,11 @@
     if (bg) meta.background = exportImageURL(bg);
     if (sc.hideTitle) meta.hideTitle = true;
     if (sc.almanac) meta.almanac = sc.almanac;
-    var boot = (sc.bootlegger || []).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
+    var boot = asList(sc.bootlegger).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     if (boot.length) meta.bootlegger = boot;
 
-    var jinxMap = jinxExportMap(entries, sc.jinxEdits);
+    var ids = exportIds(entries);
+    var jinxMap = jinxExportMap(entries, sc.jinxEdits, ids);
     var resolver = dep('scriptJinxResolver');
     var resolve = resolver && resolver(entries);
     var arr = [meta];
@@ -1583,23 +1628,26 @@
       if (!buildSchema) return;
       var src = c;
       if (own) { src = {}; for (var k in c) src[k] = c[k]; src.jinxes = own.list; }
-      else if (resolve && c.jinxes && c.jinxes.length) {
+      else if (resolve && asList(c.jinxes).length) {
         // A jinx with another homebrew character on this script goes out
         // under the id THAT character exports as, or the app cannot pair them.
         src = {}; for (var k2 in c) src[k2] = c[k2];
-        src.jinxes = c.jinxes.map(function (j) {
+        src.jinxes = c.jinxes.filter(function (j) {
+          return j && (resolve(j, c) || !strayJinx(j, c, ids));
+        }).map(function (j) {
           var t = resolve(j, c);
-          return (t && t !== c && !t.official) ? { id: exportId(t), text: j.text || j.reason || '' } : j;
+          return (t && t !== c && !t.official) ? { id: ids.of(t), text: j.text || j.reason || '' } : j;
         });
       }
       var o = buildSchema(src);
+      if (ids.changed(c)) o.id = ids.of(c);
       // The script asked for its creators' marks on the names: the official
       // app prints names as text, so this is the mark's glyph.
       var nwm = sc.creatorMarks && dep('nameWithMarks');
       if (nwm && o && o.name) o.name = nwm(o.name, c.creator);
       arr.push(o);
     });
-    var seq = nightSequences(entries, sc.nightOrder);
+    var seq = nightSequences(entries, sc.nightOrder, ids);
     if (seq) { meta.firstNight = seq.first; meta.otherNight = seq.other; }
     // Last, so it reads as the script's footer and never joins a night list.
     if (opts.credits) arr.push(opts.credits);
@@ -1780,10 +1828,10 @@
       // button can just point at it. Works with no JavaScript, survives
       // "save link as", and cannot fail silently. See pageJsonResponse().
       { id: 'json-download', download: true,
-        href: root + 'api/page-json?type=script&slug=' + encodeURIComponent(sc.slug || ''),
+        href: root + 'api/page-json?type=script&slug=' + encURI(sc.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
       { href: root + 'script' + (share ? '?share=' + share : ''), label: 'Open in Script Builder' },
-      { href: root + 'tokens?script=' + encodeURIComponent(sc.slug || ''), label: 'Print Tokens' }
+      { href: root + 'tokens?script=' + encURI(sc.slug || ''), label: 'Print Tokens' }
     ];
     return renderPageBody({
       root: root, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
@@ -1812,9 +1860,9 @@
     // Browse/filter now lives on this page, so that action is gone.
     var actions = [
       { id: 'json-download', download: true,
-        href: root + 'api/page-json?type=collection&slug=' + encodeURIComponent(coll.id || coll.slug || ''),
+        href: root + 'api/page-json?type=collection&slug=' + encURI(coll.id || coll.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
-      { href: root + 'tokens?collection=' + encodeURIComponent(coll.slug || coll.id || ''), label: 'Print Tokens' }
+      { href: root + 'tokens?collection=' + encURI(coll.slug || coll.id || ''), label: 'Print Tokens' }
     ];
     return renderCollectionBody({
       root: root, name: name, header: coll.header, logo: coll.logo, artVersion: coll.v, imageW: coll.imageW,

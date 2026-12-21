@@ -1133,16 +1133,6 @@
         <div id="offc-list"></div>
         <div class="toast" id="offc-toast"></div>
       </section>
-      <section class="panel">
-        <h3>Clean up Odyssey text <span class="count-pill" id="odyc-count"></span></h3>
-        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          One-time tidy of the 119 Odyssey almanacs: removes the translation's em dashes (commas instead) and rewrites he/him/his and she/her to they/them/their. Character abilities are never touched, and the flavour quotes keep their wording apart from the dashes. Every page it edits is saved to revisions first. Check first, then run.
-        </p>
-        <button type="button" class="small-btn" id="odyc-check">Check what will change</button>
-        <button type="button" class="small-btn alt" id="odyc-run" style="display:none">Clean them up</button>
-        <div id="odyc-list"></div>
-        <div class="toast" id="odyc-toast"></div>
-      </section>
       </div>
     </div>
   </main>
@@ -1449,6 +1439,30 @@
         '</div>';
       });
     }
+    /* A reply being written survives the list being redrawn: resolving one
+       row used to throw away what was typed in another. The panel (and the
+       open conversation) is moved into the new row, images and all. */
+    function keepOpenRows(box, redraw){
+      var kept = [].map.call(box.querySelectorAll('.adm-row'), function(row){
+        var panel = row.querySelector('.adm-reply');
+        return {
+          id: row.getAttribute('data-msg-id'),
+          panel: panel && !panel.hidden ? panel : null,
+          thread: String(msgOpenId) === row.getAttribute('data-msg-id') ? row.querySelector('.adm-thread-slot') : null
+        };
+      }).filter(function(k){ return k.panel || k.thread; });
+      redraw();
+      kept.forEach(function(k){
+        var row = box.querySelector('.adm-row[data-msg-id="' + k.id + '"]');
+        if (!row) { if (k.thread) msgOpenId = null; return; }
+        var now = row.querySelector('.adm-reply');
+        if (k.thread) row.querySelector('.adm-thread-slot').replaceWith(k.thread);
+        if (k.panel && now) {
+          now.replaceWith(k.panel);
+          row.querySelector('[data-msg-act="reply-open"]').style.display = 'none';
+        }
+      });
+    }
     function loadMessages(){
       var all = $('msg-show-all').checked;
       getJSON('/api/admin/messages?status=' + (all ? 'all' : 'open')).then(function(d){
@@ -1459,7 +1473,7 @@
           box.innerHTML = '<p class="note">' + (all ? 'No messages yet.' : 'No open messages — inbox zero!') + '</p>';
           return;
         }
-        box.innerHTML = d.messages.map(function(m){
+        keepOpenRows(box, function(){ box.innerHTML = d.messages.map(function(m){
           var resolved = m.status === 'resolved';
           // The reply goes into a thread the member owns, so it can only go to
           // a message that has an account behind it. The account page's
@@ -1514,7 +1528,7 @@
                 '</div>'
               : '') +
             '</div>';
-        }).join('');
+        }).join(''); });
       });
     }
     $('msg-show-all').addEventListener('change', loadMessages);
@@ -1563,7 +1577,7 @@
         if (att && att.busy()) { alert('Wait for the image to finish uploading.'); return; }
         btn.disabled = true;
         postJSON('/api/admin/message', { id: id, action: 'reply', body: body, images: imgs }).then(function(res){
-          if (res.body && res.body.ok) { msgOpenId = null; loadMessages(); }
+          if (res.body && res.body.ok) { panel.hidden = true; msgOpenId = null; loadMessages(); }
           else { btn.disabled = false; alert((res.body && res.body.error) || 'Failed to send the reply.'); }
         });
         return;
@@ -1804,7 +1818,7 @@
           }
         } else {
           btn.disabled = false;
-          status.textContent = '✗ ' + ((res.body && res.body.error) || 'failed');
+          status.textContent = 'Failed: ' + ((res.body && res.body.error) || 'try again.');
           status.style.color = '#9A0D12';
         }
       });
@@ -1896,7 +1910,7 @@
               '<span class="dim">on <a href="' + esc(pubUrl(c.entity_type, c.slug)) + '" target="_blank">' +
                 esc(c.entity_type) + '/' + esc(c.slug) + '</a> · ' + esc(String(c.ts || '').slice(0, 16)) +
                 (c.parent_id ? ' · reply to #' + c.parent_id : '') +
-                (c.pinned ? ' · 📌 pinned' : '') +
+                (c.pinned ? ' · pinned' : '') +
                 (c.reports ? ' · ' + c.reports + ' report' + (c.reports === 1 ? '' : 's') : '') +
                 (c.status === 'removed' ? ' · removed by ' + esc(c.removed_by || 'admin') : '') +
                 // 'hidden' = went down with its parent rather than being
@@ -2646,40 +2660,6 @@
       });
     });
 
-    /* ---- Odyssey text cleanup (one-time; remove with the card above) ---- */
-    $('odyc-check').addEventListener('click', function(){
-      var btn = this; btn.disabled = true;
-      $('odyc-list').innerHTML = '<p class="note">Checking…</p>';
-      postJSON('/api/admin/cleanup-odyssey', { dryRun: true }).then(function(res){
-        btn.disabled = false;
-        var d = res.body || {};
-        if (!d.ok) { $('odyc-list').innerHTML = '<p class="note">' + esc(d.error || 'Check failed.') + '</p>'; return; }
-        $('odyc-count').textContent = d.pages + ' pages';
-        var msg = '<p class="note">' + d.pages + ' of ' + d.scanned + ' pages would change, ' +
-          d.fields + ' blocks of text in total.';
-        if (d.flags && d.flags.length) {
-          msg += '<br><strong>' + d.flags.length + ' flagged — nothing will run until these are sorted:</strong><br>' +
-            d.flags.slice(0, 20).map(function(f){ return esc(f.slug + ' · ' + f.field + ' · ' + f.flag); }).join('<br>');
-        } else {
-          msg += ' No problems flagged.';
-          $('odyc-run').style.display = '';
-        }
-        $('odyc-list').innerHTML = msg + '</p>';
-      });
-    });
-    $('odyc-run').addEventListener('click', function(){
-      if (!confirm('Clean up the text on all 119 Odyssey pages?\n\nEvery page it edits is saved to revisions first, so any of them can be rolled back.')) return;
-      var btn = this; btn.disabled = true;
-      setToast('odyc-toast', true, 'Cleaning up… this takes a few seconds.');
-      postJSON('/api/admin/cleanup-odyssey', { dryRun: false }).then(function(res){
-        btn.disabled = false;
-        var d = res.body || {};
-        if (!d.ok) { setToast('odyc-toast', false, d.error || 'Cleanup failed.'); return; }
-        setToast('odyc-toast', true, d.pages + ' pages cleaned, ' + d.fields + ' blocks of text rewritten.');
-        loadActivity(true);
-      });
-    });
-
     /* ---- send a page to drafts, with a reason ----
        The difference from a plain unpublish is the message: the creator is
        told what is wrong, in the notification channel the site already has,
@@ -2960,7 +2940,7 @@
         btn.disabled = false;
         if (!d || d.error) { box.innerHTML = '<p class="note">' + esc((d && d.error) || 'Check failed.') + '</p>'; return; }
         var colour = d.ok ? '#3a7a4a' : (d.inconclusive ? '#8a6310' : '#9a2c2c');
-        var mark = d.ok ? '✓ ' : (d.inconclusive ? '? ' : '✕ ');
+        var mark = d.inconclusive ? '? ' : '<span class="ico ico-' + (d.ok ? 'check' : 'x') + '" aria-hidden="true"></span> ';
         var bits = ['<div class="adm-row"><span class="grow" style="color:' + colour + ';font-weight:700">' +
           mark + esc(d.status) + '</span></div>'];
         // The callback URL gets its own line: it has to be compared with the
@@ -3023,11 +3003,11 @@
         remove: missing
       }).then(function(res){
         if (res.body && res.body.ok) {
-          status.textContent = '✓ cleaned'; status.style.color = '#1c5429';
+          status.textContent = 'Cleaned'; status.style.color = '#1c5429';
           btn.style.display = 'none';
         } else {
           btn.disabled = false;
-          status.textContent = '✗ ' + ((res.body && res.body.error) || 'failed');
+          status.textContent = 'Failed: ' + ((res.body && res.body.error) || 'try again.');
           status.style.color = '#9A0D12';
         }
       });
@@ -3352,19 +3332,19 @@
       }).then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); })
         .then(function(res){
           if (res.status === 200 && res.body.ok) {
-            status.textContent = '✓ rolled back'; status.style.color = '#1c5429';
+            status.textContent = 'Rolled back'; status.style.color = '#1c5429';
             $('rb-toast').className = 'toast ok';
             $('rb-toast').textContent = 'Page rolled back. The version it replaced is now at the top of the history.';
             loadRevisions();
             loadActivity(true);
           } else {
             btn.disabled = false;
-            status.textContent = '✗ ' + ((res.body && res.body.error) || 'failed');
+            status.textContent = 'Failed: ' + ((res.body && res.body.error) || 'try again.');
             status.style.color = '#9A0D12';
           }
         }).catch(function(err){
           btn.disabled = false;
-          status.textContent = '✗ ' + err.message; status.style.color = '#9A0D12';
+          status.textContent = 'Failed: ' + err.message; status.style.color = '#9A0D12';
         });
     });
 
@@ -3516,15 +3496,15 @@
       }).then(function(r){ return r.json(); }).then(function(res){
         btn.disabled = false;
         if (res && res.ok){
-          status.textContent = uname ? '✓ ' + uname + ownerSpread(res) : '✓ cleared';
+          status.textContent = uname ? 'Assigned to ' + uname + ownerSpread(res) : 'Cleared';
           status.style.color = '#1c5429';
           if (uname){ setTimeout(function(){ row.style.opacity = '.5'; }, 300); }
         } else {
-          status.textContent = '✗ ' + ((res && res.error) || 'failed');
+          status.textContent = 'Failed: ' + ((res && res.error) || 'try again.');
           status.style.color = '#9A0D12';
         }
       }).catch(function(err){
-        btn.disabled = false; status.textContent = '✗ ' + err.message; status.style.color = '#9A0D12';
+        btn.disabled = false; status.textContent = 'Failed: ' + err.message; status.style.color = '#9A0D12';
       });
     });
 
@@ -3619,7 +3599,7 @@
       }).join('');
     }
     document.addEventListener('click', function(e){
-      var btn = e.target.closest && e.target.closest('.del-btn');
+      var btn = e.target.closest && e.target.closest('.del-btn[data-act]');
       if (!btn) return;
       var row = btn.closest('.del-row');
       var type = row.getAttribute('data-type');
@@ -3642,18 +3622,18 @@
       }).then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); })
         .then(function(res){
           if (res.status === 200 && res.body.ok) {
-            status.textContent = act === 'restore' ? '✓ restored' : '✓ purged';
+            status.textContent = act === 'restore' ? 'Restored' : 'Purged';
             status.style.color = '#1c5429';
             row.style.transition = 'opacity .3s'; row.style.opacity = '.4';
             setTimeout(loadDashboard, 700);
           } else {
             for (var j = 0; j < buttons.length; j++) buttons[j].disabled = false;
-            status.textContent = '✗ ' + ((res.body && res.body.error) || 'failed');
+            status.textContent = 'Failed: ' + ((res.body && res.body.error) || 'try again.');
             status.style.color = '#9A0D12';
           }
         }).catch(function(err){
           for (var k = 0; k < buttons.length; k++) buttons[k].disabled = false;
-          status.textContent = '✗ ' + err.message; status.style.color = '#9A0D12';
+          status.textContent = 'Failed: ' + err.message; status.style.color = '#9A0D12';
         });
     });
 

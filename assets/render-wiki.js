@@ -189,7 +189,6 @@
 
   /* Placeholders use NUL, which a <textarea> cannot produce, so they can
      never collide with something the writer actually typed. */
-  var CODE_MARK = '\u0000c';
   var TOC_MARK = '\u0000toc\u0000';
 
   /* A bare domain typed without a scheme: 'example.com',
@@ -240,6 +239,8 @@
      attribute. max-width: 100% in styles.css still caps it, so |900 on a
      phone fills the column instead of running off the side. */
   var IMG_OPT_RE = '((?:\\|[A-Za-z0-9.%]{1,8}){0,3})';
+  // The address itself: no brackets, no bar, no space, no placeholder.
+  var IMG_SRC_RE = '([^)\\s|\\[\\]\\u0000]{1,400})';
   var IMG_SIZES = { small: '200px', medium: '350px', large: '550px' };
   function imgOptions(raw) {
     var o = { align: '', width: '' };
@@ -412,8 +413,18 @@
     tags.close = open.reverse().map(function (n) { return '</' + n + '>'; }).join('');
     return out;
   }
+  /* Every tag the engine writes goes behind the same placeholder and comes
+     back only here, at the very end: no mark is ever looked for inside a
+     finished tag, so nothing a writer types can land in its attributes. An
+     attribute's own value never carries a placeholder (addresses refuse NUL,
+     an alt text has them taken out), so one pass puts everything back. */
+  var HELD_RE = /\u0000h(\d+)\u0000/g;
+  function hold(html, tags) {
+    tags.push(html);
+    return TAG_MARK + (tags.length - 1) + '\u0000';
+  }
   function restoreTags(s, tags) {
-    return s.replace(/\u0000h(\d+)\u0000/g, function (m, i) { return tags[+i]; }) + tags.close;
+    return s.replace(HELD_RE, function (m, i) { return tags[+i]; });
   }
 
   /* MediaWiki's apostrophe marks: '''''bold italic''''', '''bold''', ''italic''. */
@@ -435,28 +446,33 @@
     var linksOnly = opts.marks === 'links';
     var tags = [];
     var out = stashTags(text, tags, !linksOnly);
+    // `body` inside a held pair of tags; the body stays open to later marks.
+    function wrap(open, body, close) { return hold(open, tags) + body + hold(close, tags); }
+    function done(s) { return restoreTags(s, tags) + tags.close; }
 
-    // `code` — stashed behind a placeholder so **bold** inside it stays literal
-    var codes = [];
+    // `code` — held whole, so **bold** inside it stays literal
+    var codeText = {};
     if (!linksOnly) {
       out = out.replace(/`([^`\n]{1,300})`/g, function (m, code) {
-        codes.push('<code class="wiki-code">' + code + '</code>');
-        return CODE_MARK + (codes.length - 1) + '\u0000';
+        codeText[tags.length] = code.replace(HELD_RE, '');
+        return hold('<code class="wiki-code">' + restoreTags(code, tags) + '</code>', tags);
       });
 
       // ![caption](src) inline — only reached when an image is not on its own
       // line; block images are handled in renderBody.
-      out = out.replace(new RegExp('!\\[([^\\]\\n]{0,160})\\]\\(([^)\\s|]{1,400})' + IMG_OPT_RE + '\\)', 'g'),
+      out = out.replace(new RegExp('!\\[([^\\]\\n]{0,160})\\]\\(' + IMG_SRC_RE + IMG_OPT_RE + '\\)', 'g'),
         function (m, alt, src, extra) {
           var url = safeImg(src.replace(/&amp;/g, '&'), root);
           if (!url) return alt;
-          return '<img class="wiki-inline-img" src="' + esc(url) + '" alt="' + alt + '"' +
-            imgStyle(imgOptions(extra)) + ' loading="lazy" decoding="async">';
+          // An alt is plain text: a typed tag goes, a code span keeps its words.
+          alt = alt.replace(HELD_RE, function (x, n) { return codeText[n] || ''; });
+          return hold('<img class="wiki-inline-img" src="' + esc(url) + '" alt="' + alt + '"' +
+            imgStyle(imgOptions(extra)) + ' loading="lazy" decoding="async">', tags);
         });
     }
 
     // [label](href)
-    out = out.replace(/\[([^\]\n]{1,160})\]\(([^)\s{}\u0000]{1,500})\)/g, function (m, label, href) {
+    out = out.replace(/\[([^\]\n]{1,160})\]\(([^)\s{}\[\]\u0000]{1,500})\)/g, function (m, label, href) {
       // esc() already ran, so &amp; inside a URL has to be put back.
       var url = safeHref(href.replace(/&amp;/g, '&'));
       if (!url) return label;
@@ -468,17 +484,15 @@
       // top-level page and pointed into nowhere from /c/{set}/{character},
       // /s/, /p/ and /news/.
       if (!external && !/^[#/]/.test(url) && !/^mailto:/i.test(url)) url = root + url;
-      return '<a href="' + esc(url) + '"' +
-        (external ? ' target="_blank" rel="noopener noreferrer"' : '') +
-        '>' + label + '</a>';
+      return wrap('<a href="' + esc(url) + '"' +
+        (external ? ' target="_blank" rel="noopener noreferrer"' : '') + '>', label, '</a>');
     });
 
     // [https://example.com label] — MediaWiki's external link
     out = out.replace(MW_LINK_RE, function (m, href, label) {
       var url = safeHref(href.replace(/&amp;/g, '&'));
       if (!url) return m;
-      return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' +
-        (label || href) + '</a>';
+      return wrap('<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">', label || href, '</a>');
     });
 
     // [[Character Name]] / [[Character Name|label]] — one of THIS character's
@@ -491,7 +505,7 @@
       // esc() has already run, so the name is matched on what the writer
       // TYPED: keyed on the escaped text, [[Tea & Crumpets]] looked for
       // "teaampcrumpets" and never linked.
-      target = unesc(target);
+      target = unesc(target.replace(HELD_RE, ''));
       var key = normName(target);
       // An ALL-CAPS target is a reminder token wherever it appears — that is
       // how the official almanacs write reminder text, and the per-character
@@ -504,53 +518,54 @@
       // No letters at all ([[1]], [[2]]) is a number token, never a name: the
       // Deliverer's identity is "-2", which keys as "2", so every [[2]] on the
       // wiki linked to it.
-      if (isReminderToken(key) || allCaps || !/\p{L}/u.test(target)) return '<span class="tok">' + shown + '</span>';
+      if (isReminderToken(key) || allCaps || !/\p{L}/u.test(target)) return wrap('<span class="tok">', shown, '</span>');
       var official = own(officialNames, key) ? officialNames[key] : '';
       if (official) {
-        return '<a class="wiki-charlink wiki-charlink-off" href="' +
-          esc(officialWikiHref(official)) + '" target="_blank" rel="noopener noreferrer">' +
-          shown + '</a>';
+        return wrap('<a class="wiki-charlink wiki-charlink-off" href="' +
+          esc(officialWikiHref(official)) + '" target="_blank" rel="noopener noreferrer">', shown, '</a>');
       }
       var slug = own(charLinks, key) ? charLinks[key] : '';
-      if (!slug || typeof slug !== 'string') return '<span class="tok">' + shown + '</span>';
-      return '<a class="wiki-charlink" href="' + esc(root + 'c/' + slug) + '">' + shown + '</a>';
+      if (!slug || typeof slug !== 'string') return wrap('<span class="tok">', shown, '</span>');
+      return wrap('<a class="wiki-charlink" href="' + esc(root + 'c/' + slug) + '">', shown, '</a>');
     });
 
     // {{drop|T}} — before the colour marks, so {{red|{{drop|T}}}} works.
-    out = out.replace(DROP_RE, '<span class="dropcap">$1</span>');
+    out = out.replace(DROP_RE, function (m, ch) { return wrap('<span class="dropcap">', ch, '</span>'); });
 
     // {{i|text}}, first pass — so {{red|{{i|Imp}}}} hands the colour a
     // brace-free body.
-    out = out.replace(EM_RE, '<em>$1</em>');
+    function em(m, body) { return wrap('<em>', body, '</em>'); }
+    function strong(m, body) { return wrap('<strong>', body, '</strong>'); }
+    out = out.replace(EM_RE, em);
 
     // {{red|Imp}} / {{blue|Undertaker}} / the per-team marks
     out = out.replace(COLOR_RE, function (m, kind, body) {
-      return '<span class="' + COLOR_CLASS[kind.toLowerCase()] + '">' + body + '</span>';
+      return wrap('<span class="' + COLOR_CLASS[kind.toLowerCase()] + '">', body, '</span>');
     });
 
     // {{i|text}}, second pass — so {{i|{{red|Imp}}}} works too (the colour
     // mark has consumed its braces by now).
-    out = out.replace(EM_RE, '<em>$1</em>');
+    out = out.replace(EM_RE, em);
 
     // **bold** is in links mode too: it takes a DOUBLED pair, which the
     // "Each night*" convention's lone asterisks can never form, so unlike
     // *italic* it cannot fire on prose nobody marked up.
-    out = out.replace(/\*\*([^*\n]{1,300})\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/\*\*([^*\n]{1,300})\*\*/g, strong);
 
     // '''bold''' / ''italic'' — MediaWiki's apostrophes. In links mode too:
     // a doubled apostrophe is never ordinary prose.
-    out = out.replace(MW_BI_RE, '<strong><em>$1</em></strong>')
-      .replace(MW_B_RE, '<strong>$1</strong>')
-      .replace(MW_I_RE, '<em>$1</em>');
+    out = out.replace(MW_BI_RE, function (m, body) { return wrap('<strong><em>', body, '</em></strong>'); })
+      .replace(MW_B_RE, strong)
+      .replace(MW_I_RE, em);
 
     // Nothing below this line is offered in links mode: every one of these
     // marks can be typed by accident in ordinary character prose.
-    if (linksOnly) return restoreTags(out, tags);
+    if (linksOnly) return done(out);
 
-    out = out.replace(/~~([^~\n]{1,200})~~/g, '<s>$1</s>');
-    out = out.replace(/(^|[^*])\*([^*\n]{1,300})\*(?!\*)/g, '$1<em>$2</em>');
+    out = out.replace(/~~([^~\n]{1,200})~~/g, function (m, body) { return wrap('<s>', body, '</s>'); });
+    out = out.replace(/(^|[^*])\*([^*\n]{1,300})\*(?!\*)/g, function (m, pre, body) { return pre + em(m, body); });
 
-    return restoreTags(out.replace(/\u0000c(\d+)\u0000/g, function (m, i) { return codes[+i]; }), tags);
+    return done(out);
   }
 
   /* ── the marks, taken back out ──
@@ -579,7 +594,7 @@
       .replace(EM_RE, '$1')
       .replace(/\[\[([^\]|\n]{1,80})(?:\|([^\]\n]{1,80}))?\]\]/g,
         function (m, target, label) { return (label != null && label !== '') ? label : target; })
-      .replace(/!?\[([^\]\n]{1,160})\]\(([^)\s{}\u0000]{1,500})\)/g, '$1')
+      .replace(/!?\[([^\]\n]{1,160})\]\(([^)\s{}\[\]\u0000]{1,500})\)/g, '$1')
       .replace(/\*\*([^*\n]{1,300})\*\*/g, '$1')
       .replace(/~~([^~\n]{1,200})~~/g, '$1')
       .replace(/`([^`\n]{1,300})`/g, '$1');
@@ -684,7 +699,7 @@
   }
 
   function imageBlock(line, opts) {
-    var m = line.match(new RegExp('^!\\[([^\\]\\n]{0,160})\\]\\(([^)\\s|]{1,400})' + IMG_OPT_RE + '\\)\\s*$'));
+    var m = line.match(new RegExp('^!\\[([^\\]\\n]{0,160})\\]\\(' + IMG_SRC_RE + IMG_OPT_RE + '\\)\\s*$'));
     if (!m) return null;
     var url = safeImg(m[2], (opts && opts.linkRoot) || '');
     if (!url) return '';
@@ -904,6 +919,7 @@
       if (line.indexOf(':::') === 0 || line.charAt(0) === '|') continue;
       if (/^\[toc\]$/i.test(line)) continue;
       line = line.replace(/^#{1,4}\s+/, '')
+        .replace(/^(={2,5})\s*(.+?)\s*\1$/, '$2')
         .replace(/^[-*]\s+/, '')
         .replace(/^\d+[.)]\s+/, '')
         .replace(/^(?:>\s?)+/, '');

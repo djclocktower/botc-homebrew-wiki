@@ -104,7 +104,7 @@
   // Callers from before the direction box passed the direction inside the
   // sort ('name-desc'); read those as the two halves they now are.
   var LEGACY_SORT = { 'name-asc': ['name', 'asc'], 'name-desc': ['name', 'desc'] };
-  function cmpName(a, b) { return (a.name || '').localeCompare(b.name || ''); }
+  function cmpName(a, b) { return String(a.name || '').localeCompare(String(b.name || '')); }
   // Rows read off cards already drawn (card-filters.js) carry their own flags.
   function partialOf(c) { return c._partial != null ? c._partial : dep('isPartial')(c); }
   function curataOf(c) { return c._curata != null ? c._curata : dep('isCurata')(c); }
@@ -114,9 +114,21 @@
     return String(s == null ? '' : s).replace(/&/g, '&amp;')
       .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  function splitTags(c) { return (c.tags || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
+  function splitTags(c) { return String(c.tags || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
   function titleCase(s) { return String(s || '').trim().toLowerCase().replace(/(^|[\s\-\/])[a-z]/g, function (m) { return m.toUpperCase(); }); }
   function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+  // norm() for telling two set NAMES apart: it keeps every script's letters,
+  // or every set named in Chinese would be the same empty key.
+  function setNameKey(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || String(s || ''); }
+  // encodeURIComponent throws on half a surrogate pair, and one odd name must
+  // not take the whole list down.
+  function encURI(s) {
+    s = String(s);
+    try { return encodeURIComponent(s); } catch (e) {
+      return encodeURIComponent(s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+        function (m) { return m.length > 1 ? m : '\ufffd'; }));
+    }
+  }
 
   // Hybrid membership: a character belongs if its "Appears in" matches a
   // collection's match[] OR it's explicitly in include[], minus exclude[].
@@ -149,7 +161,7 @@
   // PageRender.thumbSrc(); a remote `image` or a missing icon falls back.
   function thumb(c) {
     if (c.official) return 'assets/icons-sm/' + norm(c.id) + '.webp';
-    var ver = c.v ? '?v=' + encodeURIComponent(String(c.v)) : '';
+    var ver = c.v ? '?v=' + encURI(String(c.v)) : '';
     if (c.art && /^art\/[^/]+$/.test(c.art)) return 'assets/thumb/' + c.art.slice(4) + '.webp' + ver;
     if (c.art) return 'assets/' + c.art + ver;
     if (typeof c.image === 'string' && c.image) return c.image;
@@ -431,7 +443,7 @@
     if (st.sort === 'name') out.sort(function (a, b) { return flip * cmpName(a, b); });
     else if (st.sort === 'ability') out.sort(function (a, b) {
       // Ties (and every blank ability) fall back to the name, A–Z.
-      return flip * ((a.ability || '').length - (b.ability || '').length) || cmpName(a, b);
+      return flip * (String(a.ability || '').length - String(b.ability || '').length) || cmpName(a, b);
     });
     else if (st.sort === 'sao' && dep('saoCompare')) out.sort(function (a, b) { return flip * dep('saoCompare')(a, b); });
     else if (st.sort === 'page' || st.sort === 'relevance') { if (st.sort === 'page' && flip < 0) out.reverse(); }
@@ -794,8 +806,8 @@
   function makeSetOf(collections, scripts) {
     var colls = (collections || []).filter(function (c) { return c && !c.standalone; });
     var scs = scripts || [];
-    function collRef(c) { return { key: 'c:' + (c.id || c.slug), name: c.displayName || c.slug, href: 'collection/' + encodeURIComponent(c.id || c.slug) }; }
-    function scriptRef(s) { return { key: 's:' + s.slug, name: s.name || s.slug, href: 's/' + encodeURIComponent(s.slug) }; }
+    function collRef(c) { return { key: 'c:' + (c.id || c.slug), name: c.displayName || c.slug, href: 'collection/' + encURI(c.id || c.slug) }; }
+    function scriptRef(s) { return { key: 's:' + s.slug, name: s.name || s.slug, href: 's/' + encURI(s.slug) }; }
     // Keyed by set names people typed: no prototype, or a set called
     // "Constructor" would find Object's own and never be registered.
     var collByKey = Object.create(null), scriptByKey = Object.create(null),
@@ -818,10 +830,10 @@
         if (hit && (hit.exclude || []).indexOf(c.slug) === -1) return collRef(hit);
       }
       for (i = 0; i < segs.length; i++) { hit = scriptByKey[norm(segs[i])]; if (hit) return scriptRef(hit); }
-      if (segs.length) return { key: 't:' + norm(segs[0]), name: segs[0], href: '' };
+      if (segs.length) return { key: 't:' + setNameKey(segs[0]), name: segs[0], href: '' };
       var from = (c.appearsInFrom || [])[0];
       if (from && collById[from.id]) return collRef(collById[from.id]);
-      if (from && from.name) return { key: 'c:' + (from.id || norm(from.name)), name: from.name, href: from.id ? 'collection/' + encodeURIComponent(from.id) : '' };
+      if (from && from.name) return { key: 'c:' + (from.id || setNameKey(from.name)), name: from.name, href: from.id ? 'collection/' + encURI(from.id) : '' };
       for (i = 0; i < colls.length; i++) {
         if ((colls[i].include || []).indexOf(c.slug) !== -1 && (colls[i].exclude || []).indexOf(c.slug) === -1) return collRef(colls[i]);
       }
@@ -839,7 +851,7 @@
       if (!by[k.key]) { by[k.key] = { name: k.name, href: k.href, items: [] }; keys.push(k.key); }
       by[k.key].items.push(c);
     });
-    keys.sort(function (a, b) { return by[a].name.localeCompare(by[b].name, undefined, { sensitivity: 'base' }); });
+    keys.sort(function (a, b) { return String(by[a].name).localeCompare(String(by[b].name), undefined, { sensitivity: 'base' }); });
     var secs = keys.map(function (k) { return by[k]; });
     if (none.length) secs.push({ name: '', items: none });
     return secs.map(function (sec, i) {
@@ -869,7 +881,7 @@
     if (group === 'author') {
       var html2 = bucketSections(list, function (c) {
         var first = splitCreators(c.creator)[0];
-        return first ? { key: first.toLowerCase(), name: first, href: 'author?a=' + encodeURIComponent(first) } : null;
+        return first ? { key: first.toLowerCase(), name: first, href: 'author?a=' + encURI(first) } : null;
       }, groups, 'No creator listed');
       return { html: html2, groups: groups };
     }
@@ -959,7 +971,7 @@
 
   var api = {
     mount: mount, card: card, thumb: thumb, makeSourceOf: makeSourceOf, makeSetOf: makeSetOf, sections: sections,
-    inCollection: inCollection, norm: norm, TEAMS: TEAMS, TEAM_LABEL: TEAM_LABEL, GOOD: GOOD,
+    inCollection: inCollection, norm: norm, encURI: encURI, TEAMS: TEAMS, TEAM_LABEL: TEAM_LABEL, GOOD: GOOD,
     // Shared with the Worker's first-screen render (worker/list-pages.js).
     init: init, config: config, blankState: blankState, applyState: applyState,
     barModel: barModel, barHTML: barHTML, creatorListHTML: creatorListHTML,

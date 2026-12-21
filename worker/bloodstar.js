@@ -562,7 +562,8 @@ const TEAM_ALIAS = {
   traveller: 'traveller', traveler: 'traveller', fabled: 'fabled', loric: 'loric', other: 'other'
 };
 function normTeam(t) {
-  return TEAM_ALIAS[String(t || '').toLowerCase().trim()] || '';
+  const k = String(t || '').toLowerCase().trim();
+  return Object.hasOwn(TEAM_ALIAS, k) ? TEAM_ALIAS[k] : '';
 }
 
 /* "The Chambermaid was created by The Pandemonium Institute." — Bloodstar
@@ -601,7 +602,18 @@ export function buildBundle(scriptJson, almanac, source, official) {
   let meta = { name: '', author: '', logo: '', almanac: '' };
   const characters = [];
   const jinxes = [];
-  const seen = new Set();
+  // id -> what the rows carrying it say. The same id with a different name or
+  // ability is a different character (two exports pasted together), not a
+  // repeat, and gets an id of its own; `usedIds` is every one handed out.
+  const seen = new Map();
+  const usedIds = new Set();
+  const said = row => [row.name, row.ability].map(v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase()).join('\n');
+  const uniqueId = id => {
+    let out = id;
+    for (let n = 2; usedIds.has(out) || (out !== id && rows.some(r => r && (r === out || r.id === out))); n++) out = id + '_' + n;
+    usedIds.add(out);
+    return out;
+  };
   // Almanac page ids some row already speaks for. Kept apart from `seen`,
   // which de-duplicates ROWS: a page matched by name must not make a later
   // row whose id happens to be that page's id look like a repeat.
@@ -616,13 +628,16 @@ export function buildBundle(scriptJson, almanac, source, official) {
     if (typeof row === 'string') {
       // A bare id is an official character carried by reference. Nothing to
       // import, but the roster still wants it.
-      const hit = officialByName.get(normKey(row)) ||
-                  (official || []).find(r => normKey(r.id) === normKey(row));
-      characters.push(bareOfficial(row, hit));
+      const bare = row.trim();
+      if (!bare || (seen.get(bare) || []).includes('')) continue;
+      seen.set(bare, [...(seen.get(bare) || []), '']);
+      const hit = officialByName.get(normKey(bare)) ||
+                  (official || []).find(r => normKey(r.id) === normKey(bare));
+      characters.push({ ...bareOfficial(bare, hit), id: uniqueId(bare) });
       // Its almanac page (if the author wrote one) is accounted for: without
       // this every official character carried by id was reported as "has an
       // almanac page but is not in script.json".
-      accounted.add(row);
+      accounted.add(bare);
       if (hit && hit.id) accounted.add(hit.id);
       continue;
     }
@@ -638,10 +653,15 @@ export function buildBundle(scriptJson, almanac, source, official) {
       continue;
     }
     // A hand-written JSON may leave the id off; the name stands in for it.
-    const id = String(row.id || row.name || '');
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const page = alm.entries[id] || matchAlmanacEntry(alm, row) || {};
+    const srcId = String(row.id || row.name || '');
+    if (!srcId) continue;
+    const before = seen.get(srcId) || [];
+    if (before.includes(said(row))) continue;
+    seen.set(srcId, [...before, said(row)]);
+    // An almanac page goes by id, unless the id is shared: then by name.
+    const own = Object.hasOwn(alm.entries, srcId) ? alm.entries[srcId] : null;
+    const shared = rows.some(r => r && r !== row && typeof r === 'object' && String(r.id || r.name || '') === srcId && said(r) !== said(row));
+    const page = (own && (!shared || normKey(own.name) === normKey(row.name)) ? own : null) || matchAlmanacEntry(alm, row) || {};
     // Matched by name under another id: that page is this row's, not a
     // character left out of script.json.
     if (page.id) accounted.add(page.id);
@@ -650,6 +670,7 @@ export function buildBundle(scriptJson, almanac, source, official) {
       jinxes.push(readJinx(row, page, base));
       continue;
     }
+    const id = uniqueId(srcId);
     const team = normTeam(row.team) || normTeam(page.team);
     if (!team) warnings.push('“' + (row.name || id) + '” has no team the wiki recognises; it was filed as Townsfolk.');
 

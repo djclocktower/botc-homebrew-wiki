@@ -163,7 +163,7 @@
     return Math.max(0, Math.min(50, v == null ? (def == null ? 1 : def) : v));
   }
 
-  function loadSet() { try { return JSON.parse(localStorage.getItem(SET_KEY)) || []; } catch (e) { return []; } }
+  function loadSet() { try { var s = JSON.parse(localStorage.getItem(SET_KEY)); return Array.isArray(s) ? s : []; } catch (e) { return []; } }
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(setSlugs)); } catch (e) {} }
   function artRel(c) { return 'assets/' + (c.art || ('art/' + c.slug + '.png')); }
   function artAbs(c) { return ROOT + artRel(c); }
@@ -308,17 +308,28 @@
     } catch (e) {}
   }
 
+  function needOk(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+
   /* ---- data load (in parallel with the engine boot above) ---- */
   function loadData() {
-    var wiki = fetch('characters.json?fields=card').then(function (r) { return r.json(); }).then(function (list) {
+    var wiki = fetch('characters.json?fields=card').then(needOk).then(function (list) {
       allChars = list.filter(function (c) { return c && c.slug && c.ability; });
       allChars.forEach(function (c) { charBySlug[c.slug] = c; });
     });
     // Official BotC roles (bundled) so bare official ids in imported scripts resolve.
     // Non-fatal: if it fails, official ids just stay unrecognised as before.
-    var official = fetch('assets/roles.json').then(function (r) { return r.json(); }).then(function (roles) {
+    // roles.json has no night positions, which are what put the night leaves
+    // on a token: night-order.json holds them, by name.
+    var official = Promise.all([
+      fetch('assets/roles.json').then(needOk),
+      fetch('assets/night-order.json').then(needOk).catch(function () { return {}; })
+    ]).then(function (got) {
+      var roles = got[0], nights = Object.create(null);
+      (got[1].characters || []).forEach(function (n) { nights[norm(n.name)] = n; });
       (roles || []).forEach(function (role) {
         if (!role || !role.id) return;
+        var n = nights[norm(role.name || role.id)];
+        if (n) { role.firstNight = n.firstNight; role.otherNight = n.otherNight; }
         officialById[norm(role.id)] = role;
         if (role.name) officialById[norm(role.name)] = role;
       });
@@ -326,48 +337,55 @@
     return Promise.all([wiki, official]);
   }
 
-  /* ---- collection resolution (mirrors all-characters.html: always fetched live, never hardcoded) ---- */
+  /* ---- which characters a Print Tokens link means ---- */
   function norm(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
   function findCollection(list, param) {
-    if (!param) return null; var n = norm(param);
-    for (var i = 0; i < list.length; i++) {
-      var c = list[i];
-      if (norm(c.slug) === n || norm(c.displayName || '') === n || (c.match || []).indexOf(n) !== -1) return c;
-    }
-    return null;
+    var n = norm(param);
+    return list.filter(function (c) { return c.slug === param || c.id === param; })[0] ||
+      list.filter(function (c) {
+        return n && (norm(c.slug) === n || norm(c.id) === n || norm(c.displayName) === n || (c.match || []).indexOf(n) !== -1);
+      })[0] || null;
   }
-  function charInCollection(c, coll, list) {
-    if (!coll) return false;
-    if (coll.standalone) {
-      var a = norm(c.appearsIn); if (!a) return true;
-      for (var i = 0; i < list.length; i++) { if (!list[i].standalone && (list[i].match || []).indexOf(a) !== -1) return false; }
-      return true;
-    }
-    return (coll.match || []).indexOf(norm(c.appearsIn)) !== -1;
+  // "Standalone" is not a stored collection: everything that names no
+  // collection in "Appears in" (all-characters.html's view of the same name).
+  function standaloneMembers(list) {
+    return allChars.filter(function (c) {
+      var a = norm(c.appearsIn);
+      return !a || !list.some(function (x) { return (x.match || []).indexOf(a) !== -1; });
+    });
+  }
+  // The names behind some slugs, for a message; the first dozen say enough.
+  function nameList(names) {
+    return esc(names.slice(0, 12).join(', ')) + (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '');
   }
 
   /* ?script / ?collection -> REPLACE the set; ?chars -> ADD to the set */
   function ingestUrl() {
     var q = new URLSearchParams(location.search);
     var hasScript = !!q.get('script'), hasColl = !!q.get('collection');
-    var incoming = [];
+    var incoming = [], trouble = null;
     if (q.get('chars')) incoming = incoming.concat(q.get('chars').split(',').map(function (x) { return x.trim(); }).filter(Boolean));
     var jobs = [];
     if (hasScript) {
-      jobs.push(fetch('scripts.json').then(function (r) { return r.json(); }).then(function (scripts) {
+      jobs.push(fetch('scripts.json').then(needOk).then(function (scripts) {
         var sc = scripts.filter(function (x) { return x.slug === q.get('script'); })[0];
-        if (sc && sc.characters) incoming = incoming.concat(sc.characters);
-      }).catch(function () {}));
+        if (!sc) { trouble = 'That script is not published.'; return; }
+        incoming = incoming.concat(sc.characters || []);
+      }).catch(function () { trouble = 'Could not load that script.'; }));
     }
     if (hasColl) {
-      jobs.push(fetch('collections.json').then(function (r) { return r.json(); }).catch(function () { return []; }).then(function (collData) {
-        var list = (collData || []).map(function (c) {
-          return { id: c.id, slug: c.slug, displayName: c.displayName || c.slug, match: c.match || [] };
+      // Who is in a collection is PageRender's answer, the page's own.
+      jobs.push(Promise.all([fetch('collections.json').then(needOk), BotcData.script('render-page.js')]).then(function (got) {
+        var list = got[0], standalone = norm(q.get('collection')) === 'standalone';
+        var coll = standalone ? null : findCollection(list, q.get('collection'));
+        if (!coll && !standalone) { trouble = 'That collection is not published.'; return; }
+        var members = coll ? PageRender.resolveCollectionMembers(coll, allChars) : standaloneMembers(list);
+        incoming = incoming.concat(members.map(function (c) { return c.slug; }));
+        // Added by hand but not in the feed (a draft): said below, by name.
+        ((coll && coll.include) || []).forEach(function (sl) {
+          if (!charBySlug[sl] && !/^off-/.test(sl) && (coll.exclude || []).indexOf(sl) < 0) incoming.push(sl);
         });
-        list.push({ id: 'standalone', slug: 'Standalone', displayName: 'Standalone Characters', match: [], standalone: true });
-        var coll = findCollection(list, q.get('collection'));
-        if (coll) allChars.forEach(function (c) { if (charInCollection(c, coll, list)) incoming.push(c.slug); });
-      }));
+      }).catch(function () { trouble = 'Could not load that collection.'; }));
     }
     // ?edit={identity}: the character editors' "Edit in the Token Tool" door.
     // The card feed holds PUBLISHED characters only, and the page most likely
@@ -397,8 +415,26 @@
         }).catch(function () {}));
     }
     return Promise.all(jobs).then(function () {
-      var valid = incoming.filter(function (sl) { return charBySlug[sl]; });
-      if (hasScript || hasColl) setSlugs = [];
+      var valid = [], lost = [], used = Object.create(null);
+      incoming.forEach(function (sl) {
+        sl = String(sl || '');
+        // A roster names the game's own characters off-{id}: they come out
+        // of the bundled official roster, as they do from an imported JSON.
+        var known = charBySlug[sl];
+        if (/^off-/.test(sl) && (!known || known.ext) && !used[sl]) {
+          var off = officialExt(sl.slice(4), used);
+          if (off) { off.slug = sl; used[sl] = true; charBySlug[sl] = known = off; }
+        }
+        if (known) valid.push(sl); else if (sl) lost.push(sl);
+      });
+      // The reader's own set is only replaced once there is something to put
+      // in its place.
+      if ((hasScript || hasColl) && valid.length) setSlugs = [];
+      if (hasScript || hasColl) {
+        if (!valid.length) showMsg('err', (trouble || 'There is nothing to print there yet.') + ' Your set was left as it was.');
+        else if (lost.length || trouble) showMsg('err', (trouble ? trouble + ' ' : '') + (lost.length ? 'Not in the set, because they are not published or have no ability: ' + nameList(lost) + '.' : ''));
+      }
+      if (valid.length) saveExt();
       valid.forEach(function (sl) { if (setSlugs.indexOf(sl) < 0) setSlugs.push(sl); });
       // ADDS to the set (never replaces — the reader may be mid-sheet) and
       // opens the per-token editor once everything is wired.
@@ -607,9 +643,9 @@
   function degFmt(v) { return (v > 0 ? '+' : '') + v + '&deg;'; }
 
   function buildAdjPanel(container, prefix, getVal, setVal) {
-    var html = '';
+    var html = '', sect = '';
     ADJ_FIELDS.forEach(function (f, i) {
-      if (f.section) { html += '<h3 class="tt-adj-sect">' + f.section + '</h3>'; return; }
+      if (f.section) { sect = f.section; html += '<h3 class="tt-adj-sect">' + f.section + '</h3>'; return; }
       if (f.seg) {
         html += '<div class="tt-row"><label>' + f.label + '</label><div class="tt-seg tt-seg-sm" id="' + prefix + f.k + '">';
         f.seg.forEach(function (o) {
@@ -619,8 +655,9 @@
       } else {
         var gear = (f.k === 'name_kern' && prefix === 'ta-')
           ? ' <button type="button" class="tt-gear" id="ta-kern-gear" aria-expanded="false" aria-controls="ta-kern-gaps" title="Space each letter" aria-label="Space each letter">&#9881;&#xFE0E;</button>' : '';
+        var says = sect + ' ' + f.label.replace(/ <span class="ico ico-swap" .*$/, ', left and right').replace(/ <span class="ico ico-swap-v".*$/, ', up and down').toLowerCase();
         html += '<div class="tt-row"><label>' + f.label + gear + '</label><div class="tt-range">' +
-          '<input type="range" id="' + prefix + f.k + '" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '">' +
+          '<input type="range" id="' + prefix + f.k + '" aria-label="' + esc(says) + '" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '">' +
           '<output id="' + prefix + f.k + '-out"></output></div></div>';
         if (gear) html += '<div class="tt-kern-gaps" id="ta-kern-gaps" hidden></div>';
       }
@@ -671,7 +708,7 @@
       var pair = (nm[i] === ' ' ? '\u2423' : nm[i]) + (nm[i + 1] === ' ' ? '\u2423' : nm[i + 1]);
       var v = gaps[i] || 0;
       html += '<div class="tt-row"><label>' + esc(pair) + '</label><div class="tt-range">' +
-        '<input type="range" data-gap="' + i + '" min="-0.3" max="0.5" step="0.01" value="' + v + '">' +
+        '<input type="range" data-gap="' + i + '" aria-label="Space after ' + esc(nm[i] === ' ' ? 'the space' : nm[i]) + '" min="-0.3" max="0.5" step="0.01" value="' + v + '">' +
         '<output>' + emFmt(v) + '</output></div></div>';
     }
     box.innerHTML = html ? html + '<button type="button" class="tt-btn-sm" id="ta-kern-gaps-reset">Even out letters</button>'
@@ -766,6 +803,7 @@
     show.checked = c.token ? !!c.tokenArt : true;
     show.dataset.touched = '';
   }
+  var TOKEN_ORIGIN = 'https://botchomebrew.wiki/assets/';
   function saveEditorToken() {
     var sl = editorSlug; if (!sl) return;
     var c = charBySlug[sl]; if (!c || c.ext) return;
@@ -781,11 +819,11 @@
     msg.textContent = 'Drawing the token at full size…';
     var o = {}; Object.keys(opts).forEach(function (k) { o[k] = opts[k]; });
     o.preview_scale = 1; o.ignore_premade = true;
-    var pngB64 = null, key = 'art/' + sl + '-token.png', sentShow = false;
+    var pngB64 = null, key = 'art/' + sl + '-token.png', sentShow = false, before = null, drawn = null;
     callWorker('preview', { payload: payloadFor(sl), opts: o, art: artList([sl]) })
       .then(function (res) {
         if (res.error) throw new Error('This character has no art to make a token from.');
-        pngB64 = res.png;
+        pngB64 = res.png; drawn = res;
         msg.textContent = 'Uploading…';
         return fetch(ROOT + 'api/page?type=character&slug=' + encodeURIComponent(sl), { credentials: 'same-origin' })
           .then(function (r) { return r.json(); });
@@ -793,6 +831,7 @@
       .then(function (page) {
         if (!page || page.error) throw new Error((page && page.error) || 'Could not load that character. Are you logged in?');
         if (!page.canEdit) throw new Error('That character belongs to another account.');
+        before = page;
         return fetch(ROOT + 'api/upload', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
           body: JSON.stringify({ key: key, data: 'data:image/png;base64,' + pngB64 })
@@ -804,7 +843,7 @@
           var entry = Object.assign({}, page.data, {
             slug: page.slug,
             token: key,
-            tokenImage: 'https://botchomebrew.wiki/assets/' + key,
+            tokenImage: TOKEN_ORIGIN + key,
             status: page.status
           });
           var show = $('tte-save-show');
@@ -822,11 +861,24 @@
         if (!saved || saved.error) throw new Error((saved && saved.error) || 'The character could not be saved.');
         charBySlug[sl].token = key;
         charBySlug[sl].tokenArt = !!sentShow;
+        // An editor open on this page in another tab picks the token up
+        // rather than saving over it (edit.html listens).
+        if (typeof BroadcastChannel === 'function') {
+          try {
+            var bc = new BroadcastChannel('botc-page-saved');
+            bc.postMessage({
+              type: 'character', slug: before.slug, baseUpdatedAt: before.updatedAt || null, updatedAt: saved.updatedAt || null,
+              token: key, tokenImage: TOKEN_ORIGIN + key, tokenArt: !!sentShow
+            });
+            bc.close();
+          } catch (e) { /* the save itself is done */ }
+        }
         // The saved bytes go straight into the worker FS, so this session's
         // previews and sheets print the new token without refetching it.
         callWorker('artBytes', { slug: sl + '-premade', b64: pngB64 }).catch(function () {});
         btn.disabled = false; btn.textContent = 'Save to page';
-        msg.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Saved to the character’s page.';
+        msg.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Saved to the character’s page.' +
+          noteHTML({ long: drawn.long ? [charBySlug[sl].name] : [], letters: drawn.letters ? [charBySlug[sl].name] : [] });
         schedulePreview();
       })
       .catch(function (e) {
@@ -1295,12 +1347,20 @@
       image: (typeof role.image === 'string' && /^https?:\/\//.test(role.image)) ? role.image : null
     };
   }
+  // A short Latin id for text that has no Latin letters, the same every time.
+  function textId(s) {
+    var h = 5381; s = String(s || 'char');
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return 'u' + h.toString(36);
+  }
   function parseScriptJson(text) {
     var data = JSON.parse(text);
     if (!Array.isArray(data)) throw new Error('it is not a script JSON file.');
     var meta = null, wiki = [], ext = [], official = [], unknown = [];
-    var byNorm = {}, extSlugs = {};
-    allChars.forEach(function (c) { byNorm[norm(c.slug)] = c.slug; byNorm[norm(c.name)] = c.slug; });
+    var byNorm = Object.create(null), extSlugs = Object.create(null), seen = Object.create(null);
+    // A name with no Latin letters folds to nothing: it is its own key.
+    function keyOf(x) { return norm(x) || String(x || '').trim().toLowerCase(); }
+    allChars.forEach(function (c) { byNorm[keyOf(c.slug)] = c.slug; byNorm[keyOf(c.name)] = c.slug; });
     // The Script Builder signs its exports with a botchomebrew.wiki credits
     // Fabled (buildCreditsFabled in assets/render.js). It is the site crediting
     // the creators, not a character anybody plays, so it never becomes a token.
@@ -1324,7 +1384,7 @@
       if (typeof item === 'string') {
         var offS = officialExt(item, extSlugs);
         if (offS) { official.push(offS); return; }
-        if (byNorm[norm(item)]) { wiki.push(byNorm[norm(item)]); return; }
+        if (byNorm[keyOf(item)]) { wiki.push(byNorm[keyOf(item)]); return; }
         unknown.push(item);
         return;
       }
@@ -1339,11 +1399,11 @@
         // The id before the name, and at each step official first (above).
         var offR = officialExt(item.id, extSlugs);
         if (offR) { official.push(offR); return; }
-        var hit = byNorm[norm(item.id)];
+        var hit = byNorm[keyOf(item.id)];
         if (!hit) {
           offR = officialExt(item.name, extSlugs);
           if (offR) { official.push(offR); return; }
-          hit = byNorm[norm(item.name)];
+          hit = byNorm[keyOf(item.name)];
         }
         if (hit) { wiki.push(hit); return; }
         unknown.push(item.id || item.name || '?'); return;
@@ -1356,8 +1416,14 @@
       var imgs = Array.isArray(item.image) ? item.image : [item.image];
       var img = imgs[0];
       function remoteImg(u) { return (typeof u === 'string' && /^https?:\/\//.test(u)) ? u : null; }
-      var base = 'ext-' + (norm(item.id || item.name) || 'char'), slug = base, n = 2;
-      while (charBySlug[slug] && !charBySlug[slug].ext) { slug = base + '-' + (n++); }
+      // The very same entry twice is one character; two that only share an
+      // id (or whose ids have no Latin letters) each keep a slug of their own.
+      var same = JSON.stringify([item.id, item.name, item.ability, item.team, item.image]);
+      if (seen[same]) return;
+      seen[same] = true;
+      var base = 'ext-' + (norm(item.id || item.name) || textId(item.id || item.name)), slug = base, n = 2;
+      while (extSlugs[slug] || (charBySlug[slug] && !charBySlug[slug].ext)) { slug = base + '-' + (n++); }
+      extSlugs[slug] = true;
       ext.push({
         slug: slug, ext: true,
         name: String(item.name), ability: String(item.ability),
@@ -1438,10 +1504,11 @@
         }).catch(function (e) { showMsg('err', 'Upload failed: ' + esc(e.message)); });
       });
     });
-    box.addEventListener('click', function (e) {
+    // Assigned, not added: this runs again on every upload.
+    box.onclick = function (e) {
       var b = e.target.closest('.tt-warn-up');
       if (b) $('wf-' + b.dataset.slug).click();
-    });
+    };
   }
   function wireImport() {
     $('tt-import-open').onclick = function () { $('tt-import').classList.add('open'); document.body.style.overflow = 'hidden'; $('tt-import-text').value = ''; $('tt-import-file').value = ''; };
@@ -1471,7 +1538,7 @@
       if (extCount > 0) bits.push(extCount + ' external');
       var title = parsed.meta && parsed.meta.name ? ' \u201C' + esc(parsed.meta.name) + '\u201D' : '';
       var msg = 'Imported' + title + ': ' + setSlugs.length + ' characters (' + bits.join(', ') + ').';
-      if (parsed.unknown.length) msg += ' Skipped ' + parsed.unknown.length + ' unknown character' + (parsed.unknown.length === 1 ? '' : 's') + '.';
+      if (parsed.unknown.length) msg += ' Not found: ' + nameList(parsed.unknown) + '.';
       showMsg('ok', msg);
       fetchExtArt(parsed.ext).then(function () { schedulePreview(); });
     };
@@ -1568,9 +1635,10 @@
   // Academy characters, ♊︎ on the Herbalist). Keep it on the wiki, but strip
   // it from tokens so the name arc stays clean.
   function stripCreditMarks(name) {
-    return String(name || '')
+    var plain = String(name || '')
       .replace(/[\p{Sm}\p{So}\p{Sk}\uFE00-\uFE0F]/gu, '')
       .replace(/\s+/g, ' ').trim();
+    return plain || String(name || '').trim();     // a name that is only a symbol
   }
   /* One printed token. `ver` says which icon (null = the character's first),
      and `o` how many copies and whether this payload carries the reminders. */
@@ -1584,6 +1652,7 @@
        (fetch failed) the Python quietly falls back to generating. */
     var pm = (o.rems === false) ? null : premadeUrl(c);
     return {
+      _label: c.name + (v && v.key !== 'main' ? ' (' + v.label + ')' : ''),
       _premade: pm ? ('art/' + sl + '-premade.png') : undefined,
       name: stripCreditMarks(c.name), ability: c.ability, team: c.team,
       firstNight: c.firstNight, otherNight: c.otherNight, setup: c.setup,
@@ -1667,11 +1736,21 @@
       callWorker('render', { payloads: payloads, opts: opts, art: artList(slugs) })
         .then(function (res) {
           hideGenLoad(); showOutput(res);
-          showMsg('ok', 'Done: ' + res.counts.char + ' character + ' + res.counts.rem + ' reminder tokens.');
+          if (!res.files.length && !(res.notes.skipped || []).length) return;   // showOutput has said so
+          var said = noteHTML(res.notes);
+          showMsg((res.notes.skipped || []).length ? 'err' : 'ok', 'Done: ' + res.counts.char + ' character + ' + res.counts.rem + ' reminder tokens.' + said);
         })
         .catch(function (e) { hideGenLoad(); console.error(e); showMsg('err', 'Could not make the sheets: ' + esc(e.message)); })
         .then(function () { btn.disabled = false; refreshGenerate(); });
     };
+  }
+  /* What came out short of the characters asked for, by name (_build() in
+     web_render.py collects it). */
+  function noteHTML(notes) {
+    var n = notes || {};
+    return (n.skipped && n.skipped.length ? '<br>Left out, because the art did not load: ' + nameList(n.skipped) + '.' : '') +
+      (n.long && n.long.length ? '<br>Ability too long to fit above the icon: ' + nameList(n.long) + '.' : '') +
+      (n.letters && n.letters.length ? '<br>Some letters could not be drawn properly on: ' + nameList(n.letters) + '.' : '');
   }
   function showOutput(res) {
     var out = $('output'), thumbs = $('thumbs');
@@ -1697,7 +1776,8 @@
     setSlugs = loadSet().filter(function (sl) { return charBySlug[sl]; });
     return ingestUrl();
   }).then(function () {
-    saveSet(); renderAll(); wireSidebar(); wireSet(); wireOptions(); wireGenerate();
+    if (setSlugs.length) saveSet();       // never an empty set over a saved one
+    renderAll(); wireSidebar(); wireSet(); wireOptions(); wireGenerate();
     wireGlobalAdj(); wireEditor(); wireAssets(); wireStyle(); wireImport(); wireTransform();
     refreshGenerate(); schedulePreview();
     if (pendingEdit) openEditor(pendingEdit);

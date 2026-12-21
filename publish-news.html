@@ -130,14 +130,14 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
         <div class="sb-fld">
           <label for="n-title">Title <span class="req">*</span></label>
-          <input type="text" id="n-title" placeholder="e.g. Curata picks for July">
+          <input type="text" id="n-title" maxlength="160" placeholder="e.g. Curata picks for July">
         </div>
         <p class="fmt-help" id="n-url" style="display:none"></p>
 
         <div class="sb-fld-row">
           <div class="sb-fld">
             <label for="n-author">Byline <span class="opt">(optional)</span></label>
-            <input type="text" id="n-author" placeholder="e.g. dj_dj_dj">
+            <input type="text" id="n-author" maxlength="80" placeholder="e.g. dj_dj_dj">
           </div>
           <div class="sb-fld">
             <label for="n-image">Hero image <span class="opt">(optional path or URL)</span></label>
@@ -271,6 +271,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/theme-editor.js"></script>
   <script src="assets/wiki-editor.js"></script>
   <script src="assets/page-preview.js"></script>
+  <script src="assets/unsaved.js"></script>
   <script>
   (function(){
     function $(id){ return document.getElementById(id); }
@@ -324,6 +325,10 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         theme: window.PageRender.sanitizeTheme(t, 'news/' + (editingSlug || 'new'))
       };
     }
+
+    // Leaving with something changed asks first (assets/unsaved.js).
+    var guard = window.Unsaved.watch(function(){ return [collect(), images, heroData, bgData]; });
+    window.ThemeEditor.listen(guard.touch);   // the preview's own dragging happens in its frame
 
     // The live article beside the form (page-preview.js), drawn by the same
     // renderArticle() the Worker uses for /news/.
@@ -454,6 +459,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       // article was saving had no slug to save to yet, and made a second
       // article.
       busy(true);
+      var mark = guard.mark();
       say('work', 'Saving…');
       api('/api/admin/news', a).then(function(d){
         editingSlug = d.slug;
@@ -482,6 +488,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           : (wasPublished
               ? 'Taken off the site. It is a draft again — only admins can see it, and Publish puts it back.'
               : 'Saved as a draft. Only admins can see it.'));
+        guard.saved(mark);
         loadList();
       }).catch(function(err){ say('err', esc(err.message || 'Could not reach the server. Try again.')); })
         .then(function(){ busy(false); });
@@ -498,8 +505,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         body: JSON.stringify({ action: 'delete', slug: editingSlug })
       }).then(function(r){ return r.json(); }).then(function(d){
         if (d.error) { say('err', esc(d.error)); return; }
+        guard.saved();
         location.href = 'publish-news';
-      });
+      }).catch(function(){ say('err', 'Could not reach the server. Try again.'); });
     }
 
     function loadList(){
@@ -515,15 +523,16 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
                 (a.status === 'published' ? 'Published' : 'Draft') + '</span>' +
             '</li>';
           }).join('') : '<li class="article-row"><span class="meta">No articles yet.</span></li>';
-        });
+        })
+        .catch(function(){ $('n-list').innerHTML = '<li class="article-row"><span class="meta">Could not load the list.</span></li>'; });
     }
 
     function loadArticle(){
-      if (!editingSlug) { preview(); return; }
+      if (!editingSlug) { guard.saved(); preview(); return; }
       fetch('/api/news/item?slug=' + encodeURIComponent(editingSlug) + '&_=' + Date.now())
         .then(function(r){ return r.json(); })
         .then(function(d){
-          if (d.error || !d.article) { say('err', 'That article could not be loaded.'); editingSlug = ''; return; }
+          if (d.error || !d.article) throw new Error('missing');
           var a = d.article;
           $('n-title').value = a.title || '';
           $('n-author').value = a.author || '';
@@ -557,7 +566,14 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           renderImages();
           setPill(a.status);
           showUrl();
+          guard.saved();
           preview();
+        })
+        .catch(function(){
+          // Nothing loaded, so nothing may be saved: it would make a second
+          // article, or empty this one.
+          busy(true);
+          say('err', 'That article could not be loaded. <a href="' + esc(location.pathname + location.search) + '">Try again</a>');
         });
     }
 

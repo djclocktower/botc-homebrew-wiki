@@ -147,7 +147,7 @@
     // above the team sections; like the flat grid, not a .coll-team.
     var KEYED = {
       author: { key: authorKey, name: function (c) { return cardCredits(c)[0] || ''; },
-                href: function (n) { return '/author?a=' + encodeURIComponent(n); }, none: 'No creator listed' },
+                href: function (n) { return '/author?a=' + CF.encURI(n); }, none: 'No creator listed' },
       set: { key: setKey, name: function (c) { return (c.getAttribute('data-set') || '').trim(); },
              href: null, none: 'Not in a script or collection' }
     };

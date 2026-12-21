@@ -17,7 +17,7 @@ Public API (what the Pyodide bridge will call):
 import io, re, math, json, os
 import numpy as np
 from PIL import Image
-import gen, deco, reminder
+import gen, deco, reminder, glyphs
 
 MM_PER_IN = 25.4
 PAPER = {                       # (width_mm, height_mm), portrait
@@ -312,12 +312,12 @@ def pack_sheets(tokens, kind, opts=None):
         pages.append(page)
     return pages
 
-def sheets_to_png(pages):
+def sheets_to_png(pages, dpi=400):
     """Return list of PNG bytes (one per page), with DPI metadata."""
     out = []
     for p in pages:
         b = io.BytesIO()
-        p.convert('RGBA').save(b, 'PNG')
+        p.convert('RGBA').save(b, 'PNG', dpi=(dpi, dpi))   # or "actual size" prints wrong
         out.append(b.getvalue())
     return out
 
@@ -337,13 +337,23 @@ def sheets_to_pdf(pages, dpi=400):
 # ----------------------------------------------------------------------------
 import base64 as _b64
 
-def _build(characters, o):
+def _build(characters, o, notes=None):
+    """notes collects what the reader should be told, by character: 'skipped'
+    (no art arrived), 'long' (ability too long to fit), 'letters' (writing
+    that could not be drawn properly)."""
+    notes = {} if notes is None else notes
+    def note(kind, e):
+        who = notes.setdefault(kind, [])
+        nm = e.get('_label') or e.get('name') or '?'
+        if nm not in who: who.append(nm)
     cm = float(o.get('char_margin', 1.05)); rm = float(o.get('rem_margin', 1.10))
     inc = bool(o.get('include_global', True))
     chars, rems = [], []
     for e in characters:
-        if not (isinstance(e, dict) and e.get('name') and e.get('ability')):
+        if not isinstance(e, dict):
             continue
+        if not (e.get('name') and e.get('ability')):
+            note('skipped', e); continue
         art = e.get('_art')
         art_ok = bool(art) and os.path.exists(art)
         # A saved token (the wiki's art/{slug}-token.png, fine-tuned by the
@@ -353,6 +363,9 @@ def _build(characters, o):
         # failed simply is not on disk and the generated pipeline runs.
         pm = e.get('_premade')
         pm_ok = bool(pm) and os.path.exists(pm)
+        rem_wanted = any(r.get('count', 1) for r in e.get('_rem') or [])
+        if not art_ok and (rem_wanted or (not pm_ok and e.get('_count', 1) != 0)):
+            note('skipped', e)
         if not art_ok and not pm_ok:
             continue
         a = e.get('_adj') or {}
@@ -362,7 +375,10 @@ def _build(characters, o):
             if pm_ok:
                 img = _premade_token(pm, cm)
             else:
+                glyphs.begin()
                 img = render_character_token(e, art, cm, a)
+                if not gen.fits: note('long', e)
+                if glyphs.bad: note('letters', e)
             chars.extend([img] * cnt)
         if not art_ok:
             continue
@@ -378,7 +394,9 @@ def _build(characters, o):
             rc = max(0, min(50, int(1 if _rc is None else _rc)))
             if rc == 0 or not r.get('text'):
                 continue
+            glyphs.begin()
             rimg = render_reminder_token(art, r['text'], rm, a)
+            if glyphs.bad: note('letters', e)
             rems.extend([rimg] * rc)
     return chars, rems
 
@@ -427,6 +445,10 @@ def geometry():
     return json.dumps({'canvas': [W, H], 'contentRef': [float(gen.DCX), float(gen.DCY)],
                        'disk': [float(deco._DCX), float(deco._DCY), float(deco._R)], 'assets': assets})
 
+# the browser's letters (see glyphs.py), asked for by the worker before a render
+missing_glyphs = glyphs.missing
+add_glyphs = glyphs.add
+
 def web_preview(entry_json, opts_json):
     e = json.loads(entry_json); o = json.loads(opts_json)
     art = e.get('_art')
@@ -437,6 +459,7 @@ def web_preview(entry_json, opts_json):
     pm = None if o.get('ignore_premade') else e.get('_premade')
     pm_ok = bool(pm) and os.path.exists(pm)
     a = e.get('_adj') or {}
+    glyphs.begin(); gen.fits = True
     if o.get('kind') == 'reminder' and e.get('_remText'):
         if not art_ok:
             return json.dumps({'error': 'art-missing'})
@@ -450,11 +473,13 @@ def web_preview(entry_json, opts_json):
     sc = float(o.get('preview_scale', 0.42))
     img = img.resize((max(1, round(img.width*sc)), max(1, round(img.height*sc))), Image.LANCZOS)
     b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
-    return json.dumps({'png': _b64.b64encode(b.getvalue()).decode()})
+    return json.dumps({'png': _b64.b64encode(b.getvalue()).decode(),
+                       'long': not gen.fits, 'letters': bool(glyphs.bad)})
 
 def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)
-    chars, rems = _build(characters, o)
+    notes = {}
+    chars, rems = _build(characters, o, notes)
     fmt = o.get('format', 'png'); dpi = int(o.get('dpi', 400))
     cpages = pack_sheets(chars, 'char', o) if (o.get('want_char', True) and chars) else []
     rpages = pack_sheets(rems, 'reminder', o) if (o.get('want_rem', True) and rems) else []
@@ -464,10 +489,8 @@ def web_sheets(chars_json, opts_json):
         if cpages: add('character_tokens.pdf', 'application/pdf', sheets_to_pdf(cpages, dpi))
         if rpages: add('reminder_tokens.pdf', 'application/pdf', sheets_to_pdf(rpages, dpi))
     else:
-        for i, p in enumerate(cpages):
-            b = io.BytesIO(); p.convert('RGBA').save(b, 'PNG'); add(f'character_tokens_{i+1}.png', 'image/png', b.getvalue())
-        for i, p in enumerate(rpages):
-            b = io.BytesIO(); p.convert('RGBA').save(b, 'PNG'); add(f'reminder_tokens_{i+1}.png', 'image/png', b.getvalue())
+        for i, b in enumerate(sheets_to_png(cpages, dpi)): add(f'character_tokens_{i+1}.png', 'image/png', b)
+        for i, b in enumerate(sheets_to_png(rpages, dpi)): add(f'reminder_tokens_{i+1}.png', 'image/png', b)
     # small page previews for the thumbnail strip — ALWAYS, so PDF output previews too
     thumbs = []
     for label, pages in (('character', cpages), ('reminder', rpages)):
@@ -476,6 +499,6 @@ def web_sheets(chars_json, opts_json):
             t = p.convert('RGB').resize((tw, max(1, round(p.height * tw / p.width))), Image.LANCZOS)
             b = io.BytesIO(); t.save(b, 'PNG')
             thumbs.append({'name': f'{label}_{i+1}', 'b64': _b64.b64encode(b.getvalue()).decode()})
-    return json.dumps({'files': files, 'thumbs': thumbs,
+    return json.dumps({'files': files, 'thumbs': thumbs, 'notes': notes,
                        'counts': {'char': len(chars), 'rem': len(rems),
                        'char_pages': len(cpages), 'rem_pages': len(rpages)}})

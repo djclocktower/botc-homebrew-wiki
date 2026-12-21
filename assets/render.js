@@ -19,11 +19,50 @@
      follows the run — quadratic on a long one — so the trailing trim is done
      by hand. */
   function trimEnd(s) {
-    s = String(s);
+    s = String(s == null ? '' : s);
     var e = s.length;
     while (e > 0 && /\s/.test(s.charAt(e - 1))) e--;
     return s.slice(0, e);
   }
+  // encodeURIComponent throws on half a surrogate pair, and one such name
+  // must not take a whole page down.
+  function encURI(s) {
+    s = String(s);
+    try { return encodeURIComponent(s); } catch (e) {
+      return encodeURIComponent(s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+        function (m) { return m.length > 1 ? m : '\ufffd'; }));
+    }
+  }
+  function jinxList(c) {
+    return c && Array.isArray(c.jinxes) ? c.jinxes.filter(function (j) { return j && typeof j === 'object'; }) : [];
+  }
+  /* A row is JSON somebody posted, so a text field can hold a number and a
+     list field a bare string. The renderer below reads each field as the type
+     it is meant to be: an odd row gets a copy put right here, and every
+     ordinary one is returned as it came. */
+  var ROW_TEXT = ['name', 'ability', 'lede', 'quote', 'flavor', 'tags', 'creator', 'appearsIn',
+    'translatedBy', 'iconBy', 'team', 'slug'];
+  var ROW_LISTS = ['summaryBullets', 'howToRun', 'examples', 'tips', 'bluffing', 'fighting'];
+  function asText(v) {
+    if (v == null || typeof v === 'string') return v;
+    if (Array.isArray(v)) return v.filter(function (x) { return typeof x === 'string'; }).join(', ');
+    return typeof v === 'object' ? '' : String(v);
+  }
+  function tidyRow(d) {
+    var out = d;
+    function set(k, v) { if (out === d) out = Object.assign({}, d); out[k] = v; }
+    ROW_TEXT.forEach(function (k) { var v = asText(d[k]); if (v !== d[k]) set(k, v); });
+    ROW_LISTS.forEach(function (k) {
+      var v = d[k];
+      if (!v || (Array.isArray(v) && v.every(function (x) { return x == null || typeof x === 'string'; }))) return;
+      set(k, (Array.isArray(v) ? v : [v]).map(asText));
+    });
+    ['jinxes', 'customBoxes', 'related'].forEach(function (k) {
+      if (d[k] && !Array.isArray(d[k])) set(k, []);
+    });
+    return out;
+  }
+
   var TEAM_LABEL = {
     townsfolk: 'Townsfolk', outsider: 'Outsider', minion: 'Minion',
     demon: 'Demon', traveller: 'Traveller', fabled: 'Fabled', loric: 'Loric',
@@ -136,7 +175,7 @@
     // the <img> URL immutable-cacheable — see the /assets/ route. Only `src`
     // takes it: `url` is what leaves in the official-schema JSON and must
     // stay the plain address.
-    var ver = d.v ? '?v=' + encodeURIComponent(String(d.v)) : '';
+    var ver = d.v ? '?v=' + encURI(String(d.v)) : '';
     var out = [];
     for (var i = 0; i < ART_SLOTS.length; i++) {
       var slot = ART_SLOTS[i];
@@ -306,7 +345,7 @@
       if (!c || !c.name) return '';
       if (!c.id) return esc(c.name);
       return '<a class="appears-in-link" href="' + root + 'collection/' +
-        encodeURIComponent(c.id) + '">' + esc(c.name) + '</a>';
+        encURI(c.id) + '">' + esc(c.name) + '</a>';
     }).filter(Boolean).join('<span class="tag-sep">, </span>');
     if (!links) return '';
     return '<dt>Appears in:</dt><dd class="info-appears-in">' + links + '</dd>';
@@ -436,8 +475,8 @@
     return name.charAt(0).toUpperCase() + name.slice(1);
   }
   function jinxDisplayName(j) {
-    if (j.name && j.name.trim()) return j.name.trim();
-    var id = j.id || '';
+    if (j.name && String(j.name).trim()) return String(j.name).trim();
+    var id = String(j.id || '');
     if (JINX_ID_NAMES[id]) return JINX_ID_NAMES[id];
     return prettifyJinxId(id) || id;
   }
@@ -445,6 +484,13 @@
   function slugId(name) {
     return String(name || '').toLowerCase().normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 50);
+  }
+
+  /* The id a character carries in exported JSON: its own jsonId, else its
+     name folded to a-z0-9, else (a name with no such letters) its identity.
+     The one rule for the entry itself and for every jinx naming it. */
+  function exportIdOf(c) {
+    return c.jsonId || slugId(c.name) || slugId(c.slug);
   }
 
   // Official character icon URLs (from assets/roles.json \u2014 the same source the
@@ -536,7 +582,7 @@
     // the 192px thumbnail like every card does — thumb/{file}.webp beside
     // art/{file}, the Worker serving the original where none exists yet —
     // versioned by the row's `v` so the URL is immutable-cacheable.
-    var ver = c.v ? '?v=' + encodeURIComponent(String(c.v)) : '';
+    var ver = c.v ? '?v=' + encURI(String(c.v)) : '';
     if (c.art && /^art\/[^/]+$/.test(c.art)) return root + 'assets/thumb/' + c.art.slice(4) + '.webp' + ver;
     if (c.art) return root + 'assets/' + c.art + ver;
     if (typeof c.image === 'string' && c.image) return c.image;
@@ -571,7 +617,7 @@
     // needs no argument. Only ever used to break a name tie (jinxLookupKeys).
     if (host === undefined) host = curHost;
     var nm = jinxDisplayName(j);
-    var rawId = j.id || slugId(j.name || '');
+    var rawId = String(j.id || slugId(j.name || ''));
     var iconId = rawId.replace(/_festival_of_lanterns$/, '').replace(/-/g, '');
 
     // 1. An explicit slug from the picker: unambiguous, no name matching.
@@ -784,7 +830,7 @@
      byte-for-byte what it always was. */
   function buildSchema(d) {
     var o = {
-      id: d.jsonId || slugId(d.name),
+      id: exportIdOf(d),
       name: d.name || '',
       team: d.team === 'other' ? exportTeamOf(d) : (d.team || 'townsfolk'),
       ability: d.ability || ''
@@ -835,8 +881,8 @@
     if (d.reminders && d.reminders.length) o.reminders = d.reminders;
     if (d.remindersGlobal && d.remindersGlobal.length) o.remindersGlobal = d.remindersGlobal;
     if (d.setup) o.setup = true;
-    if (d.jinxes && d.jinxes.length) {
-      var jx = d.jinxes.map(function (j) {
+    if (jinxList(d).length) {
+      var jx = jinxList(d).map(function (j) {
         return { id: jinxExportId(j, d), reason: plainText(j.text || j.reason || '') };
       }).filter(function (j) { return j.id; });
       if (jx.length) o.jinxes = jx;
@@ -846,8 +892,8 @@
     return o;
   }
   /* The id a jinx's other character goes out under in the official JSON:
-     the id THAT character's own export carries (buildSchema above — its
-     jsonId, else slugId of its name), or the app has nothing to match the
+     the id THAT character's own export carries (exportIdOf), or the app
+     has nothing to match the
      two by. A target the jinx picker recorded is looked up by its slug, an
      imported one keeps the id it was written with, and an older name-only
      row is resolved the way the page draws it (resolveJinxTarget): official
@@ -857,14 +903,14 @@
     if (!j) return '';
     if (j.slug) {
       var pick = wikiChar(normJinxId(j.slug));
-      if (pick) return pick.jsonId || slugId(pick.name);
+      if (pick) return exportIdOf(pick);
     }
     if (j.id) return j.id;
     var nm = j.name || '';
     if (officialName(nm)) return slugId(nm);
     var keys = jinxLookupKeys(j, host), hit = null;
     for (var ki = 0; ki < keys.length && !hit; ki++) hit = wikiChar(keys[ki]);
-    if (hit) return hit.jsonId || slugId(hit.name);
+    if (hit) return exportIdOf(hit);
     return slugId(nm);
   }
 
@@ -1114,11 +1160,15 @@
      an import's `esper_the_bootleggers_anthology` names the Esper exporting
      as `esper`, and the app matches the two by id. */
   function scriptJinxResolver(chars) {
-    var byId = Object.create(null);
+    var byId = Object.create(null), bySlug = Object.create(null);
     chars.forEach(function (c) {
-      [slugId(c.name), normJinxId(c.jsonId), (c.slug || '').replace(/-/g, '')]
+      [slugId(c.name), normJinxId(c.jsonId)]
         .forEach(function (id) { if (id) byId[id] = c; });
+      var sk = normJinxId(c.slug);
+      if (sk) bySlug[sk] = c;
     });
+    // An identity always beats somebody else's name or import id.
+    for (var sk in bySlug) byId[sk] = bySlug[sk];
     // Set-qualified keys second, and only where nothing claims them, so a
     // `{name}_{set}` jinx id finds the character from THAT set (see
     // jinxQualKeys) without ever displacing a plain name or identity.
@@ -1126,10 +1176,12 @@
       jinxQualKeys(c).forEach(function (id) { if (!byId[id]) byId[id] = c; });
     });
     return function (j, c) {
-      // An entry written by the jinx picker names its target outright; the
+      if (!j) return null;
+      // An entry written by the jinx picker names its target outright: that
+      // character or nobody, never a namesake that happens to be here. The
       // older ones have to be matched by id or by name.
-      var target = j.slug && byId[normJinxId(j.slug)];
-      if (target) return target;
+      if (j.slug) return bySlug[normJinxId(j.slug)] || null;
+      var target = null;
       // One naming an official character pairs only with that official
       // character's roster entry ('off-{id}'), never a homebrew namesake.
       // Not on the roster as an entry: officialJinxesOnScript in
@@ -1146,7 +1198,7 @@
     var resolve = scriptJinxResolver(chars);
     var out = [], seen = Object.create(null);
     chars.forEach(function (c) {
-      (c.jinxes || []).forEach(function (j) {
+      jinxList(c).forEach(function (j) {
         var target = resolve(j, c);
         if (!target || target === c) return;
         var text = j.text || j.reason || '';
@@ -1206,6 +1258,7 @@
   function renderCharacter(d, artSrc, linkRoot, opts) {
     var root = (linkRoot != null) ? linkRoot
       : ((typeof window !== 'undefined' && window.LINK_ROOT) || '');
+    d = tidyRow(d || {});
     // The inline text helpers build links too (see R() above), and in the
     // Worker this argument is the only place the prefix exists.
     var prevRoot = curRoot, prevHost = curHost;
@@ -1213,7 +1266,7 @@
     // The page being rendered, so its jinx box can break a name tie in favour
     // of its own script or collection (see jinxLookupKeys). Scoped and
     // restored exactly like curRoot, so nothing leaks between renders.
-    curHost = d || null;
+    curHost = d;
     setReminderTokens(d);
     try { return characterBody(d, artSrc, root, opts); }
     finally { curRoot = prevRoot; curHost = prevHost; setReminderTokens(null); }
@@ -1398,7 +1451,7 @@
     var tagLinks = (d.tags && d.tags.trim()) ? d.tags.split(',').map(function (t) {
       t = t.trim(); if (!t) return '';
       var display = t.toLowerCase().replace(/(^|[\s\-\/])[a-z]/g, function (m) { return m.toUpperCase(); });
-      return '<a class="tag-link" data-tag="' + esc(display) + '" href="' + root + 'tag?t=' + encodeURIComponent(display) + '">' + esc(display) + '</a>';
+      return '<a class="tag-link" data-tag="' + esc(display) + '" href="' + root + 'tag?t=' + encURI(display) + '">' + esc(display) + '</a>';
     }).filter(Boolean).join('<span class="tag-sep">, </span>') : '';
     var mark = curataMark(d, { sep: true });
     var megaFn = curataMarkFn || (typeof window !== 'undefined' ? window.classBadgeHTML : null);
@@ -1416,7 +1469,7 @@
         ? '<dt>Creator' + (splitCreators(d.creator).length > 1 ? 's' : '') + ':</dt><dd>' +
           splitCreators(d.creator).map(function (n) {
             var mk = creatorMarkHTML(n);
-            return '<a class="author-link" href="' + root + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +
+            return '<a class="author-link" href="' + root + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
               (mk ? ' ' + mk : '');
           }).join('<span class="tag-sep">, </span>') +
           '</dd>' : '') +
@@ -1563,7 +1616,7 @@
     // Where this character sits in the whole picture. The map is the only
     // place a reader can see a jinx from both ends at once.
     var mapLink = jinxes.length && d.slug ?
-      '<a class="jinx-map-link" href="' + root + 'jinxes?c=' + encodeURIComponent(d.slug) +
+      '<a class="jinx-map-link" href="' + root + 'jinxes?c=' + encURI(d.slug) +
       '">See this on the jinx map &rarr;</a>' : '';
     var jinxCard = jinxes.length ?
       '<div class="card" id="sec-jinxes">' +

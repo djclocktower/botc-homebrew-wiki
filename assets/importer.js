@@ -45,11 +45,45 @@
   // The ability as words, the same fold as OfficialRoles.abilityKey: "&" is
   // "and", punctuation and case are noise, numbers are not.
   function abilityKey(s) {
-    return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+    return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
   function key(s) {
     return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
       .replace(/[^a-z0-9]/g, '');
+  }
+  // The same for telling two names apart: a name with no Latin letters is its
+  // own letters, not nothing (太一 and 守卫 used to be one character).
+  function nameKey(s) {
+    return key(s) || String(s || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '');
+  }
+  /* Every lookup table here is keyed by a name somebody typed, so none has a
+     prototype: on a plain {} a character called Constructor finds Object's. */
+  function table() { return Object.create(null); }
+  // Rows by id, then by name, in file order: an id always beats a name.
+  // `src` is the id the file wrote, which two rows share when the reader had
+  // to give the second one an id of its own.
+  function rowIndex(rows, fields) {
+    var out = table();
+    (fields || ['id', 'src', 'name']).forEach(function (f) {
+      rows.forEach(function (r) {
+        var v = f === 'src' ? r.entry && r.entry.raw && r.entry.raw.id : r[f];
+        var k = nameKey(v == null ? '' : v);
+        if (!k) return;
+        if (!out[k]) out[k] = [];
+        if (out[k].indexOf(r) === -1) out[k].push(r);
+      });
+    });
+    return out;
+  }
+  // The rows a list of ids or names stands for. One written twice means two
+  // characters that share it, in file order.
+  function picker(index) {
+    var used = table();
+    return function (ref) {
+      var k = nameKey(ref), list = index[k] || [];
+      used[k] = (used[k] || 0) + 1;
+      return list[used[k] - 1] || null;
+    };
   }
   function clean(list) {
     return (Array.isArray(list) ? list : []).map(function (x) { return String(x || '').trim(); })
@@ -79,9 +113,9 @@
       var x = String(a.created_at || ''), y = String(b.created_at || '');
       return x < y ? -1 : x > y ? 1 : (String(a.slug) < String(b.slug) ? -1 : 1);
     });
-    var out = {};
+    var out = table();
     rows.forEach(function (c) {
-      var k = key(c.name);
+      var k = nameKey(c.name);
       if (k) (out[k] = out[k] || []).push(String(c.slug));
     });
     return out;
@@ -90,7 +124,7 @@
   /* /api/account's characters -> {identity: {ability, appearsIn}}, from the
      data it sends for drafts. Published pages are read off the grid feed. */
   function ownInfo(list) {
-    var out = {};
+    var out = table();
     (Array.isArray(list) ? list : []).forEach(function (c) {
       if (!c || !c.slug || !c.data) return;
       var d = c.data;
@@ -103,9 +137,9 @@
   /* The wiki's own pages by name (the grid feed's rows), for spotting a
      character that is already here and for naming a jinx's other end. */
   function wikiIndex(list) {
-    var out = {};
+    var out = table();
     (Array.isArray(list) ? list : []).forEach(function (c) {
-      var k = c && key(c.name);
+      var k = c && nameKey(c.name);
       if (k && c.slug) (out[k] = out[k] || []).push(c);
     });
     return out;
@@ -116,9 +150,9 @@
      update lands on, or the page an existing character points at. `wiki` is
      wikiIndex() of the published pages. */
   function plan(bundle, own, wiki, ownMeta) {
-    var used = {};
-    var setKey = key((bundle.meta || {}).name);
-    var bySlug = {};
+    var used = table();
+    var setKey = nameKey((bundle.meta || {}).name);
+    var bySlug = table();
     Object.keys(wiki || {}).forEach(function (k) {
       (wiki[k] || []).forEach(function (c) { if (c && c.slug) bySlug[c.slug] = c; });
     });
@@ -131,7 +165,7 @@
       var info = (ownMeta && ownMeta[slug]) || bySlug[slug];
       if (!info) return true;
       if (abilityKey(info.ability) === abilityKey(e.ability)) return true;
-      return !!setKey && key(info.appearsIn) === setKey;
+      return !!setKey && nameKey(info.appearsIn) === setKey;
     }
     return (bundle.characters || []).filter(function (e) {
       return key(e.id) !== CREDITS_ID;
@@ -141,7 +175,7 @@
       if (e.bare || match === 'exact') { row.kind = 'official'; return row; }
       if (!String(e.ability || '').trim()) { row.include = false; row.note = 'no ability'; }
       if (match === 'named') row.note = 'shares an official name';
-      var mine = ((own && own[key(e.name)]) || []).filter(function (s) { return !used[s]; });
+      var mine = ((own && own[nameKey(e.name)]) || []).filter(function (s) { return !used[s]; });
       var alike = mine.filter(function (s) { return sameChar(s, e); });
       if (alike.length) {
         row.kind = 'update'; row.target = alike[0]; used[alike[0]] = 1;
@@ -152,7 +186,7 @@
       }
       if (row.kind === 'new' && wiki && row.include) {
         var ab = abilityKey(e.ability);
-        var same = (wiki[key(e.name)] || []).filter(function (c) {
+        var same = (wiki[nameKey(e.name)] || []).filter(function (c) {
           return !used[c.slug] && abilityKey(c.ability) === ab;
         });
         if (same.length) {
@@ -283,8 +317,8 @@
     return wikiSlug(row);
   }
   function roster(rows, destination) {
-    return rows.map(rosterSlug).filter(function (s) {
-      return s && !(destination === 'collection' && s.indexOf('off-') === 0);
+    return rows.map(rosterSlug).filter(function (s, i, all) {
+      return s && all.indexOf(s) === i && !(destination === 'collection' && s.indexOf('off-') === 0);
     });
   }
 
@@ -310,22 +344,22 @@
     return n ? n.charAt(0).toUpperCase() + n.slice(1) : String(ref || '');
   }
   function jinxes(bundle, rows, destination, officialNames, wiki) {
-    officialNames = officialNames || {};
-    wiki = wiki || {};
-    var out = { byOwner: {}, scriptAdds: [], dropped: [], byName: [] };
-    var index = {};
-    rows.forEach(function (r) {
-      [r.id, r.name].forEach(function (k) { k = key(k); if (k && !index[k]) index[k] = r; });
-    });
-    var pairs = [], seen = {};
+    officialNames = officialNames || table();
+    wiki = wiki || table();
+    var out = { byOwner: table(), scriptAdds: [], dropped: [], byName: [] };
+    var index = rowIndex(rows);
+    var find = function (ref) { return (index[nameKey(ref)] || [])[0] || null; };
+    var pairs = [], seen = table();
+    // An end is its row, or the name it goes by when it has none.
+    function end(row, ref) { return row ? '#' + rows.indexOf(row) : nameKey(ref) || String(ref); }
     function push(a, aRef, bRef, text) {
-      var b = index[key(bRef)] || null;
-      var pk = [key(a ? a.name : aRef), key(b ? b.name : bRef)].sort().join('|');
+      var b = find(bRef);
+      var pk = [end(a, aRef), end(b, bRef)].sort().join('|');
       if (!text || seen[pk]) return;
       seen[pk] = 1;
       pairs.push({ a: a, aRef: aRef, b: b, bRef: bRef, text: text });
     }
-    (bundle.jinxes || []).forEach(function (j) { push(index[key(j.a)] || null, j.a, j.b, String(j.text || '')); });
+    (bundle.jinxes || []).forEach(function (j) { push(find(j.a), j.a, j.b, String(j.text || '')); });
     rows.forEach(function (r) {
       (Array.isArray(r.entry.jinxes) ? r.entry.jinxes : []).forEach(function (j) {
         if (j) push(r, r.name, String(j.id || j.name || ''), String(j.reason || j.text || ''));
@@ -337,10 +371,10 @@
       var aPage = pageSlug(p.a), bPage = pageSlug(p.b);
       if (aPage || bPage) {
         var other = aPage ? p.b : p.a, ref = aPage ? p.bRef : p.aRef;
-        var official = officialNames[key(ref)];
+        var official = officialNames[nameKey(ref)];
         var jx = { name: other ? other.name : (official || refName(ref)), text: p.text };
         var oid = String(ref || '').toLowerCase();
-        var here = !other && !official ? (wiki[key(jx.name)] || []) : [];
+        var here = !other && !official ? (wiki[nameKey(jx.name)] || []) : [];
         if (wikiSlug(other)) jx.slug = wikiSlug(other);
         else if (other && other.kind === 'official' && other.entry.official) jx.id = other.entry.official.id;
         else if (here.length === 1) jx.slug = here[0].slug;
@@ -374,22 +408,19 @@
          otherNight?}}} */
   var STEPS = { dusk: 1, minioninfo: 1, demoninfo: 1, dawn: 1 };
   function metaNight(bundle, rows, known) {
-    known = known || {};
+    known = known || table();
     var meta = (bundle.script || []).filter(function (e) { return e && e.id === '_meta'; })[0] || {};
-    var index = {};
-    rows.forEach(function (r) {
-      [r.id, r.name].forEach(function (k) { k = key(k); if (k && !index[k]) index[k] = r; });
-    });
-    var out = { nightOrder: null, positions: {} }, order = {};
+    var index = rowIndex(rows);
+    var out = { nightOrder: null, positions: table() }, order = {};
     [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
       var list = Array.isArray(meta[p[1]]) ? meta[p[1]] : [];
-      var items = [];
+      var items = [], pick = picker(index);
       list.forEach(function (id) {
         var k = key(id);
-        if (STEPS[k]) { items.push({ slug: '@' + k, n: (known[k] || {})[p[1]] }); return; }
-        var r = index[k], slug = rosterSlug(r);
-        if (!slug) return;
-        var n = Number(r.entry[p[1]]) || (known[key(r.name)] || {})[p[1]] || 0;
+        if (STEPS[k] === 1) { items.push({ slug: '@' + k, n: (known[k] || {})[p[1]] }); return; }
+        var r = pick(id), slug = rosterSlug(r);
+        if (!slug || items.some(function (it) { return it.slug === slug; })) return;
+        var n = Number(r.entry[p[1]]) || (known[nameKey(r.name)] || {})[p[1]] || 0;
         items.push({ slug: slug, n: n, row: r.kind === 'new' || r.kind === 'update' ? r : null });
       });
       if (!items.length) return;
@@ -415,13 +446,11 @@
      nightOrder. A name not on the roster drops out; the wiki slots anything
      missing in by its own number. */
   function nightOrder(bundle, rows) {
-    var byName = {};
-    rows.forEach(function (r) {
-      var s = rosterSlug(r);
-      if (s && !byName[key(r.name)]) byName[key(r.name)] = s;
-    });
+    var index = rowIndex(rows.filter(rosterSlug), ['name']);
     var pick = function (names) {
-      return (names || []).map(function (n) { return byName[key(n)]; }).filter(Boolean);
+      var take = picker(index);
+      return (names || []).map(function (n) { return rosterSlug(take(n)); })
+        .filter(function (s, i, all) { return s && all.indexOf(s) === i; });
     };
     var names = bundle.nightOrderNames || {};
     var out = {};
@@ -457,7 +486,6 @@
     };
     put(opts.synopsis || 'synopsis', prose.synopsis && prose.synopsis.plain);
     put(opts.projectOverview || 'gameplay', prose.overview && prose.overview.plain);
-    if (page.description) page.description = page.description.slice(0, 2000);
     if (opts.changelog === 'box' && prose.changelog && prose.changelog.plain) {
       page.customBoxes = [{ title: 'Changelog', content: prose.changelog.wiki || prose.changelog.plain }];
     }
@@ -521,9 +549,38 @@
     };
   }
 
+  /* What the wiki takes for each text field of a page (PAGE_FIELD_CAPS and
+     WIKI_FIELD_CAPS in worker.js). A save over one is refused, so the
+     source's text is cut to fit first, and the cut is reported: fit() trims
+     `o` in place and returns the labels of what it shortened. */
+  var CAPS = {
+    set: { name: 120, displayName: 120, author: 80, description: 2000, synopsis: 4000, gameplay: 4000 },
+    page: { title: 160, author: 80, body: 60000 },
+    character: {}
+  };
+  var BOX_TITLE = 120, BOX_TEXT = 4000;
+  function fit(o, kind, label) {
+    var cut = [], pre = label ? label + ' ' : '';
+    var trim = function (obj, k, max, what) {
+      if (typeof obj[k] !== 'string' || obj[k].trim().length <= max) return;
+      obj[k] = obj[k].trim().slice(0, max);
+      cut.push(pre + what + ' (' + max + ' characters)');
+    };
+    var caps = CAPS[kind] || {};
+    Object.keys(caps).forEach(function (k) { if (k !== 'displayName') trim(o, k, caps[k], k === 'body' ? 'text' : k); });
+    if (typeof o.displayName === 'string') o.displayName = o.displayName.trim().slice(0, caps.displayName || BOX_TITLE);
+    (Array.isArray(o.customBoxes) ? o.customBoxes : []).forEach(function (b) {
+      if (!b) return;
+      var name = '"' + String(b.title || 'box').slice(0, 40) + '" box';
+      trim(b, 'title', BOX_TITLE, name + ' title');
+      trim(b, 'content', BOX_TEXT, name);
+    });
+    return cut;
+  }
+
   var api = {
     TEAMS: TEAMS, MECHANICS: MECHANICS, IF_PRESENT: IF_PRESENT, FILL_EMPTY: FILL_EMPTY,
-    key: key, abilityKey: abilityKey, ownIndex: ownIndex, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
+    key: key, nameKey: nameKey, fit: fit, abilityKey: abilityKey, ownIndex: ownIndex, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
     character: character, merge: merge,
     artPlan: artPlan, rosterSlug: rosterSlug, roster: roster, jinxes: jinxes,
     nightOrder: nightOrder, metaNight: metaNight, setPage: setPage, mergeSetPage: mergeSetPage,

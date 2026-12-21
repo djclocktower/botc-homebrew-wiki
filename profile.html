@@ -380,9 +380,9 @@
       var href, thumb, name;
       if (p.type === 'character') {
         href = '/' + String(hit.page || ('c/' + hit.slug)).replace(/^\//, '');
-        // PageRender.imgSrc, like the tiles: a path that is already a whole
-        // URL (art hosted elsewhere) must not get /assets/ glued on.
-        thumb = hit.art ? PageRender.imgSrc('/', hit.art, hit.v) : (hit.image || '/assets/logo/favicon.png');
+        // The 192px thumbnail, like every card. A path that is already a
+        // whole URL (art hosted elsewhere) must not get /assets/ glued on.
+        thumb = /^https?:/i.test(hit.art || '') ? hit.art : PageRender.thumbSrc(hit, '/');
         name = hit.name;
       } else if (p.type === 'script') {
         href = '/s/' + encodeURIComponent(hit.slug);
@@ -676,8 +676,7 @@
     var qs = username ? 'u=' + encodeURIComponent(username) : 'a=' + encodeURIComponent(authorName);
     Promise.all([
       fetch('/api/user?' + qs, { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
-      fetch('/api/me', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); }).catch(function () { return {}; })
+      BotcData.me().catch(function () { return {}; })
     ]).then(function (both) {
       var data = both[0], me = both[1] || {};
       if (!data || data.error) { fail((data && data.error) || 'Could not load this creator.'); return; }

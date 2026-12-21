@@ -131,9 +131,113 @@ function ctx2d(c) {
   if (!x) throw new Error('Canvas 2D context unavailable');
   return x;
 }
+let filterWorks = null;
+/** Does ctx.filter really blur here? Safari has no such thing, and some
+ *  versions carry the property and ignore it, so ask by drawing: a blurred
+ *  square bleeds past its own edge. */
+function canFilter() {
+  if (filterWorks !== null) return filterWorks;
+  const dot = makeCanvas(4);
+  ctx2d(dot).fillRect(0, 0, 4, 4);
+  const probe = ctx2d(makeCanvas(16));
+  probe.filter = 'blur(2px)';
+  probe.drawImage(dot, 6, 6);
+  filterWorks = probe.getImageData(4, 8, 1, 1).data[3] > 0;
+  return filterWorks;
+}
+/** Blur one plane along its rows and hand it back turned on its side, so a
+ *  second call does the columns and turns it upright. Past the edge counts
+ *  as empty, as it does for ctx.filter. */
+function blurRows(src, w, h, sigma) {
+  const out = new Float32Array(w * h);
+  if (sigma < 2) {
+    // Too narrow for box passes: the real Gaussian, which is short anyway.
+    const r = Math.max(1, Math.ceil(sigma * 3));
+    const k = new Float32Array(2 * r + 1);
+    let sum = 0;
+    for (let i = -r; i <= r; i++) sum += k[i + r] = Math.exp((-i * i) / (2 * sigma * sigma));
+    for (let i = 0; i < k.length; i++) k[i] /= sum;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        let v = 0;
+        const from = Math.max(0, x - r);
+        const to = Math.min(w - 1, x + r);
+        for (let j = from; j <= to; j++) v += src[row + j] * k[j - x + r];
+        out[x * h + y] = v;
+      }
+    }
+    return out;
+  }
+  // Three box passes, their widths chosen so the variances add up to sigma's.
+  const lo = Math.floor(Math.sqrt(4 * sigma * sigma + 1));
+  const odd = lo % 2 ? lo : lo - 1;
+  const small = Math.round((12 * sigma * sigma - 3 * odd * odd - 12 * odd - 9) / (-4 * odd - 4));
+  const pad = 3 * ((odd + 1) / 2) + 1;
+  let a = new Float32Array(w + 2 * pad);
+  let b = new Float32Array(w + 2 * pad);
+  for (let y = 0; y < h; y++) {
+    a.fill(0);
+    a.set(src.subarray(y * w, y * w + w), pad);
+    for (let pass = 0; pass < 3; pass++) {
+      const r = ((pass < small ? odd : odd + 2) - 1) / 2;
+      const len = 2 * r + 1;
+      let sum = 0;
+      for (let i = 0; i < r; i++) sum += a[i];
+      for (let i = 0; i < a.length; i++) {
+        if (i + r < a.length) sum += a[i + r];
+        if (i - r - 1 >= 0) sum -= a[i - r - 1];
+        b[i] = sum / len;
+      }
+      [a, b] = [b, a];
+    }
+    for (let x = 0; x < w; x++) out[x * h + y] = a[x + pad];
+  }
+  return out;
+}
+/** ctx.filter's blur, done by hand. */
+function softwareBlur(src, sigma) {
+  const w = src.width;
+  const h = src.height;
+  const out = makeCanvas(w, h);
+  const ctx = ctx2d(out);
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const n = w * h;
+  // Masks are one colour all over; then only the alpha has to be blurred.
+  let first = -1;
+  let flat = true;
+  for (let i = 0; i < n && flat; i++) {
+    const p = i << 2;
+    if (d[p + 3] === 0) continue;
+    if (first < 0) first = p;
+    else if (d[p] !== d[first] || d[p + 1] !== d[first + 1] || d[p + 2] !== d[first + 2]) flat = false;
+  }
+  if (first < 0) return out;
+  const tone = [d[first], d[first + 1], d[first + 2]];
+  const run = (read) => {
+    const plane = new Float32Array(n);
+    for (let i = 0; i < n; i++) plane[i] = read(i << 2);
+    return blurRows(blurRows(plane, w, h, sigma), h, w, sigma);
+  };
+  const alpha = run((p) => d[p + 3]);
+  // Colours are blurred weighted by their alpha, or empty pixels would darken
+  // the edges.
+  const cols = flat ? null : [0, 1, 2].map((c) => run((p) => (d[p + c] * d[p + 3]) / 255));
+  for (let i = 0; i < n; i++) {
+    const p = i << 2;
+    const a = alpha[i];
+    for (let c = 0; c < 3; c++) d[p + c] = flat ? tone[c] : a > 0 ? (cols[c][i] * 255) / a : 0;
+    d[p + 3] = a;
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
 /** Draw a canvas onto another with a blur filter, returning a fresh canvas. */
 function blurred(src, radius) {
   if (radius <= 0.01) return src;
+  if (!canFilter()) return softwareBlur(src, radius);
   const out = makeCanvas(src.width, src.height);
   const ctx = ctx2d(out);
   ctx.filter = `blur(${radius}px)`;
@@ -1211,7 +1315,7 @@ function adjustField(field, sat, bright, vib, grad) {
   ctx.putImageData(img, 0, 0);
   return field;
 }
-/** Classify a paint-bucket click at canvas fraction (fx, fy): does the spot
+/** Classify a paint-bucket spot at un-turned canvas fraction (fx, fy): does the spot
  *  land in an enclosed open region, the exterior background, or on ink? */
 export function probeBucket(source, opts, fx, fy) {
   const PW = 591;
@@ -1230,6 +1334,33 @@ export function probeBucket(source, opts, fx, fy) {
   if (!masks.open || !masks.exterior) return 'open';
   if (!masks.open[p]) return 'solid';
   return masks.exterior[p] ? 'open' : 'enclosed';
+}
+function turnFit(rotate) {
+  const rad = Math.abs(((rotate % 180) * Math.PI) / 180);
+  return Math.min(1, 1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))));
+}
+/** Where a spot on the icon as fitted (canvas fractions) is drawn once the
+ *  sticker is mirrored and turned, and the way back. Paint-bucket spots are
+ *  stored un-turned, so turning the icon afterwards carries them along. */
+export function turnedSpot(opts, fx, fy) {
+  const rad = (opts.rotate * Math.PI) / 180;
+  const fit = turnFit(opts.rotate);
+  const x = (fx - 0.5) * (opts.flipH ? -fit : fit);
+  const y = (fy - 0.5) * fit;
+  return {
+    x: 0.5 + x * Math.cos(rad) - y * Math.sin(rad),
+    y: 0.5 + x * Math.sin(rad) + y * Math.cos(rad),
+  };
+}
+export function unturnedSpot(opts, fx, fy) {
+  const rad = (opts.rotate * Math.PI) / 180;
+  const fit = turnFit(opts.rotate);
+  const x = fx - 0.5;
+  const y = fy - 0.5;
+  return {
+    x: 0.5 + ((x * Math.cos(rad) + y * Math.sin(rad)) / fit) * (opts.flipH ? -1 : 1),
+    y: 0.5 + (y * Math.cos(rad) - x * Math.sin(rad)) / fit,
+  };
 }
 /** Deterministic pseudo-random from a seed (stable hatching across renders). */
 function hatchRand(seed) {
@@ -1503,7 +1634,7 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     hctx.drawImage(masks.color, 0, 0);
     hctx.globalCompositeOperation = 'source-over';
   }
-  const whiteFill = clipToMask(cloneCanvas(rawWhite), masks.white);
+  const whiteFill = clipToMask(cloneCanvas(whiteFieldCached), masks.white);
   const master = makeCanvas(W);
   const mctx = ctx2d(master);
   // Drop shadow behind the whole sticker (silhouette = body ∪ border ring).
@@ -1559,8 +1690,7 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     tctx.rotate((opts.rotate * Math.PI) / 180);
     // Shrink just enough that the square sticker's corners stay on-canvas
     // at any angle (no clipping at 45°).
-    const rad = Math.abs(((opts.rotate % 180) * Math.PI) / 180);
-    const fit = Math.min(1, 1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))));
+    const fit = turnFit(opts.rotate);
     tctx.scale(fit, fit);
     if (opts.flipH) tctx.scale(-1, 1);
     tctx.imageSmoothingEnabled = true;

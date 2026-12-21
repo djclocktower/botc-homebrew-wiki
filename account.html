@@ -654,14 +654,30 @@
       return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
     }
 
+    var NOREACH = 'Could not reach the wiki. Check your connection and try again.';
     function postJSON(path, body) {
       return fetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(body || {})
-      }).then(function(r){ return r.json().then(function(d){ return { ok: r.ok, body: d }; }); });
+      }).then(function(r){ return r.json().then(function(d){ return { ok: r.ok, body: d || {} }; }); })
+        // Every caller reads the answer to give its button back, so a dropped
+        // connection is an answer too: it used to leave the button dead.
+        .catch(function(){ return { ok: false, body: { error: NOREACH } }; });
     }
+    /* Fill one settings field. load() runs again after every save on this
+       page, so a box the person has changed since it was filled is left
+       alone: changing the picture used to wipe a half-written bio. */
+    function prefill(id, v) {
+      var el = $(id);
+      if (el._filled !== undefined && el.value !== el._filled) return;
+      el.value = v || '';
+      el._filled = el.value;
+    }
+    // This field has just been saved with this value: the next load() may
+    // tidy it, unless it has been typed in again since.
+    function savedField(id, sent) { $(id)._filled = sent; }
     function setInline(id, cls, text) {
       var el = $(id); el.className = 'inline-msg ' + (cls || ''); el.textContent = text || '';
     }
@@ -831,7 +847,7 @@
       });
 
       // settings prefill
-      $('s-username').value = p.username || '';
+      prefill('s-username', p.username);
       if (p.usernameNextChange) {
         $('username-hint').textContent = 'You can change it again on ' + fmtDate(p.usernameNextChange) +
           '. Old links to your page keep working.';
@@ -842,17 +858,21 @@
       $('s-dark').checked = !!p.dark;
       // This answer is the account's; bring this browser's copy in line.
       if (window.BotcData && BotcData.theme) BotcData.theme.set(p.dark ? 'dark' : 'light');
-      $('s-display').value = p.displayName || '';
-      $('s-bio').value = p.bio || '';
-      $('s-email').value = p.email || '';
+      prefill('s-display', p.displayName);
+      prefill('s-bio', p.bio);
+      prefill('s-email', p.email);
       var links = p.links || {};
-      $('s-link-website').value = links.website || '';
-      $('s-link-bluesky').value = links.bluesky || '';
-      $('s-link-other').value = links.other || '';
-      $('s-link-discord').value = links.discord || '';
+      prefill('s-link-website', links.website);
+      prefill('s-link-bluesky', links.bluesky);
+      prefill('s-link-other', links.other);
+      prefill('s-link-discord', links.discord);
       // The picker itself is drawn by renderLists(), which is where the list
       // of your published pages arrives.
-      PINNED = p.pinned || [];
+      // Ticks and moves not saved yet stay, as with the boxes above.
+      if (PINS_SAVED === null || JSON.stringify(PINNED) === PINS_SAVED) {
+        PINNED = p.pinned || [];
+        PINS_SAVED = JSON.stringify(PINNED);
+      }
       if (!p.hasPassword) {
         $('pw-title').textContent = 'Set a Password';
         $('cur-pw-field').style.display = 'none';
@@ -916,7 +936,7 @@
        as it is posted. The checkbox list below decides membership only —
        ticking a page appends it, so a new pin lands at the end rather than
        jumping the queue — and the arranged list above is where it is moved. */
-    var PINNED = [];
+    var PINNED = [], PINS_SAVED = null;   // the second: PINNED as last stored
     var PIN_PAGES = [];
     function pinKey(p) { return p.type + ':' + p.slug; }
     function pinLabel(k) {
@@ -1208,20 +1228,27 @@
     // settings handlers
     $('save-profile').addEventListener('click', function(){
       var btn = this; btn.disabled = true;
+      var sent = {};
+      ['s-display', 's-bio', 's-link-website', 's-link-bluesky', 's-link-other', 's-link-discord']
+        .forEach(function(id){ sent[id] = $(id).value; });
+      var pins = pinnedFromPicker();
       postJSON('/api/account/profile', {
-        displayName: $('s-display').value, bio: $('s-bio').value,
+        displayName: sent['s-display'], bio: sent['s-bio'],
         links: {
-          website: $('s-link-website').value,
-          bluesky: $('s-link-bluesky').value,
-          other: $('s-link-other').value,
-          discord: $('s-link-discord').value
+          website: sent['s-link-website'],
+          bluesky: sent['s-link-bluesky'],
+          other: sent['s-link-other'],
+          discord: sent['s-link-discord']
         },
-        pinned: pinnedFromPicker()
+        pinned: pins
       })
         .then(function(res){
           btn.disabled = false;
           setInline('profile-msg', res.ok ? 'ok' : 'err', res.ok ? 'Profile saved.' : (res.body.error || 'Save failed.'));
-          if (res.ok) load();
+          if (!res.ok) return;
+          Object.keys(sent).forEach(function(id){ savedField(id, sent[id]); });
+          PINS_SAVED = JSON.stringify(pins);
+          load();
         });
     });
 
@@ -1241,14 +1268,14 @@
 
     $('save-email').addEventListener('click', function(){
       var btn = this;
-      var email = $('s-email').value.trim();
+      var typed = $('s-email').value, email = typed.trim();
       if (!email) { setInline('email-msg', 'err', 'Enter an email address.'); return; }
       btn.disabled = true;
       postJSON('/api/account/email', { email: email, currentPassword: $('s-email-pw').value })
         .then(function(res){
           btn.disabled = false;
           setInline('email-msg', res.ok ? 'ok' : 'err', res.ok ? (res.body.message || 'Email updated.') : (res.body.error || 'Update failed.'));
-          if (res.ok) { $('s-email-pw').value = ''; load(); }
+          if (res.ok) { savedField('s-email', typed); $('s-email-pw').value = ''; load(); }
         });
     });
 
@@ -1498,14 +1525,14 @@
 
     $('save-username').addEventListener('click', function(){
       var btn = this;
-      var name = $('s-username').value.trim();
+      var typed = $('s-username').value, name = typed.trim();
       if (!PROFILE || name === PROFILE.username) { setInline('username-msg', 'err', 'That is already your username.'); return; }
       if (!confirm('Change your username to @' + name + '? You can only do this once every 30 days.')) return;
       btn.disabled = true;
       postJSON('/api/account/username', { username: name }).then(function(res){
         btn.disabled = false;
         setInline('username-msg', res.ok ? 'ok' : 'err', res.ok ? 'Username changed to @' + res.body.username + '.' : (res.body.error || 'Change failed.'));
-        if (res.ok) { try { sessionStorage.removeItem('botc_me'); } catch(e){} load(); }
+        if (res.ok) { savedField('s-username', typed); try { sessionStorage.removeItem('botc_me'); } catch(e){} load(); }
       });
     });
 
@@ -1584,13 +1611,17 @@
             }
           }
           // Later reloads keep whichever thread the reader has open, if any.
-          loadMyMessages(want || cOpenId || undefined);
+          // One with a reply half written in it is not redrawn at all.
+          var half = $('c-reply-body');
+          if (want || !half || !(half.value.trim() || (cReplyAttach && cReplyAttach.paths().length)))
+            loadMyMessages(want || cOpenId || undefined);
           loadSuggestions();
           loadShared();
           loadFavorites();
         })
         .catch(function(){
-          $('gate').style.display = 'block';
+          // A refresh that failed on a page already open is not a logout.
+          if ($('acct').style.display !== 'block') $('gate').style.display = 'block';
         });
     }
     load();
