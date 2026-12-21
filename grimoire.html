@@ -474,6 +474,34 @@ a.gm-btn { text-decoration: none; display: inline-flex; align-items: center; jus
 .gm-log { padding-left: 20px; margin: 0; }
 .gm-claim { margin: -4px 0 12px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .9rem; color: var(--gm-dim); }
 .gm-claim b { color: var(--gm-hi); font-weight: normal; }
+.gm-shelf { list-style: none; margin: 0 0 10px; padding: 0; }
+.gm-shelf li { display: flex; gap: 6px; margin-bottom: 6px; }
+.gm-shelf li::before { content: none; }
+.gm-shelfopen { flex: 1; min-width: 0; text-align: left; padding: 8px 10px; background: var(--gm-wash); border: 1px solid var(--gm-line); border-radius: 4px; color: var(--gm-text); cursor: pointer; font: inherit; }
+.gm-shelfopen b { display: block; font-weight: normal; overflow-wrap: anywhere; }
+.gm-shelfopen small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .8rem; color: var(--gm-dim); overflow-wrap: anywhere; }
+.gm-shelfdel { flex: none; width: 40px; background: none; border: 1px solid var(--gm-line); border-radius: 4px; color: var(--gm-dim); cursor: pointer; }
+.gm-shelfdel svg { width: 18px; height: 18px; }
+.gm-shelftop { margin: 0 0 12px; }
+#gm-print { display: none; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; display: block !important; background: #fff /*keep*/ !important; }
+  body > *:not(#gm-print) { display: none !important; }
+  #gm-print { display: block; color: #000 /*keep*/; font: 10.5pt/1.3 'TradeGothicLT', 'Roboto', sans-serif; }
+  #gm-print section { break-after: page; }
+  #gm-print section:last-child { break-after: auto; }
+  #gm-print h1, #gm-print h2 { font: 22pt 'Dumbledor2', serif; margin: 0 0 4pt; }
+  #gm-print h3 { font: 13pt 'Dumbledor2', serif; margin: 10pt 0 3pt; border-bottom: 1px solid #000 /*keep*/; break-after: avoid; }
+  #gm-print .gp-by, #gm-print .gp-foot { margin: 0; font-size: 9pt; }
+  #gm-print .gp-foot { margin-top: 10pt; }
+  #gm-print dl { margin: 0; columns: 2; column-gap: 18pt; }
+  #gm-print dt { font-weight: bold; break-after: avoid; }
+  #gm-print dd { margin: 0 0 5pt; break-inside: avoid; }
+  #gm-print ol { list-style: none; margin: 6pt 0 0; padding: 0; }
+  #gm-print li { display: block; margin-bottom: 5pt; padding-left: 16pt; position: relative; break-inside: avoid; }
+  #gm-print li::before { content: none; }
+  #gm-print li i { position: absolute; left: 0; top: 2pt; width: 9pt; height: 9pt; border: 1px solid #000 /*keep*/; border-radius: 50%; }
+}
 .gm-loghead { margin: 12px 0 4px; font-family: 'Dumbledor2', serif; font-weight: normal; font-size: 1rem; color: var(--gm-hi); }
 .gm-loghead:first-child { margin-top: 0; }
 .gm-aside { margin: -4px 0 8px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .85rem; color: var(--gm-hi); }

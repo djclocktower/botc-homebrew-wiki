@@ -1932,6 +1932,65 @@
         h.votes.length + ' of ' + h.majority + ' needed' + (h.votes.length ? '. <span data-user-content>' + esc(h.votes.join(', ')) + '</span>' : '') + '</li>';
     }).join('') + '</ol><p class="gm-foot">' + btn('clearlog', 'Clear') + '</p>' : '<p>No votes yet.</p>', 'gm-narrow');
   }
+  // Put a whole game (a file, or one off the shelf) on the table.
+  function openGame(d) {
+    return resolveScript(d.script).then(function (next) {
+      endVote(); setScript(next); adopt(d); selection = null; forget(); ticks = {};
+      changed(); toast('Game opened.');
+    });
+  }
+  /* Saved games: copies of the game kept in this browser (menu: "Saved
+     games"), to come back to or to try another way from the same point. */
+  var SHELF = 'botc_grimoire_shelf', SHELF_MAX = 12;
+  function shelf() {
+    try { return (JSON.parse(localStorage.getItem(SHELF)) || []).filter(function (g) { return g && g.id && g.d && g.d.v === 1 && Array.isArray(g.d.players); }); }
+    catch (e) { return []; }
+  }
+  function keepShelf(list) {
+    try { localStorage.setItem(SHELF, JSON.stringify(list)); return true; }
+    catch (e) { toast('This browser has no room to keep it. Save it to a file instead.'); return false; }
+  }
+  function openShelf() {
+    var list = shelf();
+    openModal('Saved games', (S.players.length ? '<p class="gm-foot gm-shelftop">' + btn('x-keep', 'Keep this game', 'gm-gold') + '</p>' : '') +
+      (list.length ? '<ul class="gm-shelf">' + list.map(function (g) {
+        return '<li><button type="button" class="gm-shelfopen" data-act="x-shelfopen" data-id="' + esc(g.id) + '"><b data-user-content>' + esc(g.name) + '</b>' +
+          '<small data-user-content>' + esc((g.d.script && g.d.script.name) || '') + ', ' + g.d.players.length + ' players, ' + esc(String(g.at || '').slice(0, 10)) + '</small></button>' +
+          '<button type="button" class="gm-shelfdel" data-act="x-shelfdel" data-id="' + esc(g.id) + '" aria-label="Delete ' + esc(g.name) + '">' + MI.trash + '</button></li>';
+      }).join('') + '</ul>' : '<p>Nothing kept yet.</p>') +
+      '<p class="gm-aside">Kept in this browser only.</p>', 'gm-narrow');
+  }
+  /* Printing: the script's characters and both night sheets, black on
+     white, built into #gm-print, which is all a printer sees. */
+  function printSheets() {
+    var el = $('gm-print');
+    if (!el) { el = document.createElement('div'); el.id = 'gm-print'; document.body.appendChild(el); }
+    var sheets = L.nightSheet(script.roles, [], S.fabled, info);
+    var teams = [['townsfolk', 'Townsfolk'], ['outsider', 'Outsiders'], ['minion', 'Minions'], ['demon', 'Demons'], ['traveller', 'Travellers']];
+    var all = script.roles.concat(S.fabled);
+    var named = { '@dusk': 'Dusk', '@dawn': 'Dawn' };
+    // A printed sheet is for any table: the info steps are on it whatever
+    // the player count, with dusk and dawn at the ends.
+    info.forEach(function (r) { if (!sheets.first.some(function (x) { return x.id === r.id; })) sheets.first.push(r); });
+    sheets.first.sort(function (x, y) { return (x.firstNight || 0) - (y.firstNight || 0); });
+    ['first', 'other'].forEach(function (id) { sheets[id] = [{ id: '@dusk' }].concat(sheets[id], [{ id: '@dawn' }]); });
+    function night(id, title, key) {
+      return '<section><h2>' + title + '</h2><ol>' + sheets[id].map(function (r) {
+        return '<li><i></i><b>' + esc(named[r.id] || r.name) + '</b>' + (r[key] ? ' <span>' + esc(String(r[key]).replace(/:reminder:/g, '').replace(/\*/g, '')) + '</span>' : '') + '</li>';
+      }).join('') + '</ol></section>';
+    }
+    var jx = jinxes(script.roles);
+    el.innerHTML = '<section><h1>' + esc(script.name) + '</h1>' + (script.author ? '<p class="gp-by">by ' + esc(script.author) + '</p>' : '') +
+      teams.map(function (t) {
+        var list = all.filter(function (r) { return r.team === t[0]; });
+        return list.length ? '<h3>' + t[1] + '</h3><dl>' + list.map(function (r) { return '<dt>' + esc(r.name) + '</dt><dd>' + esc(r.ability) + '</dd>'; }).join('') + '</dl>' : '';
+      }).join('') +
+      (jx.length ? '<h3>Jinxes</h3><dl>' + jx.map(function (j) { return '<dt>' + esc(j.a.name) + ' and ' + esc(j.b.name) + '</dt><dd>' + esc(j.text) + '</dd>'; }).join('') + '</dl>' : '') +
+      '<p class="gp-foot">botchomebrew.wiki</p></section>' +
+      night('first', 'First Night', 'firstNightReminder') + night('other', 'Other Nights', 'otherNightReminder');
+    closeModal();
+    setTimeout(function () { window.print(); }, 350);
+  }
   function logGroups() {
     var out = [];
     S.log.forEach(function (e) {
@@ -1956,7 +2015,7 @@
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
         S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
-        n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file')],
+        n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file'), it('x-shelf', 'save', 'Saved games'), script.roles.length ? it('x-print', 'script', 'Print the sheets') : ''],
       [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
       [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
@@ -2283,6 +2342,30 @@
     },
     'x-log': function () { openHistory(); },
     'x-gamelog': function () { openLog(); },
+    'x-shelf': function () { openShelf(); },
+    'x-print': function () { printSheets(); },
+    'x-keep': function () {
+      ask('Name this game', script.name + ', ' + phaseName()).then(function (name) {
+        if (!name) return openShelf();
+        var list = shelf();
+        list.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name).slice(0, 60), at: new Date().toISOString(), d: gameData() });
+        if (keepShelf(list.slice(0, SHELF_MAX))) toast('Game kept.');
+        openShelf();
+      });
+    },
+    'x-shelfopen': function (el) {
+      var g = shelf().filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (!g) return;
+      closeModal();
+      openGame(g.d).catch(function () { changed(); toast('That game could not be opened.'); });
+    },
+    'x-shelfdel': function (el) {
+      var id = el.dataset.id;
+      sure('Delete this saved game?', 'Delete').then(function (ok) {
+        if (ok) keepShelf(shelf().filter(function (x) { return x.id !== id; }));
+        openShelf();
+      });
+    },
     'x-stamps': function () { openStamps(); },
     'x-stamp': function (el) {
       var x = stamps[+el.dataset.i], view = S.isPublic;
@@ -2314,10 +2397,7 @@
         f.text().then(function (text) {
           var d = JSON.parse(text);
           if (!d || d.v !== 1 || !Array.isArray(d.players) || !d.players.every(function (p) { return p && typeof p === 'object'; })) throw new Error('not a game');
-          return resolveScript(d.script).then(function (next) {
-            endVote(); setScript(next); adopt(d); selection = null; forget(); ticks = {};
-            changed(); toast('Game opened.');
-          });
+          return openGame(d);
         }).catch(function () { changed(); toast('That file is not a game file.'); });
       });
       input.addEventListener('cancel', function () { input.remove(); });

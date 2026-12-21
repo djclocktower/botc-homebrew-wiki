@@ -4063,6 +4063,14 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   `paintField()`; `dusk` / `dawn` (40 characters) are shown under the
   phase's name as night falls and day breaks (`phaseCard()`). The grimoire
   reads it as `script.look`.
+- **Saved games** (menu; `shelf()`, localStorage `botc_grimoire_shelf`, up
+  to `SHELF_MAX` 12): "Keep this game" stores a named copy of the game
+  file; a row opens it through `openGame()`, the same path as a game file.
+  This browser only.
+- **Print the sheets** (menu; `printSheets()`): the script's characters by
+  team with jinxes, then the first-night and other-nights lists with a
+  circle to tick, built into `#gm-print`, which is all `@media print`
+  shows. The night lists are the whole script's, info steps included.
 - **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
   they are, shown at the top of their seat's menu and in "Copy the Grimoire
   as text", never in the Town Square.
