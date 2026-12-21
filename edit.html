@@ -388,6 +388,16 @@
       </fieldset>
 
       <fieldset>
+        <legend>On the Grimoire</legend>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <label for="gpN" style="margin:0">The Storyteller picks</label>
+          <select id="gpN" style="width:auto"><option value="0">nobody</option><option value="1">1 player</option><option value="2">2 players</option><option value="3">3 players</option></select>
+          <label for="gpReminder" style="margin:0">who get</label>
+          <input type="text" id="gpReminder" maxlength="40" placeholder="a reminder, e.g. Poisoned" style="flex:1;min-width:150px">
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>Night Order &amp; Tokens</legend>
         <div class="fld">
           <label for="edition">Edition <span class="hint">(optional, e.g. experimental)</span></label>
@@ -846,6 +856,7 @@
         translatedBy: $('translatedBy').value.trim(), iconBy: $('iconBy').value.trim(),
         iconByLabel: $('iconByLabel').value === 'from' ? 'from' : '',
         artScale: artScaleSetting(),
+        grimPick: grimPickSetting(),
         edition: $('edition').value.trim(),
         firstNight: Number($('firstNight').value)||0,
         firstNightReminder: $('fnReminder').value.trim(),
@@ -898,7 +909,7 @@
     function schedule(){ clearTimeout(deb); deb = setTimeout(update, 250); }
     ['name','team','creator','ability','lede','bullets','howto','callout','examples','tips',
      'quote','appears','tags','typeName','exportTeam','pronunciation','ipa','respelling','translatedBy','iconBy','iconByLabel','edition','firstNight','otherNight','fnReminder','onReminder',
-     'reminders','remindersGlobal','setup','bluffing','fighting','jinxDisplay','customJson','hideSnapshot','hideCopyLink'].forEach(function(id){
+     'reminders','remindersGlobal','setup','bluffing','fighting','jinxDisplay','customJson','hideSnapshot','hideCopyLink','gpN','gpReminder'].forEach(function(id){
       $(id).addEventListener('input', schedule); $(id).addEventListener('change', schedule);
     });
 
@@ -1090,6 +1101,10 @@
        unticked box posts nothing — so the page follows the stylesheet and
        the row grows no key. The value is a whole percentage inside Render's
        range; the Worker clamps it again on save. */
+    // On the Grimoire: who the Storyteller picks when this character acts.
+    function grimPickSetting() {
+      return window.grimPickValue ? window.grimPickValue({ n: $('gpN').value, reminder: $('gpReminder').value }) : null;
+    }
     function artScaleSetting() {
       if (!$('artScaleOn').checked) return 0;
       var n = Math.round(Number($('artScale').value));
@@ -1235,6 +1250,7 @@
       // The gallery tick is a checkbox gather() does not carry.
       if ($('tokenArt').checked) d.tokenArt = true; else delete d.tokenArt;
       if (!d.artScale) delete d.artScale;
+      if (!d.grimPick) delete d.grimPick;
       delete d.publicEdit;
       delete d.editors;
       fetch('/api/suggest', {
@@ -1727,6 +1743,9 @@
       $('artScaleOn').checked    = !!sc;
       $('artScale').value        = sc || 100;
       syncArtScale();
+      var gp = window.grimPickValue ? window.grimPickValue(entry.grimPick) : null;
+      $('gpN').value             = gp ? gp.n : 0;
+      $('gpReminder').value      = gp ? gp.reminder : '';
       $('edition').value         = entry.edition || '';
       $('firstNight').value      = entry.firstNight || 0;
       $('otherNight').value      = entry.otherNight || 0;
@@ -1978,7 +1997,7 @@
           pronunciation: d.pronunciation, ipa: d.ipa, respelling: d.respelling,
           translatedBy: d.translatedBy, iconBy: d.iconBy, iconByLabel: d.iconByLabel || undefined,
           typeName: d.typeName, exportTeam: d.exportTeam,
-          artScale: d.artScale,
+          artScale: d.artScale, grimPick: d.grimPick,
           edition: d.edition, firstNight: d.firstNight,
           firstNightReminder: d.firstNightReminder, otherNight: d.otherNight,
           otherNightReminder: d.otherNightReminder, reminders: d.reminders,
@@ -2040,6 +2059,7 @@
         if($('tokenArt').checked) entry.tokenArt = true; else delete entry.tokenArt;
         // Same again for the display size: unticking it has to reach the save.
         if(!entry.artScale) delete entry.artScale;
+        if(!entry.grimPick) delete entry.grimPick;
         if(tokenDataURL){
           entry.token      = 'art/'+slug+'-token.png';
           entry.tokenImage = ART_BASE+slug+'-token.png';

@@ -326,6 +326,14 @@ test('help: the Fortune Teller is told who reads as the Demon', () => {
   assert.deepEqual(h.herring, [2]);
   assert.equal(h.differs[0].seat, 3);
 });
+test('help: who a character picks, from its owner or the short official list', () => {
+  assert.deepEqual(H.pick({ id: 'off-poisoner', reminders: ['Poisoned'] }), { n: 1, reminder: 'Poisoned' });
+  assert.equal(H.pick({ id: 'off-poisoner', reminders: [] }), null);
+  assert.equal(H.pick({ id: 'poisoner', reminders: ['Poisoned'] }), null);     // a wiki page of that name is not the official one
+  assert.deepEqual(H.pick({ id: 'apothecary', grimPick: { n: 2, reminder: 'Drunk' } }), { n: 2, reminder: 'Drunk' });
+  assert.equal(H.pick({ id: 'x', grimPick: { n: 9, reminder: 'Drunk' } }), null);
+  assert.equal(H.pick({ id: 'off-chef', reminders: [] }), null);
+});
 test('help: a Recluse is noted, never counted, and a poisoned reader is flagged', () => {
   const t = [seat('empath', 'townsfolk', { reminders: [{ name: 'Poisoned' }] }), seat('recluse', 'outsider'), seat('monk', 'townsfolk'),
     seat('saint', 'outsider'), seat('mayor', 'townsfolk')];

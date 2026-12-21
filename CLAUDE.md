@@ -4050,6 +4050,19 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   step. A new script, an opened file or "Clear all" empties the list.
 - **Fortune Teller hint**: who reads as the Demon, the Demon and whoever
   holds a "Red herring" reminder, with a Recluse noted.
+- **Who a character picks** (`H.pick(role)`): a seat's menu offers "Pick 1
+  player: Poisoned"; each tap on a seat then places that reminder. From the
+  character's own `grimPick` (`{n: 1..3, reminder}`, the "On the Grimoire"
+  box in Advanced Options of both character editors; `Render.grimPickValue()`
+  owns the shape and `/api/character` runs it), or for official characters
+  the short `PICKS` list in grimoire-help.js, offered only while the
+  character has that reminder. It rides the card feed.
+- **A script's own look** (`grimoire` on a script's data: `{color, dusk,
+  dawn}`, publish-script's "On the Grimoire" panel, cleaned in the script
+  save): `color` is the table's colour ahead of every other source in
+  `paintField()`; `dusk` / `dawn` (40 characters) are shown under the
+  phase's name as night falls and day breaks (`phaseCard()`). The grimoire
+  reads it as `script.look`.
 - **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
   they are, shown at the top of their seat's menu and in "Copy the Grimoire
   as text", never in the Town Square.

@@ -189,6 +189,22 @@
     });
   }
   api.bluffs = bluffs;
+  /* Who a character picks when it acts, and the reminder they get: the
+     owner's own setting on a wiki character (grimPick), or this short list
+     for official ones, offered only while the character has that reminder. */
+  var PICKS = { poisoner: [1, 'Poisoned'], monk: [1, 'Safe'], butler: [1, 'Master'], innkeeper: [2, 'Safe'], sailor: [1, 'Drunk'],
+    courtier: [1, 'Drunk 3'], devilsadvocate: [1, 'Survives execution'], witch: [1, 'Cursed'], exorcist: [1, 'Chosen'],
+    snakecharmer: [1, 'Poisoned'], widow: [1, 'Poisoned'], pukka: [1, 'Poisoned'], lleech: [1, 'Poisoned'] };
+  function pick(role) {
+    if (!role) return null;
+    var g = role.grimPick, n = g && Math.round(Number(g.n));
+    if (g && n >= 1 && n <= 3 && g.reminder) return { n: n, reminder: String(g.reminder).slice(0, 40) };
+    var p = role.official !== false ? PICKS[String(role.id || '').replace(/^off-/, '')] : null;
+    if (!p || !/^off-/.test(String(role.id || ''))) return null;
+    var has = (role.reminders || []).filter(function (r) { return String(r).toLowerCase() === p[1].toLowerCase(); })[0];
+    return has ? { n: p[0], reminder: has } : null;
+  }
+  api.pick = pick;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GrimoireHelp = api;
 })(typeof window !== 'undefined' ? window : this);

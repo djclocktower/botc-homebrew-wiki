@@ -110,6 +110,15 @@
     if (!isFinite(n) || n < ART_SCALE_MIN || n > ART_SCALE_MAX || n === 100) return 0;
     return n;
   }
+  /* Help for /grimoire, written by the character's owner: when it acts, the
+     Storyteller picks `n` players (1 to 3) who each get the reminder. Only
+     an offer in the Grimoire; nothing else reads it. null for anything else. */
+  function grimPickValue(v) {
+    if (!v || typeof v !== 'object') return null;
+    var n = Math.round(Number(v.n)), r = String(v.reminder || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!(n >= 1 && n <= 3) || !r) return null;
+    return { n: n, reminder: r };
+  }
   function artScaleCSS(v) {
     var n = artScaleValue(v);
     return n ? ' style="--art-scale:' + (n / 100) + '"' : '';
@@ -1666,6 +1675,7 @@
     window.editStatusHTML = editStatusHTML;
     window.draftedNoticeHTML = draftedNoticeHTML;
     window.artScaleValue = artScaleValue;
+    window.grimPickValue = grimPickValue;
     window.sanitizeAlmanacAlt = sanitizeAlmanacAlt;
   }
   if (typeof module !== 'undefined' && module.exports) {
@@ -1682,7 +1692,7 @@
       OTHER_NOTE: OTHER_NOTE, typeNameOf: typeNameOf, exportTeamOf: exportTeamOf,
       artVersions: artVersions, artVersion: artVersion, artDisplayPath: artDisplayPath,
       officialIconSmall: officialIconSmall,
-      artScaleValue: artScaleValue, ART_SCALE_MIN: ART_SCALE_MIN, ART_SCALE_MAX: ART_SCALE_MAX,
+      grimPickValue: grimPickValue, artScaleValue: artScaleValue, ART_SCALE_MIN: ART_SCALE_MIN, ART_SCALE_MAX: ART_SCALE_MAX,
       isTraveller: isTraveller, ART_ABS: ART_ABS,
       findScriptJinxes: findScriptJinxes, scriptJinxResolver: scriptJinxResolver,
       resolveJinxTarget: resolveJinxTarget, normJinxId: normJinxId, jinxAlign: jinxAlign,

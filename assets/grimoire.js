@@ -53,7 +53,7 @@
       firstNight: Number(c.firstNight) || 0, otherNight: Number(c.otherNight) || 0,
       firstNightReminder: c.firstNightReminder || '', otherNightReminder: c.otherNightReminder || '',
       reminders: list(raw.reminders), remindersGlobal: list(raw.remindersGlobal),
-      setup: !!raw.setup, icon: icon,
+      setup: !!raw.setup, icon: icon, grimPick: c.grimPick || null,
       fallback: c.official && typeof img === 'string' ? img : '',
       href: page ? (/^https?:/i.test(page) ? page : ROOT + page.replace(/\.html$/, '')) : '',
       official: !!c.official, creator: c.creator || '', src: c
@@ -162,7 +162,7 @@
         try { slugs = JSON.parse(localStorage.getItem('botc_script')) || []; } catch (e) {}
         var meta = {};
         try { meta = JSON.parse(localStorage.getItem('botc_script_meta')) || {}; } catch (e) {}
-        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', hideTitle: !!meta.hideTitle, theme: meta.theme || null,
+        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', hideTitle: !!meta.hideTitle, theme: meta.theme || null, look: meta.grimoire || null,
           nightOrder: meta.nightOrder || null, jinxEdits: meta.jinxEdits || null }, slugs);
       });
     }
@@ -178,7 +178,7 @@
         if (!row && !(full && full.characters)) throw new Error('That script is not on the wiki.');
         row = row || full;
         return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
-          logo: (full && (full.logo || full.header)) || row.logo || row.header || '', hideTitle: !!(full && full.hideTitle), theme: (full && full.theme) || null,
+          logo: (full && (full.logo || full.header)) || row.logo || row.header || '', hideTitle: !!(full && full.hideTitle), theme: (full && full.theme) || null, look: (full && full.grimoire) || null,
           nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters);
       });
     }
@@ -689,7 +689,8 @@
   function paintField() {
     var th = script.theme || {}, logo = logoSrc(script.logo);
     if (logo) logoSaysName(logo, script.name);   // settled before the logo is first shown
-    var c = real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
+    // The owner's own choice for the table (publish-script, "On the Grimoire") comes first.
+    var c = real(hexHSL((script.look || {}).color)) || real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
       (script.kind === 'edition' ? hexHSL(EDITION_COLOUR[script.id]) : null) || hexHSL('#5b2a86');
     $('gm-app').style.setProperty('--gm-field', 'hsl(' + Math.round(c.h) + ',' + Math.round(Math.min(c.s, 0.6) * 100) + '%,13%)');
   }
@@ -883,7 +884,8 @@
     if (pending && !S.players[pending.from]) pending = null;
     if (pending) {
       var who = '<b data-user-content>' + esc(S.players[pending.from].name) + '</b>';
-      return { busy: true, key: 'p' + pending.kind + pending.from, html: '<p class="gm-prompt">' + (pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
+      return { busy: true, key: 'p' + pending.kind + pending.from + (pending.left || ''), html: '<p class="gm-prompt">' + (pending.kind === 'give' ? 'Who does ' + who + ' pick? <span data-user-content>' + esc(pending.name) + '</span>' + (pending.left > 1 ? ' (' + pending.left + ' left)' : '')
+        : pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
         : pending.kind === 'move' ? 'Move ' + who + ' to which seat?' : 'Swap ' + who + ' with whom?') + '</p>' +
         (pending.kind === 'nominate' && today('ak', S.players[pending.from].k) ? '<p class="gm-aside">Has already nominated today.</p>' : '') +
         '<div class="gm-acts">' + btn('cancel', 'Cancel') + '</div>' };
@@ -1697,6 +1699,7 @@
   function openSeat(index) {
     target = index;
     var p = S.players[index], grim = !S.isPublic, it = menuItem, many = S.players.length > 1;
+    var give = grim && H && p.role ? H.pick(p.role) : null;
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
@@ -1706,6 +1709,7 @@
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
         grim && p.role ? it('m-about', 'script', 'About ' + esc(p.role.name)) : '',
+        give ? it('m-give', 'rem', 'Pick ' + give.n + (give.n === 1 ? ' player: ' : ' players: ') + '<span data-user-content>' + esc(give.reminder) + '</span>') : '',
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-claim', 'pronouns', p.claim ? 'Change the claim' : 'Record a claim') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
@@ -2041,8 +2045,14 @@
   function endVote() { stopSweep(); S.nomination = null; S.votes = []; pending = null; }
   function seatTapped(i) {
     if (pending) {
-      var from = pending.from, kind = pending.kind;
+      var from = pending.from, kind = pending.kind, pending0 = pending;
       pending = null;
+      if (kind === 'give') {
+        // One reminder a tap, until every player the character picks has one.
+        S.players[i].reminders.push(newReminder(pending0.role, pending0.name));
+        if (pending0.left > 1) pending = { kind: 'give', from: from, role: pending0.role, name: pending0.name, left: pending0.left - 1 };
+        return changed();
+      }
       if (from === i && kind !== 'nominate') return changed();
       if (kind === 'nominate') { S.nomination = [from, i]; S.votes = []; }
       if (kind === 'swap') {
@@ -2236,6 +2246,11 @@
     'm-move': function () { closeModal(); pending = { kind: 'move', from: target }; changed(); },
     'm-swap': function () { closeModal(); pending = { kind: 'swap', from: target }; changed(); },
     'm-claim': function () { openClaim(target); },
+    'm-give': function () {
+      var p = S.players[target], g = H && p.role ? H.pick(p.role) : null;
+      closeModal();
+      if (g) { pending = { kind: 'give', from: target, role: p.role.id, name: g.reminder, left: g.n }; changed(); }
+    },
     'm-note': function () {
       var p = S.players[target];
       askLong('Note on ' + p.name, p.note).then(function (text) { if (text !== null) { p.note = text.slice(0, NOTE_MAX); changed(); } });
@@ -2396,11 +2411,13 @@
     var app = $('gm-app'), old = app.querySelector('.gm-phasecard');
     if (old) old.remove();
     if (!moving()) return;
+    var said = String((script.look || {})[S.isNight ? 'dusk' : 'dawn'] || '').slice(0, 40);
     var el = document.createElement('div');
     el.className = 'gm-phasecard';
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<img class="gm-pc-art" src="' + ART + 'night-' + (S.isNight ? 'dusk' : 'dawn') + '-v1.webp" alt="">' +
       '<div class="gm-pc-name">' + esc(phaseName()) + '</div>' +
+      (said ? '<div class="gm-pc-said" data-user-content>' + esc(said) + '</div>' : '') +
       '<div class="gm-flo"><img src="' + ART + 'flourish-v2.webp" alt=""></div>';
     app.appendChild(el);
     var a = fx(el, [{ opacity: 0, scale: '0.8', filter: 'blur(6px)' }, { opacity: 1, scale: '1', filter: 'blur(0)', offset: 0.22 },
