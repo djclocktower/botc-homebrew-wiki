@@ -4007,6 +4007,20 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   after a few pixels; touch: after a 380 ms press, so a swipe still
   scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,
   the same as "Move to a seat".
+- **Help, never rules** (`assets/grimoire-help.js`, the wiki's own, no DOM,
+  tested in grimoire.test.mjs; the owner's call, 2026-12: the tool suggests,
+  the Storyteller decides, the manual way stays). `setup()` reads the
+  `[+2 Outsiders]` brackets of the picked setup characters and gives the
+  counts to aim for: the worksheet under the character picker
+  (`worksheetHTML()`); a setup character with no count (Drunk) reads "Your
+  call"; Assign is never blocked by it. `hint()` is what a character would
+  learn, shown at the top of its seat's menu in the Grimoire view only
+  (`hintHTML()`): Empath and Chef so far, with a note when a Recluse or Spy
+  may register otherwise or the reader is drunk or poisoned. Nothing here
+  goes in grimoire-logic.js.
+- **The night sheets**: the button beside the cross switches short and full
+  (`ACT.growsheet`); the step now due shows its instruction even in the
+  short sheet; N ticks it off.
 - **Dragging a reminder onto another seat moves it to that player** (the
   same drag: mouse after a few pixels, touch after a 380 ms press). A tap
   still takes a reminder off.

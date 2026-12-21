@@ -284,7 +284,7 @@
 }
 .gm-paper.open { transform: none; visibility: visible; }
 .gm-paper.full { width: 520px; }
-.gm-paper h2 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.5rem; line-height: 1.1; margin: 0 30px 0 0; color: var(--gm-ink); overflow-wrap: anywhere; }
+.gm-paper h2 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.5rem; line-height: 1.1; margin: 0 62px 0 0; color: var(--gm-ink); overflow-wrap: anywhere; }
 .gm-paper .gm-by { color: var(--gm-ink); opacity: .7; }
 .gm-paper h3 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.1rem; margin: 12px 0 2px; }
 .gm-px { position: absolute; top: 6px; right: 6px; background: none; border: 0; color: var(--gm-ink); padding: 6px; cursor: pointer; display: flex; }
@@ -292,7 +292,7 @@
 .gm-garland { display: block; width: 100%; height: auto; margin: 18px 0 4px; }
 .gm-list { list-style: none; margin: 0; padding: 0; }
 .gm-list li { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid var(--gm-rule); }
-.gm-list li::before, .gm-jinx li::before, .gm-log li::before { content: none; }
+.gm-list li::before, .gm-jinx li::before, .gm-log li::before, .gm-ws li::before { content: none; }
 .gm-list li > div { min-width: 0; flex: 1; }
 .gm-list b, .gm-list a { color: var(--gm-ink); overflow-wrap: anywhere; }
 .gm-li-townsfolk b, .gm-li-outsider b, .gm-li-townsfolk a, .gm-li-outsider a, h3.gm-t-townsfolk, h3.gm-t-outsider { color: var(--gm-good); }
@@ -348,6 +348,8 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-x, .gm-px { border-radius: 4px; transition: background-color .15s; }
 .gm-x:hover { background: var(--gm-wash2); }
 .gm-px:hover { background: var(--gm-chip); }
+.gm-pgrow { right: 36px; }
+.gm-pgrow svg { width: 18px; height: 18px; }
 .gm-head h2 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.4rem; letter-spacing: .03em; color: var(--gm-hi); margin: 0; overflow-wrap: anywhere; }
 .gm-x { background: none; border: 0; color: var(--gm-text); cursor: pointer; padding: 6px; display: flex; }
 .gm-body { padding: 12px 14px 16px; }
@@ -418,6 +420,21 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0 0; }
 .gm-warn { color: var(--gm-gold); display: flex; gap: 6px; align-items: flex-start; }
 .gm-warn[hidden] { display: none; }
+/* The setup worksheet: the counts, what changes them, the counts to aim for. */
+.gm-ws { list-style: none; margin: 14px 0 0; padding: 8px 12px; border: 1px solid var(--gm-line); border-radius: 4px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .92rem; max-width: 420px; }
+.gm-ws li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.gm-ws li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.gm-ws em { font-style: normal; color: var(--gm-dim); }
+.gm-ws small { color: var(--gm-gold); font-size: .8rem; white-space: nowrap; }
+.gm-ws-n { white-space: nowrap; font-family: 'Dumbledor2', serif; font-size: 1.1rem; }
+.gm-ws-n i { font-style: normal; color: var(--gm-dim); margin: 0 4px; }
+.gm-ws-n .gm-c-townsfolk { color: var(--gm-c-townsfolk); } .gm-ws-n .gm-c-outsider { color: var(--gm-h-outsider); }
+.gm-ws-n .gm-c-minion { color: var(--gm-h-minion); } .gm-ws-n .gm-c-demon { color: var(--gm-c-demon); }
+.gm-ws-aim { border-top: 1px solid var(--gm-line); margin-top: 4px; padding-top: 6px; }
+.gm-ws.off .gm-ws-aim > span:first-child { color: var(--gm-gold); }
+/* What a character would learn, in its seat's menu. */
+.gm-hint { margin: 0 0 12px; padding: 7px 10px; border-left: 2px solid var(--gm-hi); background: var(--gm-wash); font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .92rem; line-height: 1.3; }
+.gm-hint small { display: block; margin-top: 3px; color: var(--gm-dim); font-size: .82rem; }
 .gm-check { display: flex; gap: 8px; align-items: center; }
 .gm-log { padding-left: 20px; margin: 0; }
 .gm-log li { margin-bottom: 6px; overflow-wrap: anywhere; }
@@ -716,6 +733,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
   <script src="assets/render-page.js"></script>
   <script src="assets/official-roles.js"></script>
   <script src="assets/grimoire-logic.js"></script>
+  <script src="assets/grimoire-help.js"></script>
   <script src="assets/grimoire.js"></script>
   <script src="assets/site.js"></script>
 </body>

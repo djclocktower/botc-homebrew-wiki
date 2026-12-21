@@ -12,6 +12,7 @@
 (function () {
   'use strict';
   var L = window.GrimoireLogic;
+  var H = window.GrimoireHelp || null;   // help on top of the rules; the page works without it
   var STORE = 'botc_grimoire';
   var TEAMS = [['townsfolk', 'Townsfolk'], ['outsider', 'Outsiders'], ['minion', 'Minions'], ['demon', 'Demons'],
     ['traveller', 'Travellers'], ['fabled', 'Fabled'], ['loric', 'Loric'], ['other', 'Other']];
@@ -433,6 +434,8 @@
     name: line('<rect x="2.5" y="5" width="15" height="10"/><path d="M6 10h8"/>'),
     card: line('<rect x="3" y="4" width="14" height="12"/><path d="M6.5 8.5h7M6.5 11.5h4"/>'),
     focus: line('<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>'),
+    more: line('<path d="M12 5l-5 5 5 5M17 5l-5 5 5 5"/>'),
+    less: line('<path d="M8 5l5 5-5 5M3 5l5 5-5 5"/>'),
     keys: line('<rect x="2" y="5" width="16" height="10"/><path d="M5 8h.01M8 8h.01M11 8h.01M14 8h.01M6 12h8"/>'),
     pronouns: line('<path d="M3 4h14v9H9l-4 3.5V13H3z"/>'),
     move: line('<path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/>'),
@@ -1362,7 +1365,9 @@
     el.classList.toggle('full', sheet.full);
     if (!sheet.id) return;
     var grim = !S.isPublic, dealt = grim && hasRoles(), nth = 0;
-    var html = '<button type="button" class="gm-px" data-act="closesheet" aria-label="Close">' + ICON.close + '</button>';
+    var html = '<button type="button" class="gm-px" data-act="closesheet" aria-label="Close">' + ICON.close + '</button>' +
+      '<button type="button" class="gm-px gm-pgrow" data-act="growsheet" aria-label="' + (sheet.full ? 'Show less' : 'Show more') + '" title="' + (sheet.full ? 'Show less' : 'Show more') + '">' +
+      (sheet.full ? MI.less : MI.more) + '</button>';
     if (sheet.id === 'chars') {
       html += '<h2 data-user-content>' + esc(script.name) + '</h2>' + (script.author ? '<div class="gm-by" data-user-content>by ' + esc(script.author) + '</div>' : '');
       var live = grim ? jinxes(inPlay()) : [];
@@ -1388,7 +1393,7 @@
         return '<li class="' + cls + (ticks[sheet.id + id] ? ' done' : '') + (step && step.id === id ? ' now' : '') + '" style="--i:' + Math.min(nth++, 24) +
           '" data-role="' + esc(id) + '"><button type="button" class="gm-tick" data-act="tick" data-id="' + esc(id) +
           '" aria-label="Done: ' + esc(name) + '" aria-pressed="' + !!ticks[sheet.id + id] + '">' + ICON.check + '</button>' + icon +
-          '<div><b>' + esc(name) + '</b>' + who + (sheet.full && text ? '<p data-user-content>' + marks(text) + '</p>' : '') + '</div></li>';
+          '<div><b>' + esc(name) + '</b>' + who + ((sheet.full || (step && step.id === id)) && text ? '<p data-user-content>' + marks(text) + '</p>' : '') + '</div></li>';
       }
       html += '<h2>' + (first ? 'First Night' : 'Other Nights') + '</h2>' + ORN + '<ul class="gm-list">' +
         row('@dusk', '', nightArt('dusk'), 'Dusk', '', 'Check that every player has their eyes closed.') +
@@ -1525,7 +1530,7 @@
       }).join('') + '</span>' : '') + '</button>', 'gm-cardwin');
   }
   var KEYS = [['C', 'Characters'], ['F', 'First night'], ['O', 'Other nights'], ['B', 'Bluffs'], ['V', 'Grimoire or Town Square'], ['M', 'Show a message'],
-    ['T', 'Timer'], ['A', 'Add seat'], ['Ctrl Z', 'Undo'], ['Ctrl Y', 'Redo'], ['Esc', 'Close'], ['?', 'This list']];
+    ['T', 'Timer'], ['A', 'Add seat'], ['N', 'Night step done'], ['Ctrl Z', 'Undo'], ['Ctrl Y', 'Redo'], ['Esc', 'Close'], ['?', 'This list']];
   function openKeys() {
     openModal('Keyboard shortcuts', '<dl class="gm-keys">' + KEYS.map(function (k) { return '<dt><kbd>' + k[0] + '</kbd></dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>', 'gm-narrow');
   }
@@ -1628,6 +1633,7 @@
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
     if (grim && p.note) who += '<p class="gm-note" data-user-content>' + esc(p.note) + '</p>';
+    if (grim) who += hintHTML(index);
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
@@ -1656,6 +1662,22 @@
     win.style.left = Math.round(left) + 'px'; win.style.top = Math.round(top) + 'px';
     m.classList.add('gm-at');
   }
+  /* What this seat's character would learn if it is working (Empath, Chef):
+     the true answer, who may register otherwise, and a reason it may be
+     false. Help only; shown in the seat's menu, never in the Town Square. */
+  function hintHTML(index) {
+    var h = H && hasRoles() ? H.hint(S.players, index) : null;
+    if (!h) return '';
+    function names(list) { return list.map(function (j) { return '<b data-user-content>' + esc(S.players[j].name) + '</b>'; }).join(' and '); }
+    var line = h.kind === 'empath'
+      ? (h.seats.length ? 'Living neighbours: ' + names(h.seats) + '. ' : '') + h.value + ' evil.'
+      : h.value + (h.value === 1 ? ' pair' : ' pairs') + ' of evil neighbours.';
+    var extra = h.differs.map(function (d) {
+      return '<b data-user-content>' + esc(S.players[d.seat].name) + '</b> (' + esc(S.players[d.seat].role.name) + ') may register as ' + d.as + '.';
+    });
+    if (h.impaired) extra.push(esc(h.impaired) + ': the answer may be false.');
+    return '<p class="gm-hint">' + line + (extra.length ? '<small>' + extra.join(' ') + '</small>' : '') + '</p>';
+  }
   // The three bluffs, large, to show the Demon.
   function showBluffs() {
     var got = S.bluffs.filter(Boolean);
@@ -1676,16 +1698,24 @@
     if (!selection) selection = L.selectRandomRoles(script.roles, count);
     var row = L.composition(count);
     var total = L.selectedCount(selection);
+    // Help only: what the picked setup characters do to the counts.
+    var chosen = [], got = {};
+    TEAMS.forEach(function (t) {
+      (selection[t[0]] || []).forEach(function (e) { if (e.selected) { chosen.push(e.role); got[t[0]] = (got[t[0]] || 0) + e.selected; } });
+    });
+    var ws = H && row ? H.setup(row, chosen) : null;
+    var want = ws && ws.expected.length === 1 ? ws.expected[0] : row;
     var body = TEAMS.map(function (t) {
       var mine = selection[t[0]];
       if (!mine) return '';
       var picked = mine.reduce(function (a, e) { return a + e.selected; }, 0);
-      return '<div class="gm-teamrow gm-team-' + t[0] + '"><div class="gm-count">' + picked + (row[t[0]] != null ? '/' + row[t[0]] : '') +
+      return '<div class="gm-teamrow gm-team-' + t[0] + '"><div class="gm-count">' + picked + (want[t[0]] != null ? '/' + want[t[0]] : '') +
         '<small>' + t[1] + '</small></div><div class="gm-grid">' + mine.map(function (e) {
           return pickHTML(e.role, 'sel', e.selected, e.selected > 1 ? '<span class="gm-times">' + e.selected + '</span>' : '');
         }).join('') + '</div></div>';
     }).join('');
-    body += '<p class="gm-warn"' + (L.hasSetupRoles(selection) ? '' : ' hidden') + '>' + ICON.warn + '<span>A selected character changes the setup. The counts do not allow for it.</span></p>' +
+    body += (ws && ws.mods.length ? worksheetHTML(row, ws, got)
+      : '<p class="gm-warn"' + (L.hasSetupRoles(selection) ? '' : ' hidden') + '>' + ICON.warn + '<span>A selected character changes the setup. The counts do not allow for it.</span></p>') +
       '<p class="gm-warn"' + (total > count ? '' : ' hidden') + '>' + ICON.warn + '<span>' + total + ' characters for ' + count + ' players. Take some out.</span></p>' +
       '<div class="gm-foot">' + btn('deal', 'Assign ' + total + ' characters', 'gm-gold', !total || total > count ? ' disabled' : '') +
       btn('reshuffle', 'Shuffle', 'gm-purple') +
@@ -1693,6 +1723,29 @@
     var m = $('gm-modal'), top = m ? m.querySelector('.gm-win').scrollTop : 0;
     openModal('Characters for ' + count + ' players', body);
     $('gm-modal').querySelector('.gm-win').scrollTop = top;
+  }
+
+  // The counts as a row of four numbers in the teams' colours.
+  function countsHTML(c) {
+    return '<span class="gm-ws-n">' + ['townsfolk', 'outsider', 'minion', 'demon'].map(function (t) {
+      return '<b class="gm-c-' + t + '">' + c[t] + '</b>';
+    }).join('<i>/</i>') + '</span>';
+  }
+  /* The setup worksheet under the character picker: the counts for this
+     many players, each picked character that changes the setup with what
+     it says, and the counts to aim for. It advises; Assign stays the
+     Storyteller's. */
+  function worksheetHTML(base, ws, got) {
+    var fits = H.fits(got, ws.expected);
+    var rows = '<li><span>' + L.nonTravellers(S.players) + ' players</span>' + countsHTML(base) + '</li>' + ws.mods.map(function (m) {
+      return '<li><span><b>' + esc(m.role.name) + '</b>' + (m.text ? ' <em data-user-content>[' + esc(m.text) + ']</em>' : '') + '</span>' +
+        (m.choices ? '' : '<small>Your call</small>') + '</li>';
+    }).join('');
+    if (ws.changed) rows += ws.expected.map(function (e, k) {
+      return '<li class="gm-ws-aim"><span>' + (k ? 'or' : 'Aim for') + '</span>' + countsHTML(e) + '</li>';
+    }).join('');
+    return '<ul class="gm-ws' + (ws.changed && !fits ? ' off' : '') + '">' + rows + '</ul>' +
+      (ws.changed && !ws.expected.length ? '<p class="gm-warn">' + ICON.warn + '<span>These characters cannot all be in one game of this size.</span></p>' : '');
   }
 
   function openHistory() {
@@ -1908,6 +1961,7 @@
       draw();
     },
     closesheet: function () { sheet = { id: '', full: false }; draw(); },
+    growsheet: function () { if (sheet.id) { sheet.full = !sheet.full; draw(); } },
     tray: function (el) { tray = tray === el.dataset.id ? '' : el.dataset.id; draw(); },
     tick: function (el) {
       var k = sheet.id + el.dataset.id; ticks[k] = !ticks[k];
@@ -2260,6 +2314,8 @@
       if (key === 'v') return ACT.view();
       if (key === 't') return ACT['x-timer']();
       if (key === 'a') { e.preventDefault(); return ACT.add(); }
+      // N: the night step now due is done.
+      if (key === 'n') { var due = nightStep(); if (due) { e.preventDefault(); ACT.tick({ dataset: { id: due.id } }); } return; }
       if (key === '?') return openKeys();
     }
     if (e.key !== 'Escape') return;

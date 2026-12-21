@@ -258,3 +258,60 @@ test('fixtures: the custom script reads, its unfinished character left out', () 
   // so the seat that holds it in the file is empty once opened.
   assert.deepEqual(got.roles.map((r) => r.id), ['apothecary']);   // imp and baron are official: the page hands those in
 });
+
+// The wiki's own help (assets/grimoire-help.js): advice beside the ported
+// rules, never part of them.
+const H = require('../../assets/grimoire-help.js');
+const base8 = { townsfolk: 5, outsider: 1, minion: 1, demon: 1 };
+const seat = (id, team, more) => Object.assign({ role: { id: 'off-' + id, team, name: id }, reminders: [] }, more);
+test('help: a Baron moves two Townsfolk to Outsiders', () => {
+  const ws = H.setup(base8, [{ name: 'Baron', setup: true, ability: 'There are extra Outsiders in play. [+2 Outsiders]' }]);
+  assert.deepEqual(ws.expected, [{ townsfolk: 3, outsider: 3, minion: 1, demon: 1 }]);
+  assert.equal(ws.unsure, false);
+  assert.ok(H.fits({ townsfolk: 3, outsider: 3, minion: 1, demon: 1 }, ws.expected));
+  assert.ok(!H.fits(base8, ws.expected));
+});
+test('help: a setup character with no count is the Storyteller\'s call', () => {
+  const ws = H.setup(base8, [{ name: 'Drunk', setup: true, ability: 'You do not know you are the Drunk.' }]);
+  assert.deepEqual(ws.expected, [base8]);
+  assert.equal(ws.unsure, true);
+  assert.equal(ws.changed, false);
+  assert.equal(ws.mods[0].choices, null);
+});
+test('help: "-1 or +1 Outsider" gives two rows, and a row below zero is dropped', () => {
+  const gf = { name: 'Godfather', setup: true, ability: 'x [\u22121 or +1 Outsider]' };
+  assert.deepEqual(H.setup(base8, [gf]).expected, [
+    { townsfolk: 6, outsider: 0, minion: 1, demon: 1 }, { townsfolk: 4, outsider: 2, minion: 1, demon: 1 }]);
+  assert.deepEqual(H.setup({ townsfolk: 5, outsider: 0, minion: 1, demon: 1 }, [gf]).expected,
+    [{ townsfolk: 4, outsider: 1, minion: 1, demon: 1 }]);
+  assert.equal(H.readBracket('1 Townsfolk is evil'), null);
+});
+test('help: the Empath counts living evil neighbours, past the dead', () => {
+  const t = [seat('empath', 'townsfolk'), seat('imp', 'demon', { isDead: true }), seat('baron', 'minion'),
+    seat('chef', 'townsfolk'), seat('monk', 'townsfolk')];
+  let h = H.hint(t, 0);
+  assert.equal(h.kind, 'empath');
+  assert.deepEqual(h.seats.slice().sort(), [2, 4]);
+  assert.equal(h.value, 1);
+  t[1].isDead = false; t[4] = seat('poisoner', 'minion');
+  assert.equal(H.hint(t, 0).value, 2);
+  t[1] = seat('saint', 'outsider'); t[4] = seat('monk', 'townsfolk');
+  assert.equal(H.hint(t, 0).value, 0);
+  t[0].isDead = true;
+  assert.equal(H.hint(t, 0), null);
+});
+test('help: the Chef counts each evil pair once, the closing pair included', () => {
+  const t = [seat('imp', 'demon'), seat('chef', 'townsfolk'), seat('monk', 'townsfolk'), seat('baron', 'minion'), seat('poisoner', 'minion')];
+  assert.equal(H.evilPairs(t), 2);            // 3-4 and 4-0
+  assert.equal(H.hint(t, 1).value, 2);
+  assert.equal(H.evilPairs([seat('imp', 'demon'), seat('baron', 'minion')]), 1);
+});
+test('help: a Recluse is noted, never counted, and a poisoned reader is flagged', () => {
+  const t = [seat('empath', 'townsfolk', { reminders: [{ name: 'Poisoned' }] }), seat('recluse', 'outsider'), seat('monk', 'townsfolk'),
+    seat('saint', 'outsider'), seat('mayor', 'townsfolk')];
+  const h = H.hint(t, 0);
+  assert.equal(h.value, 0);
+  assert.equal(h.differs.length, 1);
+  assert.equal(h.differs[0].seat, 1);
+  assert.ok(h.impaired);
+});
