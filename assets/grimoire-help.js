@@ -133,7 +133,7 @@
      `value` is the true count; `differs` names seats that may register
      otherwise, and `impaired` a reason the answer may be false. Whether to
      give it, or something else, is the Storyteller's call. */
-  function hint(players, i) {
+  function hint(players, i, ctx) {
     var p = players[i];
     if (!p || !p.role) return null;
     var id = bare(p), seats, out = null;
@@ -145,6 +145,9 @@
       seats = [];
       players.forEach(function (q, j) { if (MAY_SEEM[bare(q)]) seats.push(j); });
       out = { kind: 'chef', seats: [], value: evilPairs(players), differs: mayDiffer(players, seats) };
+    } else if (id === 'undertaker' && !p.isDead && ctx && ctx.asked) {
+      // What the Grimoire recorded: the player who died while on the block.
+      out = { kind: 'undertaker', seats: [], executed: ctx.executed || null, differs: [] };
     }
     if (out) out.impaired = impaired(p);
     return out;

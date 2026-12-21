@@ -306,6 +306,17 @@ test('help: the Chef counts each evil pair once, the closing pair included', () 
   assert.equal(H.hint(t, 1).value, 2);
   assert.equal(H.evilPairs([seat('imp', 'demon'), seat('baron', 'minion')]), 1);
 });
+test('help: the Undertaker is told the recorded execution, only when asked', () => {
+  const t = [seat('undertaker', 'townsfolk'), seat('imp', 'demon'), seat('monk', 'townsfolk')];
+  assert.equal(H.hint(t, 0), null);
+  assert.equal(H.hint(t, 0, { asked: false, executed: { name: 'Bo', role: 'Imp' } }), null);
+  const h = H.hint(t, 0, { asked: true, executed: { name: 'Bo', role: 'Imp' } });
+  assert.equal(h.kind, 'undertaker');
+  assert.deepEqual(h.executed, { name: 'Bo', role: 'Imp' });
+  assert.equal(H.hint(t, 0, { asked: true, executed: null }).executed, null);
+  t[0].isDead = true;
+  assert.equal(H.hint(t, 0, { asked: true, executed: null }), null);
+});
 test('help: a Recluse is noted, never counted, and a poisoned reader is flagged', () => {
   const t = [seat('empath', 'townsfolk', { reminders: [{ name: 'Poisoned' }] }), seat('recluse', 'outsider'), seat('monk', 'townsfolk'),
     seat('saint', 'outsider'), seat('mayor', 'townsfolk')];

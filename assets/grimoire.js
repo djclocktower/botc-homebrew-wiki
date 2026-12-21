@@ -189,7 +189,9 @@
   var S = {
     players: [], bluffs: [null, null, null], fabled: [],
     isPublic: false, isNight: false, day: 0, numbers: true,
-    nomination: null, votes: [], marked: -1, history: []
+    nomination: null, votes: [], marked: -1, history: [],
+    log: [],                     // what happened, in order: {d: day, n: night, t: text}
+    exec: null                   // the last execution: {day, k: seat key, name, role: character id}
   };
   var pending = null;            // {kind: 'move'|'swap'|'nominate', from}
   /* Every seat and every reminder carries a key (`k`) of its own, so a
@@ -213,14 +215,15 @@
         v: 1,
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
         players: S.players.map(function (p) {
-          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '',
+          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '',
             reminders: p.reminders.map(function (r) { return { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
         bluffs: S.bluffs.map(function (r) { return r ? r.id : ''; }),
         fabled: S.fabled.map(function (r) { return r.id; }),
         isPublic: S.isPublic, isNight: S.isNight, day: S.day, numbers: S.numbers,
-        nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history
+        nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history,
+        log: S.log, exec: S.exec
     };
   }
   // A browser that will not keep the game (private browsing, storage full)
@@ -256,6 +259,7 @@
       q.pronouns = String(p.pronouns || '');
       q.note = String(p.note || '').slice(0, NOTE_MAX);
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
+      q.claim = byId[p.claim && p.claim.id ? p.claim.id : p.claim] || null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
         .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k)); });
       q.isDead = !!p.isDead; q.isVoteless = !!p.isVoteless && q.isDead;
@@ -271,10 +275,41 @@
     S.nomination = nom; S.votes = nom && Array.isArray(d.votes) ? d.votes : [];
     S.marked = d.marked >= 0 && d.marked < n ? d.marked : -1;
     S.history = Array.isArray(d.history) ? d.history.slice(-200) : [];
+    S.log = (Array.isArray(d.log) ? d.log : []).filter(function (e) { return e && typeof e.t === 'string'; }).slice(-LOG_MAX)
+      .map(function (e) { return { d: Math.floor(Number(e.d)) || 0, n: !!e.n, t: e.t.slice(0, 200) }; });
+    var x = d.exec;
+    S.exec = x && typeof x === 'object' && Number(x.day) >= 0 ? { day: Math.floor(Number(x.day)) || 0, k: Number(x.k) || 0,
+      name: String(x.name || '').slice(0, 60), role: String(x.role || '') } : null;
+  }
+  /* The game log: public facts only (deaths, executions, votes), so it can
+     be read out or copied in front of the players. */
+  var LOG_MAX = 300;
+  function note(text) {
+    S.log.push({ d: S.day, n: S.isNight, t: text });
+    if (S.log.length > LOG_MAX) S.log = S.log.slice(-LOG_MAX);
+  }
+  // Every death and revival goes through here: the shroud and the seat menu.
+  function setStatus(i, asPlayers) {
+    var p = S.players[i], was = p.isDead, ghost = p.isVoteless;
+    L.toggleStatus(p, asPlayers);
+    if (p.isDead && !was) {
+      if (S.marked === i) {
+        S.marked = -1;
+        S.exec = { day: S.day, k: p.k, name: p.name, role: p.role ? p.role.id : '' };
+        note(p.name + ' was executed.');
+      } else note(p.name + ' died.');
+    } else if (!p.isDead && was) {
+      if (S.exec && S.exec.k === p.k && S.exec.day === S.day) S.exec = null;
+      note(p.name + ' is alive again.');
+    } else if (p.isVoteless && !ghost) note(p.name + ' used their last vote.');
+  }
+  // Votes closed today, by seat key, exiles apart: once a day each way.
+  function today(field, k) {
+    return S.history.some(function (h) { return h.day === S.day && h.type !== 'Exile' && h[field] === k; });
   }
   function useScript(next) {
     var keep = { players: S.players, bluffs: S.bluffs, fabled: S.fabled, isPublic: S.isPublic, isNight: S.isNight, day: S.day,
-      numbers: S.numbers, nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history };
+      numbers: S.numbers, nomination: S.nomination, votes: S.votes, marked: S.marked, history: S.history, log: S.log, exec: S.exec };
     setScript(next);
     adopt(keep);
     forget();
@@ -831,6 +866,7 @@
       var who = '<b data-user-content>' + esc(S.players[pending.from].name) + '</b>';
       return { busy: true, key: 'p' + pending.kind + pending.from, html: '<p class="gm-prompt">' + (pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
         : pending.kind === 'move' ? 'Move ' + who + ' to which seat?' : 'Swap ' + who + ' with whom?') + '</p>' +
+        (pending.kind === 'nominate' && today('ak', S.players[pending.from].k) ? '<p class="gm-aside">Has already nominated today.</p>' : '') +
         '<div class="gm-acts">' + btn('cancel', 'Cancel') + '</div>' };
     }
     if (S.nomination) {
@@ -841,6 +877,7 @@
       return { busy: true, key: 'v' + S.nomination.join('-'), html: '<h2 class="gm-title">' + (exile ? 'Exile' : 'Execution') + '</h2>' +
         '<p class="gm-prompt"><b data-user-content>' + esc(a.name) + '</b> nominates <b data-user-content>' + esc(b.name) + '</b>.<br>Majority is ' +
         need + (need === 1 ? ' vote.' : ' votes.') + '</p>' +
+        (!exile && today('bk', b.k) ? '<p class="gm-aside">Already nominated today.</p>' : '') +
         '<div class="gm-big' + (count >= need ? ' pass' : '') + '" data-key="n' + count + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>' +
         // One pip per vote the majority needs, filled as hands go up.
         '<div class="gm-pips' + (count >= need ? ' pass' : '') + '" aria-hidden="true">' + Array.apply(null, Array(Math.min(Math.max(need, count), 24))).map(function (_, k) {
@@ -1600,8 +1637,18 @@
   function roleText(r) { return r.name; }
 
   var target = -1;               // the seat (or -1 - bluff slot) a window is about
+  // What a player says they are: the Storyteller's own record, never shown
+  // in the Town Square.
+  var claiming = false;
+  function openClaim(index) {
+    target = index; claiming = true;
+    var now = S.players[index].claim || null;
+    openPicker(S.players[index].name + ' claims to be', [{ label: 'Characters', items: script.roles }, { label: 'Other Travellers', items: otherTravellers }],
+      function (r) { return pickHTML(r, 'setrole', r === now); }, roleText,
+      now ? '<p class="gm-foot">' + btn('setrole', 'No claim', '', ' data-id=""') + '</p>' : '');
+  }
   function openRolePicker(index) {
-    target = index;
+    target = index; claiming = false;
     if (pass) pass.pick = -1;
     var roles = script.roles;
     // RoleModal.vue: a bluff is never a character a player already holds.
@@ -1634,12 +1681,13 @@
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
+    if (grim && p.claim) who += '<p class="gm-claim">Claims to be the <b data-user-content>' + esc(p.claim.name) + '</b>' + (p.role && p.claim !== p.role ? '' : p.role ? ' (true)' : '') + '.</p>';
     if (grim && p.note) who += '<p class="gm-note" data-user-content>' + esc(p.note) + '</p>';
     if (grim) who += hintHTML(index);
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
         grim && p.role ? it('m-about', 'script', 'About ' + esc(p.role.name)) : '',
-        grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
+        grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-claim', 'pronouns', p.claim ? 'Change the claim' : 'Record a claim') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
         p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
@@ -1669,10 +1717,15 @@
      the true answer, who may register otherwise, and a reason it may be
      false. Help only; shown in the seat's menu, never in the Town Square. */
   function hintHTML(index) {
-    var h = H && hasRoles() ? H.hint(S.players, index) : null;
+    var due = S.isNight ? S.day - 1 : S.day, x = S.exec && S.exec.day === due ? S.exec : null;
+    var h = H && hasRoles() ? H.hint(S.players, index, { asked: S.isNight ? S.day > 1 : !!x,
+      executed: x ? { name: x.name, role: byId[x.role] ? byId[x.role].name : '' } : null }) : null;
     if (!h) return '';
     function names(list) { return list.map(function (j) { return '<b data-user-content>' + esc(S.players[j].name) + '</b>'; }).join(' and '); }
-    var line = h.kind === 'empath'
+    var line = h.kind === 'undertaker'
+      ? (h.executed ? 'Executed ' + (S.isNight ? 'yesterday' : 'today') + ': <b data-user-content>' + esc(h.executed.name) + '</b>' +
+          (h.executed.role ? ', the <b data-user-content>' + esc(h.executed.role) + '</b>.' : '.') : 'Nobody was executed yesterday.')
+      : h.kind === 'empath'
       ? (h.seats.length ? 'Living neighbours: ' + names(h.seats) + '. ' : '') + h.value + ' evil.'
       : h.value + (h.value === 1 ? ' pair' : ' pairs') + ' of evil neighbours.';
     var extra = h.differs.map(function (d) {
@@ -1853,6 +1906,21 @@
         h.votes.length + ' of ' + h.majority + ' needed' + (h.votes.length ? '. <span data-user-content>' + esc(h.votes.join(', ')) + '</span>' : '') + '</li>';
     }).join('') + '</ol><p class="gm-foot">' + btn('clearlog', 'Clear') + '</p>' : '<p>No votes yet.</p>', 'gm-narrow');
   }
+  function logGroups() {
+    var out = [];
+    S.log.forEach(function (e) {
+      var name = e.n ? (e.d <= 1 ? 'First Night' : 'Night ' + e.d) : !e.d ? 'Setup' : e.d === 1 ? 'First Day' : 'Day ' + e.d;
+      if (!out.length || out[out.length - 1].name !== name) out.push({ name: name, lines: [] });
+      out[out.length - 1].lines.push(e.t);
+    });
+    return out;
+  }
+  function openLog() {
+    openModal('Game log', logGroups().map(function (g) {
+      return '<h4 class="gm-loghead">' + g.name + '</h4><ol class="gm-log">' + g.lines.map(function (t) {
+        return '<li data-user-content>' + esc(t) + '</li>'; }).join('') + '</ol>';
+    }).join('') + '<p class="gm-foot">' + btn('x-copylog', 'Copy as text') + btn('x-clearlog', 'Clear') + '</p>', 'gm-narrow');
+  }
   function openMore() {
     var n = S.players.length, it = menuItem;
     openModal('Grimoire', menuGroups([
@@ -1860,7 +1928,7 @@
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
-        S.history.length ? it('x-log', 'log', 'Vote log') : ''],
+        S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file')],
       [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
@@ -1925,6 +1993,7 @@
       var bits = [p.isDead ? (p.isVoteless ? 'dead, no vote' : 'dead, has vote') : 'alive'];
       if (grim && p.role) bits.unshift(p.role.name);
       if (grim && p.reminders.length) bits.push(p.reminders.map(function (r) { return r.name; }).join(', '));
+      if (grim && p.claim) bits.push('claims ' + p.claim.name);
       if (grim && p.note) bits.push('note: ' + p.note.replace(/\s+/g, ' '));
       lines.push((i + 1) + '. ' + p.name + (S.marked === i ? ' [marked]' : '') + ' (' + bits.join('; ') + ')');
     });
@@ -1996,8 +2065,7 @@
     shroud: function (el) {
       var i = +el.dataset.i;
       if (seatTapped(i) !== false) return;
-      L.toggleStatus(S.players[i], S.isPublic);
-      if (S.players[i].isDead && S.marked === i) S.marked = -1;
+      setStatus(i, S.isPublic);
       changed();
     },
     // The nameplate: the name.
@@ -2018,6 +2086,7 @@
     setrole: function (el) {
       var role = byId[el.dataset.id] || null;
       if (pass && pass.pick >= 0) { if (role) pass.as[S.players[pass.pick].k] = role; pass.pick = -1; return openPassPrep(); }
+      if (claiming && target >= 0) { claiming = false; S.players[target].claim = role; closeModal(); return changed(); }
       if (target < 0) S.bluffs[-target - 1] = role; else S.players[target].role = role;
       closeModal(); changed();
     },
@@ -2106,7 +2175,11 @@
     },
     resetvote: function () { stopSweep(); S.votes = []; changed(); },
     finish: function () {
-      S.history.push(L.historyEntry(S.players, S.nomination, S.votes));
+      var h = L.historyEntry(S.players, S.nomination, S.votes), nominee = S.nomination[1];
+      h.day = S.day; h.ak = S.players[S.nomination[0]].k; h.bk = S.players[nominee].k;
+      S.history.push(h);
+      note(h.nominator + ' nominated ' + h.nominee + (h.type === 'Exile' ? ' for exile' : '') + ': ' + h.votes.length +
+        (h.votes.length === 1 ? ' vote, ' : ' votes, ') + h.majority + ' needed' + (S.marked === nominee ? '. On the block.' : '.'));
       endVote(); changed();
     },
     novote: function () { endVote(); changed(); },
@@ -2114,8 +2187,7 @@
     'm-role': function () { openRolePicker(target); },
     'm-rem': function () { openReminders(target); },
     'm-dead': function () {
-      var p = S.players[target];
-      L.toggleStatus(p, false); if (p.isDead && S.marked === target) S.marked = -1;
+      setStatus(target, false);
       closeModal(); changed();
     },
     'm-ghost': function () { var p = S.players[target]; p.isVoteless = !p.isVoteless; closeModal(); changed(); },
@@ -2140,6 +2212,7 @@
     'm-nominate': function () { closeModal(); pending = { kind: 'nominate', from: target }; changed(); },
     'm-move': function () { closeModal(); pending = { kind: 'move', from: target }; changed(); },
     'm-swap': function () { closeModal(); pending = { kind: 'swap', from: target }; changed(); },
+    'm-claim': function () { openClaim(target); },
     'm-note': function () {
       var p = S.players[target];
       askLong('Note on ' + p.name, p.note).then(function (text) { if (text !== null) { p.note = text.slice(0, NOTE_MAX); changed(); } });
@@ -2171,6 +2244,9 @@
       sure('Remove ' + p.name + '?', 'Remove').then(function (ok) { if (ok) removeSeat(i); });
     },
     'x-log': function () { openHistory(); },
+    'x-gamelog': function () { openLog(); },
+    'x-copylog': function () { copy(logGroups().map(function (g) { return g.name + '\n' + g.lines.map(function (t) { return '- ' + t; }).join('\n'); }).join('\n\n')); },
+    'x-clearlog': function () { S.log = []; closeModal(); changed(); },
     // A game file is the saved game itself, so it opens on another device.
     'x-savefile': function () {
       closeModal();
@@ -2238,7 +2314,7 @@
         if (!ok) return;
         endVote();
         S.players = []; S.bluffs = [null, null, null]; S.fabled = [];
-        S.marked = -1; S.history = []; S.day = 0; S.isNight = false; selection = null; changed();
+        S.marked = -1; S.history = []; S.log = []; S.exec = null; S.day = 0; S.isNight = false; selection = null; changed();
       });
     }
   };

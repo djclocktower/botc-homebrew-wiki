@@ -4036,6 +4036,17 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **End the game** (menu; `openReveal()`): Good wins / Evil wins, then
   every seat with its character and the bluffs, with "Copy as text". It
   changes nothing in the game.
+- **The game log** (`S.log`, `{d, n, t}`, up to `LOG_MAX` 300; menu: "Game
+  log", with "Copy as text"): public facts only (deaths, revivals, last
+  votes used, closed votes), grouped by phase. Every death goes through
+  `setStatus()`: a player who dies while marked is recorded as the
+  execution (`S.exec`), which the Undertaker's hint reads. Closed votes are
+  stamped with the day and both seat keys, so the centre says when a player
+  has already nominated, or been nominated, today (`today()`; exiles apart).
+  It only says so; nothing is blocked.
+- **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
+  they are, shown at the top of their seat's menu and in "Copy the Grimoire
+  as text", never in the Town Square.
 - **The night sheets**: the button beside the cross switches short and full
   (`ACT.growsheet`); the step now due shows its instruction even in the
   short sheet; N ticks it off.
