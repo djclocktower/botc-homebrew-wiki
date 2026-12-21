@@ -385,6 +385,18 @@ li.done .gm-tick svg { visibility: visible; }
   background: var(--gm-black); color: var(--gm-text); border: 1px solid var(--gm-gold); padding: 9px 14px; font-family: 'IM Fell English', Georgia, serif; font-size: 1.05rem;
 }
 .gm-credit { text-align: center; color: var(--gm-dim); font-size: .74rem; margin: 10px 8px 0; }
+/* The page itself never scrolls: the table fills the screen under the top
+   bar, so a swipe on a phone cannot push half of it off the top (or pull
+   the page down to reload). The credits move into the menu. A screen too
+   short for the table scrolls as before. */
+@media (min-height: 460px) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; height: 100dvh; }
+  body > * { flex-shrink: 0; }
+  .gm-app { flex: 1 1 auto; height: auto; min-height: 0; }
+  body > .gm-credit, body > .foot { display: none; }
+}
+.gm-modal .gm-credit { margin: 14px 0 0; }
 .gm-credit a { color: inherit; }
 @media (max-width: 640px) {
   .gm-plate { font-size: .76rem; padding: 0 4px; border-radius: 3px; }

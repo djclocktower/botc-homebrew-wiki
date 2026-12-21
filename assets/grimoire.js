@@ -1577,7 +1577,8 @@
       item('x-timer', 'Timer') +
       item('x-numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers') +
       (n ? item('x-savefile', 'Save the game to a file') : '') + item('x-loadfile', 'Open a game file') +
-      (hasRoles() || S.fabled.length ? item('x-clearroles', 'Clear characters') : '') + (n ? item('x-clear', 'Clear all') : '') + '</div>', 'gm-narrow');
+      (hasRoles() || S.fabled.length ? item('x-clearroles', 'Clear characters') : '') + (n ? item('x-clear', 'Clear all') : '') + '</div>' +
+      '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
 
   var scripts = null;

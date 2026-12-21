@@ -3924,6 +3924,11 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   two buttons beside the view button). A new script or an opened file
   empties the undo list (`forget()`): a character of another script cannot
   come back.
+- **The page never scrolls** (on a screen at least 460px tall): `html`,
+  `body` are locked to `100dvh` with `overscroll-behavior: none`, the table
+  fills what the top bar leaves, so a swipe on a phone cannot push the board
+  off the top or pull the page down to reload. The Town Square credit is at
+  the bottom of the menu window instead of under the table.
 - **Every change moves** (the owner's ask, 2026-12). Nothing is drawn with
   `innerHTML` any more: `morph()` walks the new markup beside the old and
   changes only what differs, matching elements by `data-key` (seats `s{k}`,
