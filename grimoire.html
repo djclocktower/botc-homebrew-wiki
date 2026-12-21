@@ -31,6 +31,10 @@
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
   --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-panel: rgba(28,13,46,.95) /*keep*/; --gm-danger: #7d1418 /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/; --gm-edge: rgba(10,3,20,.8) /*keep*/;
   --gm-line: rgba(229,188,119,.35) /*keep*/; --gm-wash: rgba(255,255,255,.08) /*keep*/; --gm-wash2: rgba(255,255,255,.16) /*keep*/;
+  --gm-plate: rgba(8,4,14,.72) /*keep*/; --gm-platetext: #f4ecd8 /*keep*/; --gm-platesub: #d9cdb4 /*keep*/; --gm-plateline: rgba(229,188,119,.5) /*keep*/;
+  --gm-g1: #eeb94d /*keep*/; --gm-g2: #c28a24 /*keep*/; --gm-g3: #805411 /*keep*/; --gm-gedge: #3a2606 /*keep*/; --gm-gink: #24160a /*keep*/; --gm-gtop: #ffe9b0 /*keep*/; --gm-sheen: rgba(255,255,255,.45) /*keep*/; --gm-sheen0: rgba(255,255,255,0) /*keep*/;
+  --gm-p1: #7a4aa8 /*keep*/; --gm-p2: #4a2470 /*keep*/; --gm-pedge: #1a0b2a /*keep*/; --gm-ptop: #b089d6 /*keep*/;
+  --gm-s1: #3a3440 /*keep*/; --gm-s2: #1b1720 /*keep*/; --gm-sedge: #0c0a10 /*keep*/; --gm-stop: #6d6677 /*keep*/; --gm-drop: rgba(0,0,0,.5) /*keep*/; --gm-rim1: rgba(0,0,0,.45) /*keep*/; --gm-rim2: rgba(0,0,0,.32) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -68,34 +72,39 @@
 .gm-app :focus-visible, .gm-modal :focus-visible { outline: 2px solid var(--gm-gold); outline-offset: 2px; }
 
 /* controls */
+/* Buttons: steel by default, gold for the main action, purple for a second
+   one. Shaded top to bottom with a light top edge (the owner's pick from the
+   plan's mock-ups, 2026-12). */
 .gm-btn {
   font-family: 'Dumbledor2', serif; font-size: 1rem; letter-spacing: .03em; line-height: 1.1;
-  background: var(--gm-wash); color: var(--gm-text); border: 1px solid var(--gm-line); border-bottom: 3px solid var(--gm-shade);
+  background: linear-gradient(var(--gm-s1), var(--gm-s2)); color: var(--gm-text); border: 1px solid var(--gm-sedge); border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--gm-stop), 0 3px 4px var(--gm-drop);
   padding: 8px 14px; min-height: 40px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   text-decoration: none; -webkit-tap-highlight-color: transparent;
 }
-.gm-btn:hover { background: var(--gm-wash2); }
-.gm-btn[disabled] { opacity: .4; cursor: default; }
+.gm-btn:hover { filter: brightness(1.18); }
+.gm-btn[disabled] { opacity: .4; cursor: default; filter: none; }
 .gm-btn.gm-gold {
-  background: var(--gm-gold); color: var(--gm-dark); border: 0; border-bottom: 3px solid var(--gm-goldlo);
-  box-shadow: inset 0 1px 0 var(--gm-goldhi), 0 2px 3px var(--gm-shade);
+  background: radial-gradient(ellipse at 50% 0%, var(--gm-sheen), var(--gm-sheen0) 60%), linear-gradient(var(--gm-g1), var(--gm-g2) 55%, var(--gm-g3));
+  color: var(--gm-gink); border-color: var(--gm-gedge);
+  box-shadow: inset 0 1px 0 var(--gm-gtop), 0 3px 4px var(--gm-drop);
 }
-.gm-btn.gm-gold:hover { background: var(--gm-goldhi); }
+.gm-btn.gm-gold:hover { filter: brightness(1.1); }
 .gm-btn.gm-purple {
-  background: var(--gm-purple); border: 0; border-bottom: 3px solid var(--gm-purplelo);
-  box-shadow: inset 0 1px 0 var(--gm-purplehi), 0 2px 3px var(--gm-shade);
+  background: linear-gradient(var(--gm-p1), var(--gm-p2) 60%, var(--gm-purplelo)); border-color: var(--gm-pedge);
+  box-shadow: inset 0 1px 0 var(--gm-ptop), 0 3px 4px var(--gm-drop);
 }
-.gm-btn.gm-purple:hover, .gm-btn.gm-purple.on { background: var(--gm-purplehi); }
+.gm-btn.gm-purple.on { filter: brightness(1.3); }
 /* The two corner buttons: boxes lined in bronze, like the side tabs. */
 .gm-corner {
-  position: absolute; top: 8px; z-index: 12; background: var(--gm-parch); color: var(--gm-ink); border: 1px solid var(--gm-bronze); border-radius: 4px;
+  position: absolute; top: 8px; z-index: 12; background: var(--gm-parch); color: var(--gm-ink); border: 1px solid var(--gm-bronze); border-radius: 12px;
   box-shadow: 0 1px 3px var(--gm-shade);
   min-width: 30px; height: 30px; padding: 0 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
   font-family: 'Dumbledor2', serif; font-size: .88rem; -webkit-tap-highlight-color: transparent;
 }
 .gm-corner:hover { background: var(--gm-parchhi); }
 /* The view, undo and redo buttons are one strip in the corner. */
-.gm-tlbar { position: absolute; top: 0; left: 0; z-index: 12; display: flex; background: var(--gm-parch); border: 1px solid var(--gm-bronze); border-width: 0 1px 1px 0; border-radius: 0 0 4px 0; box-shadow: 0 1px 3px var(--gm-shade); }
+.gm-tlbar { position: absolute; top: 0; left: 0; z-index: 12; display: flex; background: var(--gm-parch); border: 1px solid var(--gm-bronze); border-width: 0 1px 1px 0; border-radius: 0 0 12px 0; box-shadow: 0 1px 3px var(--gm-shade); }
 .gm-tlbar .gm-corner { position: relative; top: auto; background: transparent; box-shadow: none; border: 0; border-radius: 0; }
 .gm-tlbar .gm-corner:hover { background: var(--gm-parchhi); }
 .gm-tlbar .gm-corner + .gm-corner::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--gm-bronze); }
@@ -130,6 +139,8 @@
   filter: drop-shadow(0 4px 5px var(--gm-shade));
   -webkit-tap-highlight-color: transparent;
 }
+/* A seat's token: a paper rim, a bronze line and two shadows under it. */
+.gm-seat > .gm-token { box-shadow: 0 0 0 2px var(--gm-parchhi), 0 0 0 3px var(--gm-bronze), 0 2px 3px var(--gm-rim1), 0 5px 12px var(--gm-rim2); }
 .gm-tface { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; display: block; }
 .gm-leaf { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gm-ticon { position: absolute; left: 8%; top: 0; width: 84%; height: 84%; object-fit: contain; pointer-events: none; }
@@ -182,15 +193,15 @@
   position: relative; z-index: 1; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 2px 2px var(--gm-shade));
   pointer-events: none;
 }
-/* The name plate: a paper box lined in bronze, lettered like the tokens. */
+/* The name plate: a dark see-through box with pale lettering and a thin gold line. */
 .gm-plate {
-  display: inline-block; pointer-events: auto; max-width: 100%; padding: 0 6px 1px; border: 1px solid var(--gm-bronze); border-radius: 4px; background: var(--gm-parch); color: var(--gm-ink);
+  display: inline-block; pointer-events: auto; max-width: 100%; padding: 0 6px 1px; border: 1px solid var(--gm-plateline); border-radius: 5px; background: var(--gm-plate); color: var(--gm-platetext);
   box-shadow: 0 1px 3px var(--gm-shade);
   font-family: 'Dumbledor2', serif; font-weight: 400; font-size: .94rem; line-height: 1.1; letter-spacing: .01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
 }
-.gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .62rem; letter-spacing: 0; color: var(--gm-ink); opacity: .7; overflow: hidden; text-overflow: ellipsis; }
-.gm-seat.dead .gm-plate { background: var(--gm-parchlo); }
+.gm-plate small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .62rem; letter-spacing: 0; color: var(--gm-platesub); overflow: hidden; text-overflow: ellipsis; }
+.gm-seat.dead .gm-plate { color: var(--gm-dim); }
 .gm-rem {
   position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border-radius: 50%; border: 0;
   background: url('assets/grimoire/reminder-v2.webp') center / 100% 100% no-repeat; color: var(--gm-white); cursor: pointer; z-index: 2;
@@ -252,7 +263,7 @@
 }
 .gm-footer > * { filter: drop-shadow(0 2px 2px var(--gm-shade)); }
 .gm-phase {
-  display: flex; align-items: center; background: var(--gm-parch); padding: 0 2px; border: 1px solid var(--gm-bronze); border-radius: 4px;
+  display: flex; align-items: center; background: var(--gm-parch); padding: 0 2px; border: 1px solid var(--gm-bronze); border-radius: 12px;
   box-shadow: 0 1px 3px var(--gm-shade);
 }
 .gm-phase button { background: none; border: 0; color: var(--gm-ink); width: 26px; height: 26px; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
@@ -455,7 +466,7 @@ body.gm-focus > .topbar, body.gm-focus > .nav-dropdown { display: none; }
 body.gm-focus .gm-app { height: 100svh; }
 .gm-credit a { color: inherit; }
 @media (max-width: 640px) {
-  .gm-plate { font-size: .76rem; padding: 0 4px; border-radius: 3px; }
+  .gm-plate { font-size: .76rem; padding: 0 4px; }
   .gm-name { margin-top: -5px; }
   .gm-n { width: 24px; height: 24px; font-size: 1.12rem; }
   .gm-n1 { left: -8px; }
@@ -558,7 +569,7 @@ body.gm-focus .gm-app { height: 100svh; }
 .gm-menu > :nth-child(2) { animation-delay: .03s; } .gm-menu > :nth-child(3) { animation-delay: .06s; } .gm-menu > :nth-child(4) { animation-delay: .09s; }
 .gm-menu > :nth-child(5) { animation-delay: .12s; } .gm-menu > :nth-child(6) { animation-delay: .15s; } .gm-menu > :nth-child(n+7) { animation-delay: .18s; }
 /* the controls answer */
-.gm-btn, .gm-item, .gm-corner, .gm-tab, .gm-phase button, .gm-ptab { transition: background-color .15s, box-shadow .2s, translate .12s, color .15s; }
+.gm-btn, .gm-item, .gm-corner, .gm-tab, .gm-phase button, .gm-ptab { transition: background-color .15s, box-shadow .2s, translate .12s, color .15s, filter .15s; }
 .gm-btn:active, .gm-item:active, .gm-corner:active, .gm-phase button:active { translate: 0 1px; }
 .gm-tabs-r .gm-tab:hover { translate: -3px 0; }
 .gm-tabs-l .gm-tab:hover { translate: 3px 0; }

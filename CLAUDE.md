@@ -4067,9 +4067,14 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   keyboard. Pickers are dark windows: 64px tokens, a halo in the team's
   colour on a selected one, counts per team down the left, tabs and a search
   box (`openPicker()`). Type: Dumbledor2 for short titles and buttons, IM
-  Fell English for prompts, Trade Gothic 16/21 for rules text. Square
-  corners and flat fills as everywhere on the wiki: a pressable control gets
-  a 1px light top edge and a 3px dark bottom edge instead of a gradient.
+  Fell English for prompts, Trade Gothic 16/21 for rules text. The
+  owner picked three things from the plan's mock-ups (2026-12), which are
+  the grimoire's own exception to the wiki's square, flat rule: buttons
+  (`.gm-btn`) are shaded top to bottom with 12px corners, steel by default,
+  gold for the main action, purple for a second one; name plates are a dark
+  see-through box with pale lettering and a thin gold line; a seat's token
+  has a paper rim, a bronze line and two shadows. He turned down the
+  lighter table with a glow in the middle: the field stays as it is.
   Escape closes the newest thing; reduced motion switches at once.
   Page-local CSS in grimoire.html (`gm-*`); the same in both themes, so every
   colour is a `--gm-*` value marked `/*keep*/`. **The token art is the Token
