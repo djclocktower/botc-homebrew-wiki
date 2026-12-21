@@ -3988,6 +3988,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   Move still cancel on the same seat.
 - **A browser that will not keep the game** (`save()` failing) says so once
   and the menu's "Save the game to a file" row says it too.
+- **"Hide the wiki bar"** (menu; `setFocus()`, `body.gm-focus`, kept per
+  browser in localStorage `botc_grimoire_focus`): the top bar is put away
+  and the table takes its room; the same row brings it back.
 - **Test tables**: `migration/tests/fixtures/grimoire/*.json` are game files
   (empty, five, eight with a Baron and Drunk, twelve with repeats, fifteen
   with long names and stacked reminders, Travellers, a custom script with an

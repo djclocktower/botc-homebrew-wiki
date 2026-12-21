@@ -432,6 +432,7 @@
     rename: line('<path d="M3 17l1-4L14 3l3 3L7 16zM12 5l3 3"/>'),
     name: line('<rect x="2.5" y="5" width="15" height="10"/><path d="M6 10h8"/>'),
     card: line('<rect x="3" y="4" width="14" height="12"/><path d="M6.5 8.5h7M6.5 11.5h4"/>'),
+    focus: line('<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>'),
     keys: line('<rect x="2" y="5" width="16" height="10"/><path d="M5 8h.01M8 8h.01M11 8h.01M14 8h.01M6 12h8"/>'),
     pronouns: line('<path d="M3 4h14v9H9l-4 3.5V13H3z"/>'),
     move: line('<path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/>'),
@@ -1528,6 +1529,18 @@
     openModal('Keyboard shortcuts', '<dl class="gm-keys">' + KEYS.map(function (k) { return '<dt><kbd>' + k[0] + '</kbd></dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>', 'gm-narrow');
   }
   var fine = matchMedia('(pointer: fine)');
+  /* The table alone: the wiki's bar put away, to give the seats its room.
+     Kept per browser (localStorage botc_grimoire_focus); the menu brings
+     the bar back. */
+  var focus = false;
+  try { focus = localStorage.getItem('botc_grimoire_focus') === '1'; } catch (e) {}
+  function setFocus(on) {
+    focus = !!on;
+    document.body.classList.toggle('gm-focus', focus);
+    try { if (focus) localStorage.setItem('botc_grimoire_focus', '1'); else localStorage.removeItem('botc_grimoire_focus'); } catch (e) {}
+    if (!$('gm-app').hidden) { $('gm-app').classList.add('gm-still'); drawBoard(); requestAnimationFrame(function () { requestAnimationFrame(function () { $('gm-app').classList.remove('gm-still'); }); }); }
+  }
+  document.body.classList.toggle('gm-focus', focus);
   function sure(title, yes) {
     return new Promise(function (resolve) {
       openModal(title, '<div class="gm-ask">' + btn('yes', esc(yes), 'gm-gold') + btn('close', 'Cancel') + '</div>', 'gm-narrow');
@@ -1679,7 +1692,7 @@
         S.history.length ? it('x-log', 'log', 'Vote log') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file')],
-      [fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
+      [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
       [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
@@ -1951,6 +1964,7 @@
     'c-show': function () { if (card.text || card.roles.length) showCard(); },
     'c-back': function () { openCard(); },
     'x-keys': function () { openKeys(); },
+    'x-focus': function () { closeModal(); setFocus(!focus); },
     'm-rename': function () {
       var p = S.players[target];
       ask('Player name', p.name).then(function (name) { if (name) { p.name = name; changed(); } });

@@ -450,6 +450,9 @@ li.done .gm-tick svg { visibility: visible; }
   body > .gm-credit, body > .foot { display: none; }
 }
 .gm-modal .gm-credit { margin: 14px 0 0; }
+/* The table alone: the wiki's bar is put away (menu: "Hide the wiki bar"). */
+body.gm-focus > .topbar, body.gm-focus > .nav-dropdown { display: none; }
+body.gm-focus .gm-app { height: 100svh; }
 .gm-credit a { color: inherit; }
 @media (max-width: 640px) {
   .gm-plate { font-size: .76rem; padding: 0 4px; border-radius: 3px; }
