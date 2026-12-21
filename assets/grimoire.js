@@ -1452,6 +1452,7 @@
     }
     win = m.firstChild;
     win.className = 'gm-win ' + (cls || '');
+    win.style.cssText = ''; m.classList.remove('gm-at');
     win.setAttribute('aria-label', title);
     win.querySelector('.gm-head h2').textContent = title;
     var bodyEl = win.querySelector('.gm-body');
@@ -1637,6 +1638,23 @@
       [it('m-rename', 'name', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
       [it('m-remove', 'remove', 'Remove seat', 'gm-danger')]
     ]), 'gm-narrow');
+    beside(index);
+  }
+  // On a wide screen with a mouse the seat's menu opens beside its seat,
+  // on the side with more room, and the table stays in view behind it.
+  var roomy = window.matchMedia ? window.matchMedia('(min-width: 901px) and (pointer: fine)') : { matches: false };
+  function beside(index) {
+    var m = $('gm-modal'), tok = document.querySelector('#gm-board [data-act="token"][data-i="' + index + '"]');
+    if (!m || !tok || !roomy.matches) return;
+    var win = m.firstChild, r = tok.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    var w = Math.min(340, vw - 16), gap = 14;
+    win.style.cssText = 'position:fixed;margin:0;width:' + w + 'px;max-height:' + (vh - 16) + 'px;';
+    var h = win.offsetHeight;
+    var left = r.right + gap + w <= vw - 8 ? r.right + gap : r.left - gap - w;
+    if (left < 8) left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
+    var top = Math.max(8, Math.min(vh - h - 8, r.top + r.height / 2 - h / 2));
+    win.style.left = Math.round(left) + 'px'; win.style.top = Math.round(top) + 'px';
+    m.classList.add('gm-at');
   }
   // The three bluffs, large, to show the Demon.
   function showBluffs() {

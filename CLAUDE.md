@@ -3986,6 +3986,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **A player may nominate themself**: after "Nominate", a tap on the same
   seat nominates it (Cancel in the centre, or Escape, backs out). Swap and
   Move still cancel on the same seat.
+- **On a wide screen with a mouse a seat's menu opens beside its seat**
+  (`beside()`, 901px and up, `pointer: fine`), on the side with more room,
+  with no veil, so the table stays in view. Anywhere else it is the
+  centred window.
 - **A browser that will not keep the game** (`save()` failing) says so once
   and the menu's "Save the game to a file" row says it too.
 - **"Hide the wiki bar"** (menu; `setFocus()`, `body.gm-focus`, kept per
