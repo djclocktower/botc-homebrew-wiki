@@ -200,7 +200,7 @@ function ensureArt(list) {
     return fetchBytes(a.url).then(function (u8) {
       fsWrite(FSDIR + '/art/' + a.slug + '.png', u8);
       artWritten[a.slug] = true;
-    }).catch(function (e) { /* missing art is handled by the renderer */ });
+    }).catch(function (e) { /* the renderer skips it and names it (notes.skipped) */ });
   }));
 }
 
@@ -208,6 +208,58 @@ function pyCall(fn, argsJson, optsJson) {
   var mod = pyodide.globals.get('web_render');
   var out = mod[fn](argsJson, optsJson);
   return JSON.parse(out);
+}
+
+/* Letters none of the token fonts has (Chinese, Japanese, Korean, a symbol)
+   are drawn here, with a font the reader's device already has, and handed to
+   Python as pictures: see assets/tokens/glyphs.py. A device with no font for
+   one draws its "missing" box; that is not handed over, and Python reports
+   the character instead. A failure here costs those letters only. */
+var GLYPH_REF = 160;                       // REF in glyphs.py
+var GLYPH_FONT = { name: '700 160px serif', ability: '160px sans-serif', reminder: '600 160px sans-serif' };
+function drawGlyph(ctx, side, c) {
+  var o = side / 4, base = side * 5 / 8;   // where the letter starts, and its baseline
+  ctx.clearRect(0, 0, side, side);
+  ctx.fillText(c, o, base);
+  var px = ctx.getImageData(0, 0, side, side).data;
+  var x0 = side, y0 = side, x1 = -1, y1 = -1, x, y;
+  for (y = 0; y < side; y++) for (x = 0; x < side; x++) {
+    if (!px[(y * side + x) * 4 + 3]) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  var w = Math.max(0, x1 - x0 + 1), h = Math.max(0, y1 - y0 + 1), a = new Uint8Array(w * h);
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++) a[y * w + x] = px[((y + y0) * side + x + x0) * 4 + 3];
+  return { w: w, h: h, left: w ? x0 - o : 0, top: h ? y0 - base : 0, adv: ctx.measureText(c).width, a: a };
+}
+function sameGlyph(a, b) {
+  return a.w === b.w && a.h === b.h && a.a.every(function (v, i) { return v === b.a[i]; });
+}
+function supplyGlyphs(payloads) {
+  try {
+    var items = [];
+    (payloads || []).forEach(function (p) {
+      items.push({ role: 'name', text: p.name }, { role: 'ability', text: p.ability });
+      (p._rem || []).forEach(function (r) { items.push({ role: 'reminder', text: r.text }); });
+      if (p._remText) items.push({ role: 'reminder', text: p._remText });
+    });
+    var mod = pyodide.globals.get('web_render');
+    var need = JSON.parse(mod.missing_glyphs(JSON.stringify(items)));
+    if (!need.length || typeof OffscreenCanvas === 'undefined') return;
+    var side = GLYPH_REF * 3, ctx = new OffscreenCanvas(side, side).getContext('2d', { willReadFrequently: true });
+    var list = [], parts = [], size = 0, box = {};
+    need.forEach(function (g) {
+      ctx.font = GLYPH_FONT[g.role];
+      if (!box[g.role]) box[g.role] = drawGlyph(ctx, side, '\u0378');   // no such letter
+      var d = drawGlyph(ctx, side, g.c);
+      if (sameGlyph(d, box[g.role])) return;
+      list.push({ role: g.role, c: g.c, w: d.w, h: d.h, left: d.left, top: d.top, adv: d.adv });
+      parts.push(d.a); size += d.a.length;
+    });
+    var all = new Uint8Array(size), at = 0;
+    parts.forEach(function (a) { all.set(a, at); at += a.length; });
+    fsWrite(FSDIR + '/_glyphs.bin', all);
+    mod.add_glyphs(JSON.stringify(list), FSDIR + '/_glyphs.bin');
+  } catch (e) { console.error(e); }
 }
 
 /* try direct fetch, then the wiki proxy (if deployed); validate it's a real image */
@@ -231,6 +283,7 @@ function handle(m) {
   if (m.type === 'preview') {
     ensureArt(m.art).then(function () {
       try {
+        supplyGlyphs([m.payload]);
         var res = pyCall('web_preview', JSON.stringify(m.payload), JSON.stringify(m.opts));
         post({ type: 'result', id: m.id, res: res });
       } catch (e) { post({ type: 'fail', id: m.id, message: String(e && e.message || e) }); }
@@ -238,6 +291,7 @@ function handle(m) {
   } else if (m.type === 'render') {
     ensureArt(m.art).then(function () {
       try {
+        supplyGlyphs(m.payloads);
         var res = pyCall('web_sheets', JSON.stringify(m.payloads), JSON.stringify(m.opts));
         post({ type: 'result', id: m.id, res: res });
       } catch (e) { post({ type: 'fail', id: m.id, message: String(e && e.message || e) }); }

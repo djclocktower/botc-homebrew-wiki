@@ -397,7 +397,7 @@
           <h2 class="sb-add-title">All Characters</h2>
           <button class="sb-close-mobile" id="sb-close-mobile" type="button" aria-label="Close"><span class="ico ico-x" aria-hidden="true"></span></button>
         </div>
-        <input class="sb-filter" id="sb-filter" type="search" placeholder="Filter…" autocomplete="off">
+        <input class="sb-filter" id="sb-filter" type="search" aria-label="Filter characters" placeholder="Filter…" autocomplete="off">
         <div id="sb-add-list" class="sb-add-list">
           <p class="sb-loading">Loading…</p>
         </div>
@@ -456,11 +456,11 @@
             <div class="tt-seg" id="opt-layout" role="group" aria-label="Layout">
               <button data-v="grid" aria-pressed="true">Grid</button><button data-v="alternating" aria-pressed="false">Offset</button>
             </div></div>
-          <div class="tt-row"><label>Character margin</label>
+          <div class="tt-row"><label for="opt-cmargin">Character margin</label>
             <div class="tt-range"><input type="range" id="opt-cmargin" min="0" max="25" step="1" value="5"><output id="out-cmargin">5%</output></div></div>
-          <div class="tt-row"><label>Reminder margin</label>
+          <div class="tt-row"><label for="opt-rmargin">Reminder margin</label>
             <div class="tt-range"><input type="range" id="opt-rmargin" min="0" max="25" step="1" value="10"><output id="out-rmargin">10%</output></div></div>
-          <div class="tt-row"><label>Token padding</label>
+          <div class="tt-row"><label for="opt-pad">Token padding</label>
             <div class="tt-range"><input type="range" id="opt-pad" min="0" max="8" step="0.5" value="2"><output id="out-pad">2&nbsp;mm</output></div></div>
           <div class="tt-row"><label>Resolution</label>
             <div class="tt-seg" id="opt-dpi" role="group" aria-label="DPI">
@@ -533,9 +533,9 @@
       </div>
       <p class="tt-assets-hint">Official script-tool format. Importing replaces your current set.</p>
       <div class="tt-row" style="justify-content:flex-start">
-        <input type="file" accept=".json,application/json" id="tt-import-file">
+        <input type="file" accept=".json,application/json" id="tt-import-file" aria-label="Script JSON file">
       </div>
-      <textarea id="tt-import-text" class="tt-import-text" placeholder='…or paste the JSON here, e.g. [{"id":"_meta","name":"My Script"}, …]'></textarea>
+      <textarea id="tt-import-text" aria-label="Script JSON" class="tt-import-text" placeholder='…or paste the JSON here, e.g. [{"id":"_meta","name":"My Script"}, …]'></textarea>
       <div class="tt-adj-actions"><button type="button" class="tt-btn-generate" style="font-size:.95rem;padding:10px 22px" id="tt-import-go">Import</button></div>
     </div>
   </div>

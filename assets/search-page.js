@@ -351,7 +351,7 @@
   }
   function publishedUsers() {
     if (published) return published;
-    published = {};
+    published = Object.create(null);
     (index.data.extra.creators || []).forEach(function (c) { if (c.username) published[c.username] = 1; });
     return published;
   }
@@ -696,6 +696,10 @@
       members = Object.create(null);
       setOf = null;
       sourceOf = null;
+      // The author lists and who has published came from the partial index.
+      authorCache = {};
+      published = null;
+      barType = null;
       run();
     }, function () { refreshing = false; });
   }

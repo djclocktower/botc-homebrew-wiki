@@ -158,6 +158,10 @@ Key dynamic behavior:
   not saved yet as `&avoid=a,b,…`, which the check counts as taken, so two
   characters with the same name in one file get two pages instead of the
   second overwriting the first.
+  **A new character never lands on an existing page, your own included**, and a
+  check that fails (a 503, no connection) stops the save with a message: a
+  guessed address could be a page you already have. Same rule in every editor
+  and in Grimoire Forge.
   **Scripts and collections work the same way** (`publish-script.html`,
   `publish-collection.html`), with one difference: a page being *created*
   never lands on an existing URL, **not even one of your own**. There is no
@@ -688,6 +692,10 @@ assets/
                        render-wiki.js; re-exports inlineFormat() because
                        site.js lazy-loads it for links in announcements.
                        In the Worker it gets the engine through init().
+  unsaved.js           "Leave without saving?" on the editors: Unsaved.watch(read).
+                       Warns only after a real tap or key AND a difference
+                       from the last save; mark() at the start of a save keeps
+                       what was typed while it was in flight.
   approved-editors.js  The "who else may edit this page" list, mounted by all
                        four editors (create/edit/publish-script/-collection) so
                        the three page types cannot drift. Stores what the Worker
@@ -921,8 +929,12 @@ assets/
                        checker behind /grimforge). lint() returns span-anchored
                        `issues` and whole-text `notices`; normalise() tidies the
                        suggested output. Rules carry sev fix|warn|off — only
-                       `fix` rules are ever applied in bulk. Pure strings, no
-                       DOM: `node --check`-able and Worker-safe.
+                       `fix` rules are ever applied in bulk. A word rule may
+                       carry unsure(found, before, after): true makes that hit
+                       a warning, 'skip' drops it. A fix is applied to whole
+                       collections, so it has to be right every time; a test
+                       checks that none changes an official ability. Pure
+                       strings, no DOM: `node --check`-able and Worker-safe.
   system-text.js       The prose the WORKER prints into pages (the Partial
                        banner, the draft bars). It lives in assets/ because the
                        text editor builds its list by fetching the site's own
@@ -1048,7 +1060,10 @@ create.html, edit.html Character editor (POSTs to /api/character; R2 uploads).
                        (char-snapshot.js) — the two are the same form, so a
                        change to one is a change to both.
 script.html            Script Builder — roster only (localStorage botc_script;
-                       randomize/SAO sort/export/copy/share/import/clear). Naming
+                       randomize/SAO sort/export/copy/share/import/clear). A
+                       share link, an import that replaces and Randomize start
+                       a new script: the old one's details and page address go,
+                       or publishing it would overwrite the old page. Naming
                        + publishing live on publish-script.html; links there.
                        The Add sidebar holds the official roster as well as the
                        homebrew one, told apart by a Source chip pair;
@@ -1102,7 +1117,9 @@ script.html            Script Builder — roster only (localStorage botc_script;
                        after. Its questions (replace or add, keep the file as
                        the script's JSON) are one in-page dialog with real
                        buttons, never confirm(): Cancel there cancels.
-publish-script.html    Script publishing page: name/author/tagline/version/
+publish-script.html    (A script opened with ?s= that this account cannot save
+                       is held in memory, never written over the one in the
+                       browser.) Script publishing page: name/author/tagline/version/
                        Storyteller and player complexity (0-5 in halves,
                        `stComplexity` / `playerComplexity`, shown as pips in
                        the info box; they replaced Difficulty, which a save
@@ -1235,6 +1252,11 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        into localStorage botc_token_style_v1 and clears the
                        layers it absorbed, so nothing counts twice; every
                        reset steps back to the style, Reset Style to stock.
+                       ?script= / ?collection= replace the set only when
+                       something resolved: `off-` slugs come from roles.json
+                       and night-order.json, a collection through
+                       resolveCollectionMembers() (render-page.js, loaded on
+                       demand), and anything missing is named.
 mass-upload.html       /mass-upload — Mass Import, the one importer: a Bloodstar
                        link or a script JSON (file or paste) in, character
                        pages and optionally a script or collection page out.
@@ -1379,6 +1401,8 @@ row is what unlocks that one conversation for admin reading via
 `/api/admin/dm-thread` — un-reported DMs are never admin-readable, and a report
 unlocks only the messages up to the newest report's `ts`, not what the pair
 says afterwards (reporting again while one is open moves that line forward).
+A message both sides have deleted is removed for good (`purgeDeletedDms()`),
+but never while a report on that conversation is open.
 **Comment
 notifications ride this table**: commenting on a page inserts a `dms` row from
 the commenter to the page's owner — and to the author of the comment being
@@ -1469,7 +1493,10 @@ Every
 Both also take `customBoxes[]` — the same `{title, content}` widget as the
 character pages, rendered through render-wiki.js so a box can hold a list, a
 link or a `[[Character Name]]`. Every one of these is length-capped and
-theme-validated server-side in `sanitizePageFields()` (worker.js). `theme` is
+theme-validated server-side in `sanitizePageFields()` (worker.js). **Text over
+its cap is refused, never cut**: `overLimit()` / `pageOverLimit()` answer 400
+`{error, field, max}` on script, collection, wiki page and news saves (and on
+the galleries' page text). A new capped field goes in their list too. `theme` is
 `{font, accent, panel, text, link, background, logoSize, logoPanel}` plus the
 deeper fields in "Page customization" — colors
 must be `#rrggbb`, font a `FONT_PRESETS` key,
@@ -1554,7 +1581,8 @@ in this order by `assets/theme-editor.js`:
    (`.theme-heading :is(…)`) and to `.sv-section p`, so most custom CSS did
    nothing, nesting and `&` are refused, only `url()` may fetch (https,
    /assets/, data:image, #fragment; never `/api/`), image-set()/src()/…
-   and backslash escapes outside strings are refused, global at-rules are
+   and backslash escapes outside strings are refused, so are `&` and an
+   unclosed bracket in a value outside quotes, global at-rules are
    dropped, @keyframes/@font-face names are prefixed `u-`, and `<` never
    survives. `.ucss-frame` has `contain: paint`, so nothing an author writes
    can draw over the top bar or outside the page. Comments mount after the
@@ -2235,6 +2263,11 @@ through `inlineLinks()` in render.js. A small set and no others:
   a red initial; the other nesting can never work, since neither body admits a
   brace.
 
+**Every tag the engine generates is held behind a placeholder** (`hold()`)
+until `inlineFormat()` ends, so a later mark can never match inside an
+attribute an earlier one wrote. A new mark's tags go through `hold()` too, and
+link and image addresses refuse square brackets.
+
 **The marks combine**, which is why the colour mark is applied *last*:
 `{{red|[[Imp]]}}` is a red link to the Imp, `{{blue|[a rule](url)}}` a blue one
 to anywhere. `.wiki-red a, .wiki-blue a { color: inherit !important }` (and
@@ -2323,8 +2356,8 @@ character has an Alternate Almanac" in Advanced Options
   `examples`, `tips`, `bluffing`, `fighting`, and its own icon as
   `art` / `image`. The icon lives at **`art/{identity}-alm.png`**, a slot
   suffix like `-alt` / `-token` (`ART_SLOT_SUFFIX_RE` in worker.js, so
-  `uploadSlotDenied`, `artSlotClash`, `artRowSlugs` and a re-key all know
-  it; `retargetArtPaths` reaches inside `almanacAlt`). The editors upload it
+  `uploadSlotDenied`, `artSlotClash` and `artRowSlugs` all know it). The
+  editors upload it
   on save; until then the preview draws the picked file through
   `renderCharacter(d, src, root, {altArtSrc})`. `art` must be an `art/` path
   and `image` an https URL, or the sanitizer drops it. An icon of its own
@@ -2533,11 +2566,6 @@ Things worth knowing before touching any of it:
   skips the catch-all, no from both refuses, and one of each leaves it to the
   catch-all — the key is writable only while nobody else's file is in it.
   `artRowStamp()` / `touchArtRow()` likewise try the exact identity first.
-- **A rename moves whatever the row actually names**, not just the two keys
-  the editors write (`v.startsWith('art/' + from + '-')`). `retargetArtPaths`
-  rewrites `art/{from}` before any `-` or `.`, so a legacy row pointing at
-  `art/vampire-good.png` used to come out of a rename pointing at a file that
-  had never moved.
 - **The emblem draws each version's DISPLAY copy** (`display`, a WebP of
   the same picture — see "Caching", part 3), never `src`; `src` and `url`
   keep the PNG. The printable token has no display copy and draws its PNG.
@@ -2703,8 +2731,7 @@ is worth having (the Token Tool prints it) whether or not the page shows it.
   `/tokens?edit={identity}` — create has no identity yet. `tokenArt` is
   explicit in edit's save (Object.assign would keep the loaded value forever);
   `-token` is in `uploadSlotDenied()`'s suffix strip so the slot inherits the
-  character's own permission check, and in `retargetArtPaths()` so an admin
-  re-key moves it.
+  character's own permission check.
 - **Ticking the box draws a default token by itself** — nobody has to visit
   the Token Tool just to have one; the Tool is the opt-in for fine-tuning.
   `assets/token-auto.js` owns it: a lazy second copy of the same engine
@@ -2715,7 +2742,8 @@ is worth having (the Token Tool prints it) whether or not the page shows it.
   new. It is redrawn (debounced, and keyed on what the token actually
   prints) as the form changes — but only while the current token is one it
   drew itself: a saved token and a hand-uploaded file are never redrawn
-  over, which is what `manual()` marks. edit.html passes `allowed()` so a
+  over, which is what `manual()` marks (a drawing already under way is thrown
+  away; `drawn()` says whose the current token is). edit.html passes `allowed()` so a
   public-edit guest, who cannot upload into the slot, gets a message instead
   of a token that would fail their save.
 - **The Token Tool prints a saved token instead of generating one.**
@@ -2726,6 +2754,14 @@ is worth having (the Token Tool prints it) whether or not the page shows it.
   the LEAD payload: a traveller's extra good/evil versions are exactly the
   tokens the one saved image is not. The per-token editor renders live
   (`ignore_premade`) or every slider would be a no-op.
+- **The Token Tool and an open editor share one row.** Its save announces
+  itself on `BroadcastChannel('botc-page-saved')`; edit.html takes over the new
+  token and stamp when it held the version that save started from, or its own
+  next save would be refused as somebody else's edit.
+- **Letters no token font has** (Chinese, Japanese, a symbol) are drawn by the
+  reader's own device in token-worker.js and handed to `glyphs.py` as pictures.
+  What came out short (art that did not load, an ability too long, a letter
+  nothing could draw) is named after a run, never dropped in silence.
 - **`?edit={identity}` + "Save to page"**: the editor modal's save renders the
   tuned token at full size (`preview_scale: 1`), uploads it to the `-token`
   slot and re-saves the row iconforge-style (full data from `/api/page`,
@@ -2813,7 +2849,11 @@ serving the old addresses. It files each page through **`qualifierFrom()`**,
 the same rules `characterQualifier()` applies on a save (only the lookups are
 pre-read: `matchCollectionRow()` / `matchScriptRow()` over rows in hand), so the
 sweep can never file a page somewhere its next save would move it out of. A
-batch that fails to write is counted in `failed`, not swallowed.
+batch that fails to write is counted in `failed`, not swallowed, and a lookup
+that cannot be read stops the run rather than filing pages from half the data.
+A page on a numbered address (`-2`) moves onto the plain one when nothing live
+holds it. The nightly cron gives any published page with no address one
+(`fillMissingAddresses()`).
 
 ### Other things worth keeping
 
@@ -2849,8 +2889,15 @@ batch that fails to write is counted in `failed`, not swallowed.
   Anthropologist page; the real Cryptographer they made next was pushed to
   `-2`, and deleting the Anthropologist page turned the parked address into a
   404 that nothing could reclaim. A page already settled on a numbered
-  address keeps it (`characterAddress()`), so that one live page was moved
-  onto its unnumbered address by hand, with `-2` left as a redirect.
+  address keeps it on a save (`characterAddress()`); the nest-urls sweep is
+  what moves it to the plain one.
+- **A deleted page's own address is free too.** `freeCharAddress()` counts
+  live rows only and `setCharAddress()` clears the deleted holder, so deleting
+  a page and making it again gives the plain address back. A restore re-files
+  the page (`restoredAddress()`), since somebody may have taken its address.
+- **A failed read is never "free".** `freeCharAddress()` and `/api/slug-check`
+  answer 503 when the lookup fails, and the editors stop there: guessing would
+  upload art into somebody else's slot.
 - `/api/slug-check` is about the **identity** (the PK and the art slot), not the
   URL. Its suffix ladder still looks like a URL and still matters, because
   identities name the art slot. For scripts and collections the slug **is** still
@@ -2861,8 +2908,8 @@ batch that fails to write is counted in `failed`, not swallowed.
   `ghost-alt` uses as its main art. Both slug-check (taken, and skipped by the
   ladder) and the save (409) refuse it, so no two pages ever draw one file and
   `uploadSlotDenied()` never has to guess between two owners.
-- `renameCharacter()` still exists for the one case that moves a primary key (an
-  admin re-keying a row). An ordinary rename never goes through it.
+- Nothing re-keys a character. The old `renameCharacter()` was removed: a
+  rename is an address change, always.
 
 ## Creator identity (which names belong to which account)
 
@@ -3067,6 +3114,15 @@ character (or a script's `jinxEdits`) may carry; the owner asked for the old
   `setWikiChars()` (this wiki's characters) and `setOfficialNames()` (so a
   jinx typed as "leviathan" prints as Leviathan). Unset, jinxes still render:
   official ones resolve, homebrew ones fall back to plain text.
+- **A picked jinx pairs with that character or nobody.** Its `slug` never falls
+  back to the name, or it would land on a namesake. `jinxEdgeTarget()` in
+  worker.js is the one answer shared by the index, the mirroring and
+  `POST /api/jinx`.
+- **Ids in one exported script are unique** (`exportIds()` in render-page.js):
+  two characters of one name are ordinary here and the app tells them apart by
+  id alone, so the second takes its identity as its id, and the jinx lists and
+  night order follow. `exportIdOf()` (render.js) is one character's id; it is
+  never empty, a name in another script included.
 - **Mirroring is derived on read, never stored.** A `/c/` page shows its own
   jinxes plus every jinx another character declares with it
   (`mergeMirroredJinxes()`), flagged `mirrored` so the renderer can say which
@@ -3165,9 +3221,8 @@ saved characters PLUS those rosters, resolved server-side.
   `resolveCharacterPath()` / `getEntityRow()` / `findCollectionRow()`, the
   same resolvers every other route uses). Nothing is stored on the page and
   nothing public reads the table: who saved what is that reader's business.
-  `renameCharacter()` moves the rows along with everything else keyed on the
-  identity; `/api/admin/purge` deletes them (a soft-deleted page keeps them,
-  since it can come back).
+  `/api/admin/purge` deletes them (a soft-deleted page keeps them, since it
+  can come back).
 - **`POST /api/favorite {type, slug, on}`** saves or unsaves one page.
   **Published pages only** — a draft is not a page a reader was shown — and
   a page that is not published answers exactly like one that does not exist
@@ -3409,6 +3464,13 @@ a third host is one row of that map.
   official-roles.js does for the official ones).
 - **A new page asks `/api/slug-check` with `avoid=`** (the identities this run
   has claimed), so same-named characters in one file get separate pages.
+- **Two characters sharing an id** in one file are both kept: the second
+  becomes `id_2`. Only a true repeat is skipped. Names match on `nameKey()`,
+  which keeps every script's letters.
+- **Text over a page's limit is cut to fit and listed** at the end of the run
+  (`Importer.fit()`), since the save would refuse it.
+- **If your own page list or the character list cannot be read, nothing is
+  imported**: every character would look new and be made twice.
 - **The set page.** "Make a page for the set" offers a script or collection;
   if you already own one of that name it is offered first, and a re-import
   updates it (`mergeSetPage()`: roster, night order, jinxes and bootlegger
@@ -3782,6 +3844,8 @@ How the three pieces fit:
    and `<script src>` on top of the seed lists; `assetPath()` maps a built
    `assets/immutable/name.HASH.js` back to `assets/name.js` (so a string keeps
    one key across deploys) and takes subfolders, not the sealed vendor ones.
+   On a page that arrives with cards in it, it skips what people wrote
+   (`SiteText.skip`, plus the rest of each card).
 2. **Only the changes are stored.** `POST /api/admin/site-text` writes one row
    per rewritten string into `site_text` (`scope`, `original`, `replacement`).
    Saving a replacement equal to the original — or Undo — deletes the row and
@@ -3921,6 +3985,10 @@ uploaded — except for the one opt-in save described below.
   `data-opt="<option name>"` and `assets/iconforge/app.js` binds them
   generically — state is the truth, the DOM is a view of it, so a new knob is
   one markup block plus (if it needs one) a formatter in `FORMAT`.
+- **Blur has a software fallback** for browsers where `ctx.filter` does nothing
+  (Safari), detected by drawing. Paint-bucket spots are stored un-turned:
+  `unturnedSpot()` maps a tap in and `turnedSpot()` a pin out. Exports above
+  2048px are drawn at 1x, or a phone runs out of memory.
 - **The preview keeps one cached renderer** and draws a fast pass at
   supersample 1 immediately, then a crisp pass at 2 after 220 ms idle. Export
   always renders one-shot at full quality. Do not "simplify" that into a
@@ -4157,7 +4225,8 @@ required but a shout-out is appreciated, and no commercial use.
   three are wiki text marks, drawn by render-wiki.js (`inlineFormat` for the
   line, `renderBody` for the other two), so nothing typed becomes HTML; the
   editor opens on `DEFAULT_SYNOPSIS` / `DEFAULT_INTRO` / `DEFAULT_OVERVIEW`,
-  the original text in marks, and saving one unchanged stores nothing.
+  the original text in marks. Saving one unchanged stores nothing (the page's
+  own text shows); an emptied one is stored as `''` and shows nothing.
   A fourth piece, `credits`, is the **Credits** section near the bottom
   (`#sg-credits`, above Settings; the team's ask, 2026-11), also
   `renderBody`. It has no default: readers see no section until the team
@@ -4533,7 +4602,7 @@ that went live before the bar was raised; the dashboard card scans first and
 reports the count and the reasons before anything moves. Always dry-run it.
 **Every one-shot admin sweep is a dry run unless the body says
 `dryRun: false`** — demote-incomplete, curata-owner, official-cleanup,
-cleanup-odyssey, collect-creator, concepts-to-pages, page-to-article, like
+collect-creator, concepts-to-pages, page-to-article, like
 nest-urls and open-editing always were — so a request that forgot the flag
 reports instead of writing. The dashboard's "go" buttons send it explicitly.
 The bulk `publish` action holds the publish bar too: an incomplete character is
@@ -4666,7 +4735,9 @@ Things worth knowing:
   reply. They are the list's preview — the last answer without opening the
   thread — and the only home of a pre-thread answer.
 - Deleting a message deletes its replies with it, or `modmail_replies`
-  accumulates rows pointing at a head nothing can reach.
+  accumulates rows pointing at a head nothing can reach. The nightly prune goes
+  by `last_at` (a thread still being answered is not old) and takes replies
+  whose head is gone.
 
 ## Taking somebody's page down, and saying why
 
@@ -5340,7 +5411,12 @@ isolate's whole life. No fallback re-reads without the `published` (or
 not-banned) filter. An SSR page rendered while one of its registries, its
 roster (`charsBySlug` marks a short one `incomplete`) or the jinx index failed
 gets an internal `X-Botc-Degraded` header, and `ssrRoute()` keeps it out of
-the week-long shared cache. Admin tools that write rows directly bump the
+the week-long shared cache. A character feed built without its collections
+(Curata and "Appears in" lent by them) starts with a space (`DEGRADED_FEED`,
+harmless to a JSON parser): it goes out with no ETag and into no cache, and
+everything derived from it asks `isDegradedFeed()`. `ssrRoute()` also re-reads
+the prefetched row before storing a page, so a save that lands mid-render is
+never cached under the new version. Admin tools that write rows directly bump the
 scopes they touched themselves (`ban-purge` bumps everything,
 `concepts-to-pages` the characters, `official-cleanup` scripts and
 collections; `clean-refs` is in `FEED_CHANGING_ACTIONS`).
@@ -5370,6 +5446,9 @@ Three supporting rules:
 - `findCollectionRow()` tries the PK and the exact kebab `id` in ONE query
   (a `json_valid` CASE guards against a row of broken JSON) before the loose
   scan; legacy collection URLs used to cost the PK twice plus a table read.
+
+**A HEAD is answered as its GET without the body** (link checkers and some
+unfurlers send one), and counts no view.
 
 **`Server-Timing`** (`cache;desc="hit|miss"`, `d1;desc="N queries"`,
 `app;dur=MS`) is on the SSR pages, the three feeds, `/api/home` and
@@ -5454,7 +5533,9 @@ one either — and answers with the row's new `updatedAt`, which `edit.html`'s
 `apiUpload()` adopts as the base for the save that follows (`mass-upload.html`
 re-reads the page instead). A client that sends no stamp (Icon Forge, the standardizer, the
 thumbnail backfill, Bloodstar) is left alone, exactly as the save handlers
-leave one. Canonical row addresses
+leave one. Script, collection and wiki page saves answer with `updatedAt` too,
+which the editors keep as the base for the next save in the same tab, and
+`/api/wiki-page` makes the same check. Canonical row addresses
 and versions override old roster JSON. Remote image URLs and exported script
 JSON retain their original URLs.
 
@@ -5675,6 +5756,10 @@ keeps `content-visibility: auto`.
   responsive image replacement/permissions, viewport loading, comment retries,
   search races, export fields and immutable-build retention. It needs no service
   credentials; it does not measure a deployed browser's loading time.
+  The fixture holds D1's own limits, which plain SQLite does not have: over
+  100 bound values or a LIKE pattern over 50 bytes throws, and a test whose
+  route swallowed one still fails at `finish()`. Use `instr()` for a long
+  literal match.
 - The Cloudflare dashboard, live site, and D1 are **not reachable from the
   sandbox** in some sessions — if `botchomebrew.wiki` is unreachable, ask the
   user to verify on the live site after deploy instead of guessing.
@@ -5910,7 +5995,12 @@ keeps `content-visibility: auto`.
    as the official tokens do — in `render_ability()` (gen.py). There is no
    Trade Gothic Bold in the toolkit, so it is a stroke in the text colour; the
    advance is unchanged, so the wrapping still measures right. Touching any
-   `.py` there means bumping `assets/tokens/manifest.json`'s `v`.
+   `.py` there means bumping `assets/tokens/manifest.json`'s `v`, and a new
+   one has to be listed in it. Ability text shrinks to `ABIL_FLOOR` (28); past
+   that the character is named in a warning. `glyphs.py` draws the letters
+   Trade Gothic lacks: Open Sans first (Cyrillic, Greek, Vietnamese), then the
+   browser's fonts. Joined and right-to-left scripts are drawn but always
+   warned about.
    Two more in `deco.py`: **one leaf per reminder up to 12.** The official
    art stops at six; `assets/tokens/leaf_gen/leaf-top7..12.png` continue its
    arc round the rim (`migration/make-leaf-tops.py` generates them from the

@@ -504,26 +504,26 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                 </button>
               </div>
 
-              <label class="if-row" data-opt="threshold" data-only-mode="auto">
-                <span class="if-row-head"><span class="if-label">Ink threshold</span><output class="if-val"></output></span>
-                <input type="range" min="40" max="220" step="1">
+              <label class="if-row" for="if-o-threshold" data-opt="threshold" data-only-mode="auto">
+                <span class="if-row-head"><span class="if-label">Ink threshold</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-threshold" min="40" max="220" step="1">
               </label>
-              <label class="if-row" data-opt="edgeOuter">
-                <span class="if-row-head"><span class="if-label">Outer edge</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="3" step="0.1">
+              <label class="if-row" for="if-o-edgeOuter" data-opt="edgeOuter">
+                <span class="if-row-head"><span class="if-label">Outer edge</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-edgeOuter" min="0" max="3" step="0.1">
               </label>
-              <label class="if-row" data-opt="edgeInner">
-                <span class="if-row-head"><span class="if-label">Inner edge</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="3" step="0.1">
+              <label class="if-row" for="if-o-edgeInner" data-opt="edgeInner">
+                <span class="if-row-head"><span class="if-label">Inner edge</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-edgeInner" min="0" max="3" step="0.1">
               </label>
               <p class="if-hint">Softens the outline and the white details. 0px is sharp.</p>
-              <label class="if-row" data-opt="lineThicken">
-                <span class="if-row-head"><span class="if-label">Colour line thickness</span><output class="if-val"></output></span>
-                <input type="range" min="-10" max="10" step="0.5">
+              <label class="if-row" for="if-o-lineThicken" data-opt="lineThicken">
+                <span class="if-row-head"><span class="if-label">Colour line thickness</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-lineThicken" min="-10" max="10" step="0.5">
               </label>
-              <label class="if-row" data-opt="padding">
-                <span class="if-row-head"><span class="if-label">Canvas margin</span><output class="if-val"></output></span>
-                <input type="range" min="0.02" max="0.3" step="0.01">
+              <label class="if-row" for="if-o-padding" data-opt="padding">
+                <span class="if-row-head"><span class="if-label">Canvas margin</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-padding" min="0.02" max="0.3" step="0.01">
               </label>
               <label class="if-switch" data-opt="invert">
                 <span class="if-switch-text"><span class="if-label">Invert ink</span></span>
@@ -544,9 +544,9 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
 
               <div id="if-bg-ai" hidden>
                 <p class="if-hint">Cuts your subject out of a photo or messy scan. The first run downloads about 45&nbsp;MB.</p>
-                <label class="if-row" data-opt="aiTolerance">
-                  <span class="if-row-head"><span class="if-label">Cleanup tolerance</span><output class="if-val"></output></span>
-                  <input type="range" min="0" max="100" step="1">
+                <label class="if-row" for="if-o-aiTolerance" data-opt="aiTolerance">
+                  <span class="if-row-head"><span class="if-label">Cleanup tolerance</span><output class="if-val" aria-hidden="true"></output></span>
+                  <input type="range" id="if-o-aiTolerance" min="0" max="100" step="1">
                 </label>
                 <p class="if-hint">Lower keeps faint lines; higher removes more smudges.</p>
               </div>
@@ -563,9 +563,9 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                 </div>
               </div>
 
-              <label class="if-row" data-opt="bgTolerance" hidden>
-                <span class="if-row-head"><span class="if-label">Background tolerance</span><output class="if-val"></output></span>
-                <input type="range" min="5" max="100" step="1">
+              <label class="if-row" for="if-o-bgTolerance" data-opt="bgTolerance" hidden>
+                <span class="if-row-head"><span class="if-label">Background tolerance</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-bgTolerance" min="5" max="100" step="1">
               </label>
             </div>
           </details>
@@ -589,33 +589,33 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                 <input type="checkbox"><span class="if-track"></span>
               </label>
 
-              <label class="if-row" data-opt="highlights">
-                <span class="if-row-head"><span class="if-label">Rim highlights</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-highlights" data-opt="highlights">
+                <span class="if-row-head"><span class="if-label">Rim highlights</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-highlights" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">White swoosh strokes along the lit edges of the shape — the hand-drawn look, worked out from the silhouette itself.</p>
-              <label class="if-row" data-opt="highlightAngle" data-needs="highlights">
-                <span class="if-row-head"><span class="if-label">Highlight angle</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="360" step="5">
+              <label class="if-row" for="if-o-highlightAngle" data-opt="highlightAngle" data-needs="highlights">
+                <span class="if-row-head"><span class="if-label">Highlight angle</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-highlightAngle" min="0" max="360" step="5">
               </label>
-              <label class="if-row" data-opt="highlightWidth" data-needs="highlights">
-                <span class="if-row-head"><span class="if-label">Highlight width</span><output class="if-val"></output></span>
-                <input type="range" min="1" max="10" step="0.5">
+              <label class="if-row" for="if-o-highlightWidth" data-opt="highlightWidth" data-needs="highlights">
+                <span class="if-row-head"><span class="if-label">Highlight width</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-highlightWidth" min="1" max="10" step="0.5">
               </label>
 
-              <label class="if-row" data-opt="bevel">
-                <span class="if-row-head"><span class="if-label">Auto shading (3D)</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-bevel" data-opt="bevel">
+                <span class="if-row-head"><span class="if-label">Auto shading (3D)</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-bevel" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">Lights the silhouette like a rounded shape — depth for completely flat art. Follows the highlight angle.</p>
-              <label class="if-row" data-opt="bevelSize" data-needs="bevel">
-                <span class="if-row-head"><span class="if-label">Shading width</span><output class="if-val"></output></span>
-                <input type="range" min="2" max="40" step="1">
+              <label class="if-row" for="if-o-bevelSize" data-opt="bevelSize" data-needs="bevel">
+                <span class="if-row-head"><span class="if-label">Shading width</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-bevelSize" min="2" max="40" step="1">
               </label>
 
-              <label class="if-row" data-opt="lineDetails">
-                <span class="if-row-head"><span class="if-label">Line details</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-lineDetails" data-opt="lineDetails">
+                <span class="if-row-head"><span class="if-label">Line details</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-lineDetails" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">Finds anything much darker or brighter than its surroundings — handle wraps, stitching, hatching — and draws it as a white detail line. Works in Silhouette, White key and Smart remove modes.</p>
               <div class="if-seg" id="if-linemode" data-opt="lineMode" data-needs="lineDetails" role="group" aria-label="Which lines to catch">
@@ -623,14 +623,14 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                 <button type="button" data-value="both" aria-pressed="false">Both</button>
                 <button type="button" data-value="bright" aria-pressed="false">Bright lines</button>
               </div>
-              <label class="if-row" data-opt="lineRadius" data-needs="lineDetails">
-                <span class="if-row-head"><span class="if-label">Line scale</span><output class="if-val"></output></span>
-                <input type="range" min="2" max="20" step="1">
+              <label class="if-row" for="if-o-lineRadius" data-opt="lineRadius" data-needs="lineDetails">
+                <span class="if-row-head"><span class="if-label">Line scale</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-lineRadius" min="2" max="20" step="1">
               </label>
 
-              <label class="if-row" data-opt="colorEdges">
-                <span class="if-row-head"><span class="if-label">Colour edges</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-colorEdges" data-opt="colorEdges">
+                <span class="if-row-head"><span class="if-label">Colour edges</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-colorEdges" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">Draws a thin white line where neighbouring colours differ — handle against cord, sleeve against skin — even when they are equally bright.</p>
             </div>
@@ -641,13 +641,13 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
             <div class="if-sec-body">
               <div class="if-tex-grid" id="if-textures" role="group" aria-label="Character type"></div>
               <div id="if-split" hidden>
-                <label class="if-row" data-opt="splitPosition">
-                  <span class="if-row-head"><span class="if-label">Divider position</span><output class="if-val"></output></span>
-                  <input type="range" min="0" max="100" step="1">
+                <label class="if-row" for="if-o-splitPosition" data-opt="splitPosition">
+                  <span class="if-row-head"><span class="if-label">Divider position</span><output class="if-val" aria-hidden="true"></output></span>
+                  <input type="range" id="if-o-splitPosition" min="0" max="100" step="1">
                 </label>
-                <label class="if-row" data-opt="splitThickness">
-                  <span class="if-row-head"><span class="if-label">Divider thickness</span><output class="if-val"></output></span>
-                  <input type="range" min="0" max="30" step="0.5">
+                <label class="if-row" for="if-o-splitThickness" data-opt="splitThickness">
+                  <span class="if-row-head"><span class="if-label">Divider thickness</span><output class="if-val" aria-hidden="true"></output></span>
+                  <input type="range" id="if-o-splitThickness" min="0" max="30" step="0.5">
                 </label>
                 <p class="if-hint">Good texture on the left, evil on the right.</p>
               </div>
@@ -672,13 +672,13 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
           <details class="if-sec">
             <summary>Hatching</summary>
             <div class="if-sec-body">
-              <label class="if-row" data-opt="hatchIntensity">
-                <span class="if-row-head"><span class="if-label">Intensity</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-hatchIntensity" data-opt="hatchIntensity">
+                <span class="if-row-head"><span class="if-label">Intensity</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-hatchIntensity" min="0" max="1" step="0.05">
               </label>
-              <label class="if-row" data-opt="hatchAngle" data-needs="hatchIntensity">
-                <span class="if-row-head"><span class="if-label">Line angle</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="180" step="1">
+              <label class="if-row" for="if-o-hatchAngle" data-opt="hatchAngle" data-needs="hatchIntensity">
+                <span class="if-row-head"><span class="if-label">Line angle</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-hatchAngle" min="0" max="180" step="1">
               </label>
               <p class="if-hint">Hand-drawn shading lines, like the ink hatching on the official icons. With no regions picked in the paint bucket, the whole colour body is hatched.</p>
             </div>
@@ -688,40 +688,40 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
             <summary>Texture grade</summary>
             <div class="if-sec-body">
               <p class="if-label" style="display:block;margin-bottom:8px">Colour texture</p>
-              <label class="if-row" data-opt="colorSat">
-                <span class="if-row-head"><span class="if-label">Saturation</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="2" step="0.05">
+              <label class="if-row" for="if-o-colorSat" data-opt="colorSat">
+                <span class="if-row-head"><span class="if-label">Saturation</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-colorSat" min="0" max="2" step="0.05">
               </label>
-              <label class="if-row" data-opt="colorBright">
-                <span class="if-row-head"><span class="if-label">Brightness</span><output class="if-val"></output></span>
-                <input type="range" min="0.4" max="1.6" step="0.05">
+              <label class="if-row" for="if-o-colorBright" data-opt="colorBright">
+                <span class="if-row-head"><span class="if-label">Brightness</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-colorBright" min="0.4" max="1.6" step="0.05">
               </label>
-              <label class="if-row" data-opt="colorVib">
-                <span class="if-row-head"><span class="if-label">Vibrance</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-colorVib" data-opt="colorVib">
+                <span class="if-row-head"><span class="if-label">Vibrance</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-colorVib" min="0" max="1" step="0.05">
               </label>
-              <label class="if-row" data-opt="colorGrad">
-                <span class="if-row-head"><span class="if-label">Gradient</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-colorGrad" data-opt="colorGrad">
+                <span class="if-row-head"><span class="if-label">Gradient</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-colorGrad" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">Vibrance lifts dull tones; gradient darkens toward the bottom.</p>
 
               <p class="if-label" style="display:block;margin:16px 0 8px">Parchment texture</p>
-              <label class="if-row" data-opt="whiteSat">
-                <span class="if-row-head"><span class="if-label">Saturation</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="2" step="0.05">
+              <label class="if-row" for="if-o-whiteSat" data-opt="whiteSat">
+                <span class="if-row-head"><span class="if-label">Saturation</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-whiteSat" min="0" max="2" step="0.05">
               </label>
-              <label class="if-row" data-opt="whiteBright">
-                <span class="if-row-head"><span class="if-label">Brightness</span><output class="if-val"></output></span>
-                <input type="range" min="0.4" max="1.6" step="0.05">
+              <label class="if-row" for="if-o-whiteBright" data-opt="whiteBright">
+                <span class="if-row-head"><span class="if-label">Brightness</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-whiteBright" min="0.4" max="1.6" step="0.05">
               </label>
-              <label class="if-row" data-opt="whiteVib">
-                <span class="if-row-head"><span class="if-label">Vibrance</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-whiteVib" data-opt="whiteVib">
+                <span class="if-row-head"><span class="if-label">Vibrance</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-whiteVib" min="0" max="1" step="0.05">
               </label>
-              <label class="if-row" data-opt="whiteGrad">
-                <span class="if-row-head"><span class="if-label">Gradient</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-whiteGrad" data-opt="whiteGrad">
+                <span class="if-row-head"><span class="if-label">Gradient</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-whiteGrad" min="0" max="1" step="0.05">
               </label>
               <p class="if-hint">Adjusts the parchment in the details, and in a cream border.</p>
             </div>
@@ -744,23 +744,23 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                   <span></span>
                 </div>
                 <div class="if-place-sliders">
-                  <label class="if-row" data-opt="texScale">
-                    <span class="if-row-head"><span class="if-label">Zoom</span><output class="if-val"></output></span>
-                    <input type="range" min="0.4" max="2.6" step="0.01">
+                  <label class="if-row" for="if-o-texScale" data-opt="texScale">
+                    <span class="if-row-head"><span class="if-label">Zoom</span><output class="if-val" aria-hidden="true"></output></span>
+                    <input type="range" id="if-o-texScale" min="0.4" max="2.6" step="0.01">
                   </label>
-                  <label class="if-row" data-opt="texRotation">
-                    <span class="if-row-head"><span class="if-label">Rotation</span><output class="if-val"></output></span>
-                    <input type="range" min="-180" max="180" step="1">
+                  <label class="if-row" for="if-o-texRotation" data-opt="texRotation">
+                    <span class="if-row-head"><span class="if-label">Rotation</span><output class="if-val" aria-hidden="true"></output></span>
+                    <input type="range" id="if-o-texRotation" min="-180" max="180" step="1">
                   </label>
                 </div>
               </div>
-              <label class="if-row" data-opt="texOffsetX">
-                <span class="if-row-head"><span class="if-label">Horizontal pan</span><output class="if-val"></output></span>
-                <input type="range" min="-1" max="1" step="0.005">
+              <label class="if-row" for="if-o-texOffsetX" data-opt="texOffsetX">
+                <span class="if-row-head"><span class="if-label">Horizontal pan</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-texOffsetX" min="-1" max="1" step="0.005">
               </label>
-              <label class="if-row" data-opt="texOffsetY">
-                <span class="if-row-head"><span class="if-label">Vertical pan</span><output class="if-val"></output></span>
-                <input type="range" min="-1" max="1" step="0.005">
+              <label class="if-row" for="if-o-texOffsetY" data-opt="texOffsetY">
+                <span class="if-row-head"><span class="if-label">Vertical pan</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-texOffsetY" min="-1" max="1" step="0.005">
               </label>
               <label class="if-switch" data-opt="texTile">
                 <span class="if-switch-text"><span class="if-label">Original tiled texture</span>
@@ -779,30 +779,30 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                   <span class="if-hint">Turn off for a cream, paper-textured border.</span></span>
                 <input type="checkbox"><span class="if-track"></span>
               </label>
-              <label class="if-row" data-opt="borderWidth">
-                <span class="if-row-head"><span class="if-label">Border width</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="32" step="0.5">
+              <label class="if-row" for="if-o-borderWidth" data-opt="borderWidth">
+                <span class="if-row-head"><span class="if-label">Border width</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-borderWidth" min="0" max="32" step="0.5">
               </label>
-              <label class="if-row" data-opt="borderEdge">
-                <span class="if-row-head"><span class="if-label">Border edge</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="3" step="0.1">
+              <label class="if-row" for="if-o-borderEdge" data-opt="borderEdge">
+                <span class="if-row-head"><span class="if-label">Border edge</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-borderEdge" min="0" max="3" step="0.1">
               </label>
 
-              <label class="if-row" data-opt="shadowOpacity">
-                <span class="if-row-head"><span class="if-label">Shadow opacity</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="1" step="0.05">
+              <label class="if-row" for="if-o-shadowOpacity" data-opt="shadowOpacity">
+                <span class="if-row-head"><span class="if-label">Shadow opacity</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-shadowOpacity" min="0" max="1" step="0.05">
               </label>
-              <label class="if-row" data-opt="shadowAngle" data-needs="shadowOpacity">
-                <span class="if-row-head"><span class="if-label">Shadow angle</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="360" step="5">
+              <label class="if-row" for="if-o-shadowAngle" data-opt="shadowAngle" data-needs="shadowOpacity">
+                <span class="if-row-head"><span class="if-label">Shadow angle</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-shadowAngle" min="0" max="360" step="5">
               </label>
-              <label class="if-row" data-opt="shadowDistance" data-needs="shadowOpacity">
-                <span class="if-row-head"><span class="if-label">Shadow distance</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="40" step="1">
+              <label class="if-row" for="if-o-shadowDistance" data-opt="shadowDistance" data-needs="shadowOpacity">
+                <span class="if-row-head"><span class="if-label">Shadow distance</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-shadowDistance" min="0" max="40" step="1">
               </label>
-              <label class="if-row" data-opt="shadowBlur" data-needs="shadowOpacity">
-                <span class="if-row-head"><span class="if-label">Shadow blur</span><output class="if-val"></output></span>
-                <input type="range" min="0" max="40" step="1">
+              <label class="if-row" for="if-o-shadowBlur" data-opt="shadowBlur" data-needs="shadowOpacity">
+                <span class="if-row-head"><span class="if-label">Shadow blur</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-shadowBlur" min="0" max="40" step="1">
               </label>
               <p class="if-hint">A soft shadow behind the whole sticker. Wiki icons are usually flat, so leave it low unless you are making a preview image.</p>
             </div>
@@ -815,9 +815,9 @@ details.if-sec > summary:hover { color: var(--fg-8a3526); }
                 <span class="if-switch-text"><span class="if-label">Flip horizontally</span></span>
                 <input type="checkbox"><span class="if-track"></span>
               </label>
-              <label class="if-row" data-opt="rotate">
-                <span class="if-row-head"><span class="if-label">Rotate</span><output class="if-val"></output></span>
-                <input type="range" min="-180" max="180" step="1">
+              <label class="if-row" for="if-o-rotate" data-opt="rotate">
+                <span class="if-row-head"><span class="if-label">Rotate</span><output class="if-val" aria-hidden="true"></output></span>
+                <input type="range" id="if-o-rotate" min="-180" max="180" step="1">
               </label>
               <p class="if-hint">Rotating shrinks the icon slightly so nothing is cropped.</p>
             </div>

@@ -158,7 +158,7 @@ Three things here are load-bearing, and the first two were the mirroring bug:
 2. `borderFill`: border ring clipped from pure white (official style) or the cream field.
 3. Optional `whiteUnderlay`: white-texture layer under the whole silhouette (the "Krita method" — soft edges always have white behind them).
 4. `colorFill`: colour field clipped to the colour mask, with `shade` multiplied in (re-clipped afterwards — multiply makes the canvas opaque), then **hatching** multiplied in (dashed ink lines from `buildHatch`, clipped to bucket regions or the whole body).
-5. `whiteFill`: raw (ungraded) white field clipped to the white-detail mask.
+5. `whiteFill`: graded white field clipped to the white-detail mask.
 6. **Traveller split divider** (if active): a clean white vertical line spanning the sticker.
 
 **Stage F — finish**

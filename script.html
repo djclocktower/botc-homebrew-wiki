@@ -345,7 +345,7 @@
     var STORAGE_KEY = 'botc_script';
     var TEAMS = [['townsfolk','Townsfolk'],['outsider','Outsider'],['minion','Minion'],['demon','Demon'],['traveller','Traveller'],['fabled','Fabled'],['loric','Loric'],['other','Other']];
     var allChars = [];
-    var bySlug = {};
+    var bySlug = Object.create(null);
     var officialChars = [];   // bundled official BotC roles (import-only; NOT in the Add sidebar)
     /* Two passes over the character list. The sidebar, the roster, Randomize,
        SAO Sort, Share and the credits line only need what a card shows, so
@@ -522,7 +522,7 @@
 
     // Adding or removing a character repaints the ticks, nothing else.
     function syncSidebarSelection() {
-      var on = {};
+      var on = Object.create(null);
       getScript().forEach(function (slug) { on[slug] = 1; });
       document.querySelectorAll('#sb-add-list .sb-add-item').forEach(function (btn) {
         btn.classList.toggle('on', !!on[btn.getAttribute('data-slug')]);
@@ -616,6 +616,7 @@
       if (nightUI) nightUI.render();
       if (jinxUI) jinxUI.render();
       renderCredits();
+      document.getElementById('sb-marks').checked = marksOn();   // Clear, an import and a shared link all reset it
     }
 
     // ── the botchomebrew.wiki credits Fabled ──
@@ -774,6 +775,14 @@
       }
     });
 
+    // The details of a script that has just replaced the one here.
+    function freshMeta(name, author) {
+      var m = {};
+      if (typeof name === 'string' && name) m.name = name;
+      if (typeof author === 'string' && author) m.author = author;
+      return m;
+    }
+
     // ── Share link: encode the current script into a URL anyone can open ──
     function encodeShare() {
       var m = getMeta();
@@ -819,6 +828,7 @@
       });
       return out;
     }
+    var lastRandom = null;
     document.getElementById('sb-randomize').addEventListener('click', function () {
       if (!allChars.length) return;
       // Homebrew only, deliberately: 180-odd official characters in the pool
@@ -827,6 +837,10 @@
       // visibleSidebarChars() excludes them regardless of the Source chip.)
       var pool = visibleSidebarChars();
       if (!pool.length) { alert('No homebrew characters match your current filters.'); return; }
+      // Asked once: pressing it again only replaces the last random one.
+      var now = getScript();
+      if (now.length && now.join() !== lastRandom &&
+          !confirm('Replace your current script with a random one?')) return;
       // Standard Trouble Brewing-sized script: 13 TF, 4 Outsider, 4 Minion, 4 Demon
       var COUNTS = { townsfolk: 13, outsider: 4, minion: 4, demon: 4 };
       function shuffle(arr) {
@@ -847,6 +861,8 @@
         picked = picked.concat(teamPool.slice(0, Math.min(COUNTS[team], teamPool.length)).map(function (c) { return c.slug; }));
       });
       setScript(picked);
+      lastRandom = picked.join();
+      setMeta({});   // a new script: publishing it must not land on the old one's page
       if (window.updateScriptBadge) window.updateScriptBadge();
       renderAll();
     });
@@ -872,9 +888,13 @@
          - an exact jsonId or identity is preferred among the pages left, but
            never over the ability: the export writes the bare name as the id,
            which is also whichever page happened to get the bare identity. */
-    var norm = function (x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+    // Latin letters and digits, or, for a name with none, its own letters.
+    var norm = function (x) {
+      var s = String(x || '').toLowerCase();
+      return s.replace(/[^a-z0-9]/g, '') || s.replace(/[^\p{L}\p{N}]/gu, '');
+    };
     function importIndex() {
-      var byKey = {}, exact = {}, off = {};
+      var byKey = Object.create(null), exact = Object.create(null), off = Object.create(null);
       var add = function (m, k, c) { if (k) (m[k] = m[k] || []).push(c); };
       allChars.forEach(function (c) {
         add(byKey, norm(c.name), c);
@@ -978,9 +998,11 @@
         // A new script (not an add-on) may keep the file itself as its JSON:
         // publish-script.html's Custom JSON box, which the published page's
         // JSON box and download then give instead of the wiki-built one.
+        // Nothing else carries over: with the old script's details still in
+        // place, publishing this one wrote over the old one's page.
         if (!choice.add) {
-          var m = getMeta();
-          if (choice.keepJson) m.customJson = text; else delete m.customJson;
+          var m = freshMeta(metaRow && metaRow.name, metaRow && metaRow.author);
+          if (choice.keepJson) m.customJson = text;
           setMeta(m);
         }
         renderAll();
@@ -1132,10 +1154,9 @@
             if (incoming.length &&
                 (!getScript().length || confirm('Load the shared script (' + incoming.length + ' characters)?\n\nThis replaces your current script.'))) {
               setScript(incoming);
-              var m = getMeta();
-              if (sh.n) m.name = sh.n;
-              if (sh.a) m.author = sh.a;
-              setMeta(m);
+              // Only the name and author: the last script's page address and
+              // text are not this one's.
+              setMeta(freshMeta(sh.n, sh.a));
               if (window.updateScriptBadge) window.updateScriptBadge();
             }
           } catch (e) { /* malformed share payload -> plain builder */ }

@@ -303,9 +303,9 @@
     }
     function say(id, cls, html) { var el = $(id); el.className = 'msg ' + cls; el.innerHTML = html; }
 
-    var me = null, account = null, officialNames = {}, wiki = {}, nightKnown = {};
+    var me = null, account = null, officialNames = Object.create(null), wiki = Object.create(null), nightKnown = Object.create(null);
     var bundle = null, rows = [];
-    var tags = {};          // row id -> [tag]
+    var tags = Object.create(null);   // row id -> [tag]
     var setDone = '';       // the set page this sitting already made or updated
     var running = false;
 
@@ -342,17 +342,23 @@
           if (!r.ok || j.error) throw new Error(j.error || 'Could not read that.');
           return j;
         }); }),
-        fetch('/api/account', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+        // Which pages are already yours. Without the answer every character
+        // would look new and be made a second time, so no answer is a stop.
+        fetch('/api/account', { credentials: 'same-origin' }).then(function (r) {
+          if (r.status === 401) return null;   // logged out: nothing can be saved anyway
+          if (!r.ok) throw new Error('no');
+          return r.json();
+        }).catch(function () { throw new Error('Could not check which pages are already yours, so nothing was read. Try again.'); }),
         // The wiki's published pages: a character already here is pointed at,
         // not copied, and a jinx with one is pointed at its page.
         (window.BotcData ? BotcData.json('characters.json?fields=grid') : fetch('characters.json?fields=grid').then(function (r) { return r.json(); }))
-          .catch(function () { return []; })
+          .catch(function () { throw new Error('Could not check which characters are already on the wiki, so nothing was read. Try again.'); })
       ]).then(function (res) {
         bundle = res[0]; account = res[1]; wiki = I.wikiIndex(res[2]);
         rows = I.plan(bundle, I.ownIndex(account && account.characters), wiki, I.ownInfo(account && account.characters));
         rows.forEach(function (r) { r.base = r.base || r.kind; });
         if (!rows.length) throw new Error('No characters found in that.');
-        tags = {}; setDone = '';
+        tags = Object.create(null); setDone = '';
         showFound();
         say('status', 'ok', 'Read ' + rows.length + ' character' + (rows.length === 1 ? '' : 's') + '. Check the options below, then press Import.');
         $('plan').hidden = false;
@@ -430,9 +436,9 @@
       var dest = $('o-dest').value;
       var sel = $('o-settarget');
       if (dest === 'characters') { $('o-settarget-fld').hidden = $('o-setname-fld').hidden = true; return; }
-      var name = I.key((bundle.meta || {}).name);
+      var name = I.nameKey((bundle.meta || {}).name);
       var list = ((account && account[dest === 'script' ? 'scripts' : 'collections']) || [])
-        .filter(function (p) { return name && I.key(p.name) === name; });
+        .filter(function (p) { return name && I.nameKey(p.name) === name; });
       // The page this sitting made: a second press updates it.
       if (setDone && !list.some(function (p) { return p.slug === setDone; })) {
         list.unshift({ slug: setDone, name: (bundle.meta || {}).name || setDone });
@@ -463,7 +469,7 @@
           '<option value="new"' + (r.kind === 'new' ? ' selected' : '') + '>' +
             (r.base === 'update' ? 'New page' : 'Make my own copy') + '</option></select>';
       if (r.kind === 'existing') {
-        var at = '/c/' + String(((wiki[I.key(r.name)] || []).filter(function (c) { return c.slug === r.target; })[0] || {}).page || r.target).replace(/^\/?(c\/)?/, '');
+        var at = '/c/' + String(((wiki[I.nameKey(r.name)] || []).filter(function (c) { return c.slug === r.target; })[0] || {}).page || r.target).replace(/^\/?(c\/)?/, '');
         return what + '<span class="mu-note"><a href="' + esc(at) + '" target="_blank">see the page</a>; nothing is copied</span>';
       }
       // Which way the icon goes, for a character the source gives one.
@@ -694,6 +700,7 @@
     function writeCharacter(r, opts, jinxList) {
       var type = 'character', slug = r.slug, update = r.kind === 'update';
       var c = I.character(r.entry, opts, rowTags(r));
+      note(I.fit(c, 'character', r.name));
       c.jinxes = jinxList;
       // A night position the source listed it at but gave no number for.
       Object.assign(c, opts.night.positions[r.id] || {});
@@ -726,6 +733,10 @@
       });
     }
 
+    // Source text longer than the wiki takes, cut to fit: listed at the end.
+    var shortened = [];
+    function note(cuts) { cuts.forEach(function (c) { if (shortened.indexOf(c) === -1) shortened.push(c); }); }
+
     function writeSet(opts, jx) {
       var dest = opts.destination, type = dest;
       var target = $('o-settarget').value;
@@ -750,6 +761,7 @@
           });
           return art.then(function () { return page ? loadPage(type, target) : null; }).then(function (p) {
             var fresh = I.setPage(bundle, opts, slug, roster, extra);
+            note(I.fit(fresh, 'set', opts.destination));
             return post('/api/' + type, p ? I.mergeSetPage(p, fresh) : fresh);
           }).then(function (j) {
             var key = (j && (j.id || j.slug)) || slug;
@@ -757,6 +769,7 @@
             if (target) return key;
             var cl = I.changelogPage(bundle, opts, type, key);
             if (!cl) return key;
+            note(I.fit(cl, 'page', 'changelog'));
             // A nicety, not the import: a failure here must not fail the run.
             return post('/api/wiki-page', cl).then(function () { return key; },
               function (e) { if (e && e.rateLimited) throw e; return key; });
@@ -799,6 +812,7 @@
       running = true;
       $('go').disabled = $('read-url').disabled = $('read-json').disabled = true;
       var made = 0, failed = 0, halted = null, setKey = '';
+      shortened = [];
 
       var claimed = rows.filter(function (r) { return r.done; }).map(function (r) { return r.slug; });
       var settle = Promise.resolve();
@@ -850,6 +864,7 @@
         msg += '.';
         if (jx && jx.dropped.length) msg += '<br>' + jx.dropped.length + ' jinx' + (jx.dropped.length === 1 ? '' : 'es') + ' had nowhere to go: ' + esc(jx.dropped.join('; ')) + '.';
         if (failed) msg += '<br>' + failed + ' failed. See the table; press Import again to retry them.';
+        if (shortened.length) msg += '<br>Too long for the wiki, so cut short: ' + esc(shortened.join('; ')) + '.';
         if (opts.status === 'draft') msg += '<br>New pages are drafts, in <a href="/drafts">Your Drafts</a>.';
         if (setKey && opts.keepJson && JSON.stringify(bundle.script || []).length > 100000) {
           msg += '<br>The source is over 100 KB, too big to keep as the ' + opts.destination + ' page\'s JSON, so the wiki builds that one.';

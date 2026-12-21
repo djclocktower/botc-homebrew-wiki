@@ -724,7 +724,7 @@
           .then(function (blob) {
             if (!blob) return;
             var fresh = URL.createObjectURL(blob);
-            Array.prototype.forEach.call(document.images, function (img) {
+            Array.prototype.forEach.call(document.images || [], function (img) {
               if (fileOf(img.src) === file) img.src = fresh;
             });
             Array.prototype.forEach.call(document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'), function (link) {
@@ -1478,4 +1478,37 @@ window.placeEditButton();
     if (!type || !slug) return;
     navigator.sendBeacon('/api/view', JSON.stringify({ type: type, slug: slug }));
   } catch (e) { /* analytics never break a page */ }
+})();
+
+/* ── A profile picture that will not load ──
+   A Discord picture's address dies when its owner changes it over there, and
+   the wiki learns the new one at their next login. Until then the page shows
+   what it shows for somebody with no picture, never a broken image. One
+   listener for every page: `error` does not bubble, but it can be captured. */
+(function () {
+  var AVATAR = /^https:\/\/cdn\.discordapp\.com\/|\/assets\/avatars\/u\d+\./;
+  function letter(el) {
+    var t = String((el && el.textContent) || '').trim().replace(/^@/, '');
+    return (Array.from(t)[0] || '?').toUpperCase();
+  }
+  function swap(img, cls, text) {
+    var s = document.createElement('span');
+    s.className = cls;
+    s.setAttribute('aria-hidden', 'true');
+    s.textContent = text;
+    img.replaceWith(s);
+  }
+  function drop(img) {
+    if (!img || img.tagName !== 'IMG' || !AVATAR.test(img.src) || !img.parentNode) return;
+    if (img.classList.contains('cmt-avatar')) return swap(img, 'cmt-avatar cmt-avatar-letter', letter(img.parentNode));
+    if (img.classList.contains('creator-av')) return swap(img, 'creator-sym', '\u00b7');
+    if (img.classList.contains('cr-av')) return img.remove();
+    var box = img.closest('.dm-avatar, .profile-avatar, .avatar');
+    if (box) box.textContent = letter(box.parentNode);
+  }
+  document.addEventListener('error', function (e) { drop(e.target); }, true);
+  // One that failed before this script ran.
+  Array.prototype.forEach.call(document.images || [], function (img) {
+    if (img.complete && !img.naturalWidth && img.getAttribute('loading') !== 'lazy') drop(img);
+  });
 })();

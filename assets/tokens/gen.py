@@ -1,6 +1,7 @@
 import json, math, unicodedata
 import numpy as _np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
+import glyphs
 
 FRAME = Image.open('frame_bare.png').convert('RGBA')
 W, H = FRAME.size
@@ -49,31 +50,87 @@ def wrap(draw, text, font, maxw):
     if cur: out.append(cur)
     return out
 
+# Chinese and Japanese put no spaces between words, so a line may break after
+# any letter, except in front of closing punctuation or after an opening mark.
+_NO_START = set('\u3001\u3002\uff0c\uff0e\uff1a\uff1b\uff1f\uff01\uff09\u300d\u300f\u3011\u300b\u3009\u2019\u201d\u2026,.;:!?)]')
+_NO_END = set('\uff08\u300c\u300e\u3010\u300a\u3008\u2018\u201c([')
+ABIL_FLOOR = 28                      # the smallest size an ability is set at
+
+def _breaks_anywhere(ch):
+    o = ord(ch[0])
+    return 0x2E80 <= o < 0xA000 or 0xF900 <= o < 0xFB00 or 0xFF00 <= o < 0xFF66 or 0x20000 <= o < 0x32000
+
+def _units(text):
+    """[(what joins it to the unit before, the unit)]: words, or single letters
+    of a script written without spaces."""
+    out = []
+    for w in text.split():
+        sep, cur, wide = ' ', '', False
+        for c in glyphs.clusters(w):
+            b = _breaks_anywhere(c)
+            if cur and (b or wide) and c not in _NO_START and cur[-1] not in _NO_END:
+                out.append((sep, cur)); sep, cur = '', ''
+            cur += c; wide = b
+        out.append((sep, cur))
+    return out
+
+def _abil_lines(units, f, top, width, cut):
+    # circle-aware wrap: each line limited by the chord at its own height, minus padding
+    lh = int(f.size * 1.12)
+    todo, lines, y = list(units), [], top
+    while todo:
+        half = chord_halfwidth(y)
+        avail = half*2 - 2*ABIL_PAD
+        line = todo.pop(0)[1]
+        if width(line) > half*2 - 10:         # wider than the token itself
+            if not cut:
+                return None, lh
+            cs, n = glyphs.clusters(line), 1
+            while n < len(cs) and width(''.join(cs[:n + 1])) <= avail:
+                n += 1
+            if n < len(cs):
+                todo.insert(0, ('', ''.join(cs[n:])))
+                line = ''.join(cs[:n])
+        while todo and width(line + todo[0][0] + todo[0][1]) <= avail:
+            line += todo[0][0] + todo[0][1]; todo.pop(0)
+        lines.append(line); y += lh
+    return lines, lh
+
+fits = True                          # did the last ability drawn fit above the icon
+
 def render_ability(text, size_mul=1.0, dy=0):
+    global fits
     img = Image.new('RGBA', (W, H), (0,0,0,0))
     d = ImageDraw.Draw(img)
-    words = text.split()
+    text = unicodedata.normalize('NFC', text)
+    units = _units(text)
+    # Text the font covers is measured and drawn a line at a time, as ever.
+    plain = glyphs.covered(''.join(text.split()), TG)
     top, bot = ABIL_TOP + int(dy), ABIL_BOT + int(dy)
     start = max(12, int(round(ABIL_SIZE * size_mul)))
-    stop = min(start - 1, max(8, int(round(37 * size_mul))))
-    for size in range(start, stop, -1):
-        f = ImageFont.truetype(TG, size)
-        lh = int(size * 1.12)
-        # circle-aware wrap: each line limited by the chord at its own height, minus padding
-        lines, i, y = [], 0, top
-        while i < len(words):
-            avail = chord_halfwidth(y)*2 - 2*ABIL_PAD
-            line, j = words[i], i+1
-            while j < len(words):
-                t = line + ' ' + words[j]
-                if d.textlength(t, font=f) <= avail:
-                    line = t; j += 1
-                else:
-                    break
-            lines.append(line); i = j; y += lh
-        total = len(lines)*lh
-        if total <= (bot - top):
+    low = min(start - 1, max(8, int(round(37 * size_mul)))) + 1    # the usual smallest
+    floor = min(low, max(8, int(round(ABIL_FLOOR * size_mul))))
+    def layout(size, cut):
+        f = _tg(size)
+        def width(s):
+            return d.textlength(s, font=f) if plain else sum(glyphs.advance(c, f, 'ability') for c in glyphs.clusters(s))
+        lines, lh = _abil_lines(units, f, top, width, cut)
+        return f, width, lines, lh
+    # A word is only cut in two when no size gets it onto the token whole.
+    for cut in (False, True):
+        for size in range(start, floor - 1, -1):
+            f, width, lines, lh = layout(size, cut)
+            fits = lines is not None and len(lines)*lh <= (bot - top)
+            if size == low and lines and not fits:
+                # Just past the band but still above the icon: leave it at the
+                # usual size rather than shrink it for a descender.
+                last = f.getbbox(lines[-1])[3] if plain else lh
+                fits = top + (len(lines) - 1)*lh + last <= bot + 14
+            if fits:
+                break
+        if lines is not None:
             break
+    total = len(lines)*lh
     # centre the block in the band so it sits lower (moved down) yet clears the art
     y = top + max(0, (bot - top - total)//2)
     # Setup text — anything in [square brackets], as "[+1 Outsider]" — is bold
@@ -83,7 +140,7 @@ def render_ability(text, size_mul=1.0, dy=0):
     sw = max(1, int(round(f.size * 0.03)))
     bold = False                     # carries across lines: a bracket can wrap
     for ln in lines:
-        x0 = DCX - d.textlength(ln, font=f)/2
+        x0 = DCX - width(ln)/2
         runs = []                    # [start, end, bold]
         for k, ch in enumerate(ln):
             if ch == '[': bold = True
@@ -91,9 +148,14 @@ def render_ability(text, size_mul=1.0, dy=0):
             else: runs.append([k, k + 1, bold])
             if ch == ']': bold = False
         for st, en, b in runs:
-            x = x0 + d.textlength(ln[:st], font=f)
-            if b: d.text((x, y), ln[st:en], font=f, fill=FILL, stroke_width=sw, stroke_fill=FILL)
-            else: d.text((x, y), ln[st:en], font=f, fill=FILL)
+            x = x0 + width(ln[:st])
+            if plain:
+                if b: d.text((x, y), ln[st:en], font=f, fill=FILL, stroke_width=sw, stroke_fill=FILL)
+                else: d.text((x, y), ln[st:en], font=f, fill=FILL)
+                continue
+            for c in glyphs.clusters(ln[st:en]):
+                glyphs.draw(d, x, y, c, f, 'ability', FILL, sw if b else 0, FILL)
+                x += glyphs.advance(c, f, 'ability')
         y += lh
     return img
 
@@ -128,16 +190,19 @@ def glyph_parts(ch, f):
     d = unicodedata.normalize('NFD', ch)
     if d[0] in DUM_CHARS and all(ord(m) in MARKS for m in d[1:]):
         return f, d[0], [ord(m) for m in d[1:]]
-    return _tg(f.size), ch, []
+    return _tg(f.size), ch, []          # what Trade Gothic lacks: glyphs.py
 
 def glyph_adv(ch, f):
     gf, base, _ = glyph_parts(ch, f)
-    return gf.getlength(base)
+    return gf.getlength(base) if gf is f else glyphs.advance(base, gf, 'name')
 
 def _draw_glyph(d, xy, ch, f, fill):
     gf, base, marks = glyph_parts(ch, f)
     x, y = xy
-    d.text((x, y), base, font=gf, fill=fill)
+    if gf is f:
+        d.text((x, y), base, font=gf, fill=fill)
+    else:
+        glyphs.draw(d, x, y, base, gf, 'name', fill)
     if not marks:
         return
     bb = _ink(gf, base)                # ink box of the plain letter
@@ -180,7 +245,9 @@ def _name_radius(total_adv):
     return NAME_R_MAX + t*(NAME_R_MIN - NAME_R_MAX)
 
 def render_name(name, size_mul=1.0, dy=0, dx=0, arc=1.0, kern=0.0, gaps=None):
-    name = unicodedata.normalize('NFC', name).upper()
+    name = glyphs.clusters(unicodedata.normalize('NFC', name).upper())
+    if not name:
+        return Image.new('RGBA', (W, H), (0,0,0,0))
     arc = max(0.2, float(arc))
     # kern: extra letter spacing in em, on top of NAME_TRACK (the Kerning slider)
     kern = min(0.4, max(-0.15, float(kern or 0)))
