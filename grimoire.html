@@ -34,7 +34,7 @@
   --gm-plate: rgba(8,4,14,.72) /*keep*/; --gm-platetext: #f4ecd8 /*keep*/; --gm-platesub: #d9cdb4 /*keep*/; --gm-plateline: rgba(229,188,119,.5) /*keep*/;
   --gm-g1: #eeb94d /*keep*/; --gm-g2: #c28a24 /*keep*/; --gm-g3: #805411 /*keep*/; --gm-gedge: #3a2606 /*keep*/; --gm-gink: #24160a /*keep*/; --gm-gtop: #ffe9b0 /*keep*/; --gm-sheen: rgba(255,255,255,.45) /*keep*/; --gm-sheen0: rgba(255,255,255,0) /*keep*/;
   --gm-p1: #7a4aa8 /*keep*/; --gm-p2: #4a2470 /*keep*/; --gm-pedge: #1a0b2a /*keep*/; --gm-ptop: #b089d6 /*keep*/;
-  --gm-s1: #3a3440 /*keep*/; --gm-s2: #1b1720 /*keep*/; --gm-sedge: #0c0a10 /*keep*/; --gm-stop: #6d6677 /*keep*/; --gm-drop: rgba(0,0,0,.5) /*keep*/; --gm-rim1: rgba(0,0,0,.45) /*keep*/; --gm-rim2: rgba(0,0,0,.32) /*keep*/;
+  --gm-s1: #3a3440 /*keep*/; --gm-s2: #1b1720 /*keep*/; --gm-sedge: #0c0a10 /*keep*/; --gm-stop: #6d6677 /*keep*/; --gm-drop: rgba(0,0,0,.5) /*keep*/; --gm-rim1: rgba(0,0,0,.45) /*keep*/; --gm-rimline: rgba(60,40,12,.6) /*keep*/; --gm-rim2: rgba(0,0,0,.32) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -140,7 +140,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 /* A seat's token: a paper rim, a bronze line and two shadows under it. */
-.gm-seat > .gm-token { box-shadow: 0 0 0 2px var(--gm-parchhi), 0 0 0 3px var(--gm-bronze), 0 2px 3px var(--gm-rim1), 0 5px 12px var(--gm-rim2); }
+.gm-seat > .gm-token { box-shadow: 0 0 0 1px var(--gm-rimline), 0 2px 3px var(--gm-rim1), 0 5px 12px var(--gm-rim2); }
 .gm-tface { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; display: block; }
 .gm-leaf { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gm-ticon { position: absolute; left: 8%; top: 0; width: 84%; height: 84%; object-fit: contain; pointer-events: none; }

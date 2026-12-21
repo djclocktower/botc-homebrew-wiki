@@ -4112,7 +4112,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   (`.gm-btn`) are shaded top to bottom with 12px corners, steel by default,
   gold for the main action, purple for a second one; name plates are a dark
   see-through box with pale lettering and a thin gold line; a seat's token
-  has a paper rim, a bronze line and two shadows. He turned down the
+  has one thin dark line and two shadows (a pale paper rim was tried and
+  taken off: it did not match the token's own outline). He turned down the
   lighter table with a glow in the middle: the field stays as it is.
   Escape closes the newest thing; reduced motion switches at once.
   Page-local CSS in grimoire.html (`gm-*`); the same in both themes, so every
