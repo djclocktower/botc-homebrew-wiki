@@ -4007,6 +4007,9 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   after a few pixels; touch: after a 380 ms press, so a swipe still
   scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,
   the same as "Move to a seat".
+- **Dragging a reminder onto another seat moves it to that player** (the
+  same drag: mouse after a few pixels, touch after a 380 ms press). A tap
+  still takes a reminder off.
 - **The night sheet follows the night**: the first row not ticked off that
   a character in play wakes for is marked (`nightStep()`), its seats glow
   on the table (`.wake`), and pointing at any row lights its seats

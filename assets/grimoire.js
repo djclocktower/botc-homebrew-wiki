@@ -2157,10 +2157,14 @@
      a seat" does. With a mouse it starts once the pointer has moved a
      little; on a touch screen after a short press, so a swipe still
      scrolls the page. While a choice or a vote is going on, tapping is
-     what seats are for and nothing drags. */
+     what seats are for and nothing drags. A reminder dragged onto another
+     seat moves to that player. */
   var drag = null, eatClick = false;
   function dropTarget(d, x, y) {
     var hit = document.elementFromPoint(x, y), seat = hit && hit.closest ? hit.closest('#gm-board .gm-seat') : null;
+    // A reminder may also be dropped on another seat's reminders.
+    var r = !seat && d.rem != null && hit && hit.closest ? hit.closest('#gm-board .gm-rem') : null;
+    if (r) seat = document.querySelector('#gm-board .gm-seat[data-i="' + r.dataset.i + '"]');
     return seat && !seat.hasAttribute('data-gone') && +seat.dataset.i !== d.i ? seat : null;
   }
   function beginDrag() {
@@ -2182,13 +2186,21 @@
     var to = !cancel && e ? dropTarget(d, e.clientX, e.clientY) : null;
     d.seat.classList.remove('dragging');
     void d.seat.offsetWidth;                     // so the way back is a glide
-    if (to) { moveSeat(d.i, +to.dataset.i); changed(); }
+    if (to && d.rem != null) {
+      var got = S.players[d.i].reminders.splice(d.rem, 1)[0];
+      if (got) S.players[+to.dataset.i].reminders.push(got);
+      changed();
+    }
+    else if (to) { moveSeat(d.i, +to.dataset.i); changed(); }
     else { d.seat.style.translate = ''; if (held) drawBoard(); }
   }
   document.addEventListener('pointerdown', function (e) {
     var tok = e.target.closest ? e.target.closest('#gm-board .gm-seat > .gm-token') : null;
-    if (!tok || e.button > 0 || pending || S.nomination || S.players.length < 2 || drag) return;
-    drag = { i: +tok.dataset.i, seat: tok.parentNode, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, touch: e.pointerType !== 'mouse' };
+    // A reminder is dragged the same way, onto another seat.
+    var rem = !tok && e.target.closest ? e.target.closest('#gm-board .gm-rem:not(.gm-rem-add)') : null;
+    if (!(tok || rem) || e.button > 0 || pending || S.nomination || S.players.length < 2 || drag) return;
+    drag = rem ? { i: +rem.dataset.i, rem: +rem.dataset.k, seat: rem } : { i: +tok.dataset.i, seat: tok.parentNode };
+    drag.x = e.clientX; drag.y = e.clientY; drag.id = e.pointerId; drag.on = false; drag.touch = e.pointerType !== 'mouse';
     if (drag.touch) drag.timer = setTimeout(beginDrag, 380);
   });
   document.addEventListener('pointermove', function (e) {
@@ -2209,7 +2221,7 @@
   document.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === drag.id) endDrag(e, true); });
   // Once a touch drag has begun, the finger moves the token, not the page.
   document.addEventListener('touchmove', function (e) { if (drag && drag.on) e.preventDefault(); }, { passive: false });
-  document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#gm-board .gm-token')) e.preventDefault(); });
+  document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#gm-board .gm-token, #gm-board .gm-rem')) e.preventDefault(); });
   document.addEventListener('click', function (e) {
     if (eatClick) { e.preventDefault(); e.stopPropagation(); eatClick = false; return; }
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
