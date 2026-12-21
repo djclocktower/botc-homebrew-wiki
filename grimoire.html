@@ -29,12 +29,15 @@
   --gm-good: #006f9b /*keep*/; --gm-evil: #85171a /*keep*/; --gm-trav: #5b2a86 /*keep*/; --gm-fab: #805700 /*keep*/; --gm-lor: #2f6b3a /*keep*/;
   --gm-h-townsfolk: #1f65ff /*keep*/; --gm-c-townsfolk: #6f9bff /*keep*/; --gm-c-demon: #ff5a52 /*keep*/; --gm-h-outsider: #46d5ff /*keep*/; --gm-h-minion: #ff6900 /*keep*/; --gm-h-demon: #ce0100 /*keep*/;
   --gm-h-traveller: #b06bff /*keep*/; --gm-h-fabled: #ffc240 /*keep*/; --gm-h-loric: #6fd08a /*keep*/; --gm-h-other: #c9a0e8 /*keep*/;
-  --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/; --gm-edge: rgba(10,3,20,.8) /*keep*/;
+  --gm-temp: rgba(28,13,46,.9) /*keep*/; --gm-panel: rgba(28,13,46,.95) /*keep*/; --gm-danger: #7d1418 /*keep*/; --gm-veil: rgba(20,8,34,.4) /*keep*/; --gm-shade: rgba(16,6,28,.6) /*keep*/; --gm-edge: rgba(10,3,20,.8) /*keep*/;
   --gm-line: rgba(229,188,119,.35) /*keep*/; --gm-wash: rgba(255,255,255,.08) /*keep*/; --gm-wash2: rgba(255,255,255,.16) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.gm-loading { text-align: center; color: var(--gm-text); padding: 60px 16px; }
+.gm-loading { margin: 0; flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--gm-hi); padding: 60px 16px; background: var(--gm-field); font-family: 'Dumbledor2', serif; font-size: 1.1rem; letter-spacing: .06em; }
+.gm-loading[hidden] { display: none; }
+.gm-loading img { width: 120px; height: auto; opacity: .5; animation: gm-wait 1.8s ease-in-out infinite alternate; }
+@keyframes gm-wait { from { opacity: .25; scale: .97; } to { opacity: .6; scale: 1; } }
 /* Open Sans SemiBold: the reminder tokens' face, the Token Tool's own file as a web font. */
 @font-face { font-family: 'Open Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url('assets/fonts/opensans-600-normal-latin-970da918.woff2') format('woff2'); }
 .gm-app {
@@ -211,7 +214,15 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 /* The centre belongs to whatever is happening now. */
 .gm-centre { position: absolute; transform: translate(-50%, -50%); text-align: center; z-index: 4; }
 .gm-centre.idle { pointer-events: none; z-index: 0; }
-.gm-centre.busy { background: var(--gm-temp); border: 1px solid var(--gm-line); border-radius: 4px; box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; }
+.gm-centre.busy { z-index: 6; background: var(--gm-panel); border: 1px solid var(--gm-line); border-radius: 4px; box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 12px 12px 14px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* A vote, counted in pips: one per vote the majority needs. */
+.gm-pips { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 0 0 10px; }
+.gm-pips i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--gm-hi); transition: background-color .25s, border-color .25s, scale .25s; }
+.gm-pips i.on { background: var(--gm-hi); scale: 1.15; }
+.gm-pips.pass i.on { background: var(--gm-gold); border-color: var(--gm-gold); }
+.gm-pips i.over { border-style: dashed; }
+/* While a seat is being chosen, or a vote is on, nothing else is offered. */
+.gm-app.gm-aim .gm-rem-add { display: none; }
 .gm-logo { display: block; max-width: min(78%, 260px); max-height: min(24vh, 190px); width: auto; height: auto; margin: 0 auto 6px; object-fit: contain; filter: drop-shadow(0 3px 5px var(--gm-shade)); }
 .gm-lines { position: absolute; transform: translate(-50%, -50%); width: auto; height: min(40%, 340px); max-width: 60%; object-fit: contain; opacity: .3; pointer-events: none; z-index: 0; }
 .gm-lines[hidden], .gm-logo[hidden] { display: none; }
@@ -281,8 +292,10 @@ span.gm-ricon { border-radius: 50%; left: 33%; top: 23%; width: 34%; height: 34%
 .gm-li-traveller b, .gm-li-traveller a, h3.gm-t-traveller { color: var(--gm-trav); }
 .gm-li-fabled b, h3.gm-t-fabled { color: var(--gm-fab); }
 .gm-li-loric b, h3.gm-t-loric { color: var(--gm-lor); }
+.gm-list a { text-decoration: none; }
+.gm-list a:hover, .gm-list a:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
 .gm-list p { margin: 1px 0 0; overflow-wrap: anywhere; }
-.gm-list em { font-style: normal; font-weight: 700; font-size: .82rem; background: var(--gm-chip); padding: 0 5px; margin-left: 2px; white-space: nowrap; }
+.gm-list em { font-style: normal; font-weight: 700; font-size: .78rem; background: var(--gm-chip); border-radius: 3px; padding: 1px 6px; margin-left: 4px; white-space: nowrap; vertical-align: 1px; }
 .gm-sicon { width: 36px; height: 36px; object-fit: contain; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--gm-goldlo); }
 .gm-list li.out { opacity: .45; }
 .gm-list li.done b { text-decoration: line-through; }
@@ -297,7 +310,7 @@ li.done .gm-tick svg { visibility: visible; }
 /* the tray, from the left edge */
 .gm-tray {
   position: absolute; left: 24px; top: 50%; z-index: 9; width: 96px; max-height: calc(100% - 120px); overflow-y: auto;
-  background: var(--gm-temp); border: 1px solid var(--gm-line); box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 8px 9px 10px;
+  background: var(--gm-panel); border: 1px solid var(--gm-line); border-radius: 0 4px 4px 0; box-shadow: 0 2px 20px 1px var(--gm-shade); padding: 8px 9px 10px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   transform: translate(calc(-100% - 40px), -50%); visibility: hidden; transition: transform .25s ease-in-out, visibility .25s;
   display: flex; flex-direction: column; gap: 8px; align-items: center;
 }
@@ -320,10 +333,14 @@ li.done .gm-tick svg { visibility: visible; }
   font-family: 'IM Fell English', Georgia, serif; font-size: 1.1rem;
 }
 .gm-win.gm-narrow { max-width: 380px; }
-.gm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; }
+.gm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 7px 14px; border-bottom: 1px solid var(--gm-line); position: sticky; top: 0; z-index: 2; background: var(--gm-black); border-radius: 4px 4px 0 0; }
+.gm-win, .gm-paper, .gm-tray { scrollbar-width: thin; scrollbar-color: var(--gm-bronze) transparent; }
+.gm-x, .gm-px { border-radius: 4px; transition: background-color .15s; }
+.gm-x:hover { background: var(--gm-wash2); }
+.gm-px:hover { background: var(--gm-chip); }
 .gm-head h2 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.4rem; letter-spacing: .03em; color: var(--gm-hi); margin: 0; overflow-wrap: anywhere; }
 .gm-x { background: none; border: 0; color: var(--gm-text); cursor: pointer; padding: 6px; display: flex; }
-.gm-body { padding: 8px 12px 14px; }
+.gm-body { padding: 12px 14px 16px; }
 .gm-body a { color: var(--gm-hi); }
 .gm-body p { margin: 0 0 8px; }
 .gm-body h3 { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.05rem; color: var(--gm-hi); margin: 14px 0 6px; }
@@ -363,13 +380,29 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-count { color: var(--halo); font-family: 'Dumbledor2', serif; font-size: 1.5rem; line-height: 1; }
 .gm-count small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; margin-top: 4px; }
 .gm-none { color: var(--gm-dim); font-style: italic; }
-.gm-menu { display: flex; flex-direction: column; gap: 5px; }
+/* A menu: groups of rows, each group one joined box; a row is its icon and its words. */
+.gm-menu { display: flex; flex-direction: column; gap: 9px; }
+.gm-group { display: flex; flex-direction: column; border: 1px solid var(--gm-bronze); border-radius: 4px; overflow: hidden; box-shadow: 0 1px 3px var(--gm-shade); }
 .gm-item {
-  text-align: center; background: var(--gm-parch); color: var(--gm-ink); cursor: pointer; border: 0;
-  border: 1px solid var(--gm-bronze); border-radius: 4px;
-  padding: 7px 12px; font-family: 'Dumbledor2', serif; font-size: 1.02rem; line-height: 1.2; overflow-wrap: anywhere;
+  display: flex; align-items: center; gap: 10px; text-align: left; background: var(--gm-parch); color: var(--gm-ink); cursor: pointer;
+  border: 1px solid var(--gm-bronze); border-radius: 4px; min-height: 40px;
+  padding: 7px 12px; font-family: 'Dumbledor2', serif; font-size: 1.02rem; line-height: 1.2; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent;
 }
+.gm-item > span:last-child { min-width: 0; flex: 1; }
+.gm-group .gm-item { border: 0; border-radius: 0; }
+.gm-group .gm-item + .gm-item { border-top: 1px solid var(--gm-rule); }
+.gm-ii { display: flex; flex-shrink: 0; width: 18px; color: var(--gm-bronze); }
+.gm-item.gm-danger, .gm-item.gm-danger .gm-ii { color: var(--gm-danger); }
 .gm-item:hover, .gm-item:focus-visible { background: var(--gm-parchhi); }
+.gm-item:active { background: var(--gm-parchlo); }
+/* Who a seat's menu is about: the character's token, name and state. */
+.gm-who { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.gm-who .gm-token { cursor: default; margin: 0; }
+.gm-who > div { text-align: left; min-width: 0; }
+.gm-who b { display: block; font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.3rem; line-height: 1.1; color: var(--halo); }
+.gm-who.gm-team-townsfolk b { color: var(--gm-c-townsfolk); }
+.gm-who.gm-team-demon b { color: var(--gm-c-demon); }
+.gm-who small { display: block; margin-top: 3px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .8rem; letter-spacing: .04em; color: var(--gm-dim); }
 .gm-item small { color: var(--gm-ink); opacity: .7; }
 .gm-ask { display: flex; gap: 8px; flex-wrap: wrap; }
 .gm-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0 0; }
@@ -382,7 +415,8 @@ li.done .gm-tick svg { visibility: visible; }
 .gm-ability { font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
 .gm-toast {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 70; max-width: 90vw;
-  background: var(--gm-black); color: var(--gm-text); border: 1px solid var(--gm-gold); padding: 9px 14px; font-family: 'IM Fell English', Georgia, serif; font-size: 1.05rem;
+  background: var(--gm-parch); color: var(--gm-ink); border: 1px solid var(--gm-bronze); border-radius: 4px; box-shadow: 0 3px 14px var(--gm-shade);
+  padding: 7px 14px 8px; font-family: 'Dumbledor2', serif; font-size: 1rem; letter-spacing: .02em; text-align: center;
 }
 .gm-credit { text-align: center; color: var(--gm-dim); font-size: .74rem; margin: 10px 8px 0; }
 /* The page itself never scrolls: the table fills the screen under the top
@@ -425,19 +459,30 @@ li.done .gm-tick svg { visibility: visible; }
   /* On a phone the side tabs leave the edges to the table: the sheets'
      tabs join the top bar, the trays' sit in the bottom corner. */
   .gm-tabs { flex-direction: row; justify-content: center; gap: 0; bottom: auto; }
-  .gm-tabs-r { top: 0; left: 96px; right: 36px; }
+  /* One bar across the top: view, undo and redo, the three sheets, the menu. */
+  .gm-tabs-r { top: 0; left: 0; right: 0; height: 32px; padding: 0 31px 0 90px; background: var(--gm-parch); border-bottom: 1px solid var(--gm-bronze); box-shadow: 0 1px 4px var(--gm-shade); }
+  .gm-tlbar, .gm-tr { z-index: 15; height: 31px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+  .gm-tlbar .gm-corner, .gm-tr { height: 31px; }
+  .gm-tlbar .gm-corner { width: 30px; min-width: 30px; padding: 0; }
+  .gm-tr { min-width: 31px; }
+  .gm-tr:hover { background: var(--gm-parchhi); }
   .gm-tabs-l { top: auto; bottom: 0; left: 0; }
   .gm-tab { writing-mode: horizontal-tb; width: auto; height: 30px; padding: 1px 7px 0; font-size: .62rem; letter-spacing: .04em; border: 1px solid var(--gm-bronze); border-radius: 0; box-shadow: 0 1px 3px var(--gm-shade); }
-  .gm-tabs-l .gm-tab { transform: none; height: 28px; }
-  .gm-tabs-r .gm-tab { border-top: 0; }
-  .gm-tabs-r .gm-tab + .gm-tab, .gm-tabs-l .gm-tab + .gm-tab { border-left: 0; }
-  .gm-tabs-r .gm-tab:first-child { border-radius: 0 0 0 4px; }
-  .gm-tabs-r .gm-tab:last-child { border-radius: 0 0 4px 0; }
-  .gm-tabs-l .gm-tab { border-bottom: 0; border-left: 0; }
+  .gm-tabs-r .gm-tab { flex: 1 1 0; min-width: 0; height: 31px; padding: 1px 2px 0; border: 0; box-shadow: none; background: transparent; overflow: hidden; text-overflow: ellipsis; }
+  .gm-tabs-r .gm-tab::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--gm-bronze); }
+  .gm-tabs-r::after { content: ''; position: absolute; right: 31px; top: 7px; bottom: 8px; width: 1px; background: var(--gm-bronze); }
+  .gm-tabs-r .gm-tab.on { background: var(--gm-gold); }
+  .gm-tabs-r .gm-tab.on::before, .gm-tabs-r .gm-tab.on + .gm-tab::before { top: 0; bottom: 0; }
+  .gm-tabs-r .gm-tab.now::after { left: auto; right: 5px; top: 5px; margin: 0; }
+  .gm-tabs-l .gm-tab { transform: none; height: 28px; border-bottom: 0; border-left: 0; }
+  .gm-tabs-l .gm-tab + .gm-tab { border-left: 0; }
   .gm-tabs-l .gm-tab:last-child { border-radius: 0 4px 0 0; }
   .gm-tabs .gm-tab:hover { translate: none; }
+  .gm-centre.busy { padding: 10px 10px 12px; }
+  .gm-centre.busy .gm-acts { gap: 6px; }
+  .gm-centre.busy .gm-acts .gm-btn { flex: 1 1 auto; }
   .gm-footer { right: 6px; }
-  .gm-paper { right: 0; top: 36px; }
+  .gm-paper { right: 0; top: 32px; }
   .gm-tray { left: 0; }
 }
 
@@ -597,7 +642,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
   <h1 class="gm-sr">Grimoire</h1>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="gm-arc" d="M 14 75 A 61 61 0 0 0 136 75"/><path id="gm-rarc" d="M 10 50 A 40 40 0 0 0 90 50"/></defs></svg>
 
-  <p class="gm-loading" id="gm-loading">Loading…</p>
+  <p class="gm-loading" id="gm-loading"><img src="assets/grimoire/logo-lines-v1.webp" alt="" width="120" height="120"><span>Loading…</span></p>
 
   <main class="gm-app" id="gm-app" hidden>
     <img class="gm-art gm-clouds" src="assets/grimoire/clouds-v1.webp" alt="">

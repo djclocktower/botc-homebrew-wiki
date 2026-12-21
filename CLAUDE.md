@@ -3929,6 +3929,13 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   fills what the top bar leaves, so a swipe on a phone cannot push the board
   off the top or pull the page down to reload. The Town Square credit is at
   the bottom of the menu window instead of under the table.
+- **Menus are grouped rows with icons** (`menuItem()`, `menuGroups()`, the
+  `MI` line icons): each group is one joined box, what cannot be put back by
+  hand is red (`gm-danger`). A seat's menu opens on its character's token,
+  name and state (`.gm-who`). A vote shows one pip per vote the majority
+  needs (`.gm-pips`). On a phone the top is ONE bar: view, undo, redo, the
+  three sheets, the menu (`.gm-tabs-r` is the bar; the corner buttons sit on
+  it). The centre panel, when busy, draws over the seats.
 - **Every change moves** (the owner's ask, 2026-12). Nothing is drawn with
   `innerHTML` any more: `morph()` walks the new markup beside the old and
   changes only what differs, matching elements by `data-key` (seats `s{k}`,

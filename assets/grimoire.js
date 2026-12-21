@@ -392,6 +392,43 @@
     prev: svg(14, '<path d="M13 3l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
     next: svg(14, '<path d="M7 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6"/>')
   };
+  // The menus' row icons: line drawings in the row's own colour.
+  function line(body) { return svg(18, '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + body + '</g>'); }
+  var MI = {
+    script: line('<path d="M5 3h9a2 2 0 0 1 2 2v12H7a2 2 0 0 1-2-2zM5 3a2 2 0 0 0-2 2v2h2M8 7h5M8 10h5M8 13h3"/>'),
+    add: line('<circle cx="10" cy="10" r="7.5"/><path d="M10 6.5v7M6.5 10h7"/>'),
+    deal: line('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="12" r="5"/>'),
+    shuffle: line('<path d="M2 6h3c5 0 5 8 10 8h3M2 14h3c1.6 0 2.7-.8 3.6-1.9M11.4 7.9C12.3 6.8 13.4 6 15 6h3M15.5 3.5L18 6l-2.5 2.5M15.5 11.5L18 14l-2.5 2.5"/>'),
+    log: line('<path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01"/>'),
+    copy: line('<rect x="7" y="7" width="10" height="10"/><path d="M13 7V3H3v10h4"/>'),
+    timer: line('<circle cx="10" cy="11" r="6.5"/><path d="M10 7.5V11l2.5 1.5M8 2h4"/>'),
+    numbers: line('<path d="M7.5 3L6 17M14 3l-1.5 14M3.5 7.5h13M3 12.5h13"/>'),
+    save: line('<path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M3 13v4h14v-4"/>'),
+    open: line('<path d="M10 12V3M6.5 6.5L10 3l3.5 3.5M3 13v4h14v-4"/>'),
+    strip: line('<circle cx="10" cy="10" r="7.5"/><path d="M4.7 4.7l10.6 10.6"/>'),
+    trash: line('<path d="M3 5.5h14M8 5.5V3h4v2.5M5 5.5l1 11.5h8l1-11.5M8.5 9v5M11.5 9v5"/>'),
+    role: line('<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5l1.4 2.9 3.1.4-2.3 2.2.6 3.1L10 12.6l-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z"/>'),
+    show: line('<path d="M1.5 10c2.3-3.7 5.2-5.5 8.5-5.5s6.2 1.8 8.5 5.5c-2.3 3.7-5.2 5.5-8.5 5.5S3.8 13.7 1.5 10z"/><circle cx="10" cy="10" r="2.6"/>'),
+    rem: line('<circle cx="8.5" cy="11.5" r="6"/><path d="M15.5 2v5M13 4.5h5"/>'),
+    dead: line('<path d="M10 2.5a6.5 6.5 0 0 0-3.8 11.8V17h7.6v-2.7A6.5 6.5 0 0 0 10 2.5zM8.5 17v-2M11.5 17v-2"/><circle cx="7.5" cy="9.5" r="1.1"/><circle cx="12.5" cy="9.5" r="1.1"/>'),
+    alive: line('<path d="M10 16.5S3 12.3 3 7.6A3.6 3.6 0 0 1 10 6a3.6 3.6 0 0 1 7 1.6c0 4.7-7 8.9-7 8.9z"/>'),
+    vote: line('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="2.5"/>'),
+    nominate: line('<path d="M3 16.5h8M4.5 13.5l7-7M7.5 5.5l3-3 5 5-3 3zM12.5 12.5l4.5 4.5"/>'),
+    rename: line('<path d="M3 17l1-4L14 3l3 3L7 16zM12 5l3 3"/>'),
+    pronouns: line('<path d="M3 4h14v9H9l-4 3.5V13H3z"/>'),
+    move: line('<path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/>'),
+    swap: line('<path d="M3 7h13M12.5 3.5L16 7l-3.5 3.5M17 13H4M7.5 9.5L4 13l3.5 3.5"/>'),
+    remove: line('<path d="M5 5l10 10M15 5L5 15"/>')
+  };
+  // A menu row: its icon and its words. `cls` is gm-danger for what cannot be put back by hand.
+  function menuItem(act, icon, label, cls) {
+    return '<button type="button" class="gm-item' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"><span class="gm-ii">' + (MI[icon] || '') + '</span><span>' + label + '</span></button>';
+  }
+  function menuGroups(groups) {
+    return '<div class="gm-menu">' + groups.map(function (g) { return g.filter(Boolean).join(''); }).filter(Boolean).map(function (g) {
+      return '<div class="gm-group">' + g + '</div>';
+    }).join('') + '</div>';
+  }
   /* The clock hands: artwork the owner supplied, cut out and shaded gold
      (assets/grimoire/hand-*-v1.webp). Each points up; `pivot` is how far
      down the picture the centre of its ring is, `ratio` its width / height. */
@@ -782,6 +819,10 @@
         '<p class="gm-prompt"><b data-user-content>' + esc(a.name) + '</b> nominates <b data-user-content>' + esc(b.name) + '</b>.<br>Majority is ' +
         need + (need === 1 ? ' vote.' : ' votes.') + '</p>' +
         '<div class="gm-big' + (count >= need ? ' pass' : '') + '" data-key="n' + count + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>' +
+        // One pip per vote the majority needs, filled as hands go up.
+        '<div class="gm-pips' + (count >= need ? ' pass' : '') + '" aria-hidden="true">' + Array.apply(null, Array(Math.min(Math.max(need, count), 24))).map(function (_, k) {
+          return '<i class="' + (k < count ? 'on' : '') + (k >= need ? ' over' : '') + '"></i>';
+        }).join('') + '</div>' +
         '<div class="gm-acts">' + (sweep ? btn('resetvote', 'Reset', 'gm-purple') : btn('startvote', 'Start', 'gm-gold')) +
         (exile ? '' : btn('block', marked ? 'Unmark' : 'Mark', 'gm-purple' + (marked ? ' on' : ''), ' aria-pressed="' + marked + '"')) +
         btn('finish', 'Close', sweep ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>' };
@@ -1507,18 +1548,19 @@
      out what cannot. */
   function openSeat(index) {
     target = index;
-    var p = S.players[index], grim = !S.isPublic;
-    function item(act, label) { return '<button type="button" class="gm-item" data-act="' + act + '">' + label + '</button>'; }
-    openModal(p.name, '<div class="gm-menu">' +
-      (grim ? item('m-role', p.role ? 'Change character' : 'Choose a character') : '') +
-      (grim && p.role ? item('m-show', 'Show ' + esc(p.role.name)) : '') +
-      (grim ? item('m-rem', 'Add a reminder') : '') +
-      item('m-dead', p.isDead ? 'Bring back to life' : 'Mark as dead') +
-      (p.isDead ? item('m-ghost', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '') +
-      (!S.nomination && S.players.length > 1 ? item('m-nominate', 'Nominate') : '') +
-      item('m-rename', 'Rename') + item('m-pronouns', 'Pronouns') +
-      (S.players.length > 1 ? item('m-move', 'Move to a seat') + item('m-swap', 'Swap seats') : '') +
-      item('m-remove', 'Remove seat') + '</div>', 'gm-narrow');
+    var p = S.players[index], grim = !S.isPublic, it = menuItem, many = S.players.length > 1;
+    // Who this is: the character's token and name, over what can be done.
+    var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
+      '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
+    openModal(p.name, who + menuGroups([
+      [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
+        grim ? it('m-rem', 'rem', 'Add a reminder') : ''],
+      [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
+        p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
+        !S.nomination && many ? it('m-nominate', 'nominate', 'Nominate') : ''],
+      [it('m-rename', 'rename', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
+      [it('m-remove', 'remove', 'Remove seat', 'gm-danger')]
+    ]), 'gm-narrow');
   }
   // The three bluffs, large, to show the Demon.
   function showBluffs() {
@@ -1566,28 +1608,25 @@
     }).join('') + '</ol><p class="gm-foot">' + btn('clearlog', 'Clear') + '</p>' : '<p>No votes yet.</p>', 'gm-narrow');
   }
   function openMore() {
-    function item(act, label) { return '<button type="button" class="gm-item" data-act="' + act + '">' + label + '</button>'; }
-    var n = S.players.length;
-    openModal('Grimoire', '<div class="gm-menu">' +
-      item('scripts', 'Script: ' + esc(script.name)) + item('add', 'Add seat') +
-      (L.nonTravellers(S.players) >= 5 ? item('assign', 'Assign characters') : '') +
-      (n > 2 ? item('x-shuffle', 'Shuffle seats') : '') +
-      (S.history.length ? item('x-log', 'Vote log') : '') +
-      (n ? item('x-copy', 'Copy the Town Square as text') + item('x-copygrim', 'Copy the Grimoire as text') : '') +
-      item('x-timer', 'Timer') +
-      item('x-numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers') +
-      (n ? item('x-savefile', 'Save the game to a file') : '') + item('x-loadfile', 'Open a game file') +
-      (hasRoles() || S.fabled.length ? item('x-clearroles', 'Clear characters') : '') + (n ? item('x-clear', 'Clear all') : '') + '</div>' +
-      '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
+    var n = S.players.length, it = menuItem;
+    openModal('Grimoire', menuGroups([
+      [it('scripts', 'script', 'Script: <span data-user-content>' + esc(script.name) + '</span>'), it('add', 'add', 'Add seat'),
+        L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
+      [it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
+        S.history.length ? it('x-log', 'log', 'Vote log') : ''],
+      [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
+        n ? it('x-savefile', 'save', 'Save the game to a file') : '', it('x-loadfile', 'open', 'Open a game file')],
+      [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
+    ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
 
   var scripts = null;
   function openScripts() {
     var builder = 0;
     try { builder = (JSON.parse(localStorage.getItem('botc_script')) || []).length; } catch (e) {}
-    openModal('Script', '<div class="gm-menu">' + EDITIONS.map(function (e) {
-      return '<button type="button" class="gm-item" data-act="edition" data-id="' + e[0] + '">' + e[1] + '</button>';
-    }).join('') + (builder ? '<button type="button" class="gm-item" data-act="builder">Your Script Builder roster (' + builder + ')</button>' : '') + '</div>' +
+    openModal('Script', '<div class="gm-menu"><div class="gm-group">' + EDITIONS.map(function (e) {
+      return '<button type="button" class="gm-item" data-act="edition" data-id="' + e[0] + '"><span class="gm-ii">' + MI.script + '</span><span>' + e[1] + '</span></button>';
+    }).join('') + (builder ? '<button type="button" class="gm-item" data-act="builder"><span class="gm-ii">' + MI.log + '</span><span>Your Script Builder roster (' + builder + ')</span></button>' : '') + '</div></div>' +
       '<h3>Wiki scripts</h3><div class="gm-bar"><input type="search" id="gm-find" class="gm-input" placeholder="Search scripts" aria-label="Search scripts" autocomplete="off"></div>' +
       '<div id="gm-found" class="gm-menu"></div>' +
       '<h3>Script JSON</h3><p class="gm-foot"><label class="gm-btn">Upload a file<input type="file" id="gm-file" accept=".json,application/json" hidden></label></p>' +
@@ -1597,10 +1636,10 @@
       var rows = (scripts || []).filter(function (s) {
         return !q || (String(s.name) + ' ' + String(s.author || '')).toLowerCase().indexOf(q) >= 0;
       }).slice(0, 40);
-      $('gm-found').innerHTML = scripts ? rows.map(function (s) {
-        return '<button type="button" class="gm-item" data-act="wiki" data-id="' + esc(s.slug) + '"><span data-user-content>' + esc(s.name) +
-          '</span>' + (s.author ? ' <small data-user-content>' + esc(s.author) + '</small>' : '') + '</button>';
-      }).join('') || '<p class="gm-none">No script by that name.</p>' : '<p class="gm-none">Loading…</p>';
+      $('gm-found').innerHTML = scripts ? (rows.length ? '<div class="gm-group">' : '') + rows.map(function (s) {
+        return '<button type="button" class="gm-item" data-act="wiki" data-id="' + esc(s.slug) + '"><span class="gm-ii">' + MI.script + '</span><span><span data-user-content>' + esc(s.name) +
+          '</span>' + (s.author ? ' <small data-user-content>' + esc(s.author) + '</small>' : '') + '</span></button>';
+      }).join('') + (rows.length ? '</div>' : '<p class="gm-none">No script by that name.</p>') : '<p class="gm-none">Loading…</p>';
     }
     $('gm-find').addEventListener('input', show);
     $('gm-file').addEventListener('change', function () {
@@ -2131,7 +2170,7 @@
       changed();
       if (asked.get('s') || asked.get('from')) history.replaceState(history.state, '', location.pathname);
     }).catch(function () {
-      $('gm-loading').textContent = 'The Grimoire could not load. Reload the page to try again.';
+      $('gm-loading').innerHTML = '<span>The Grimoire could not load. Reload the page to try again.</span>';
     });
   }
   start();
