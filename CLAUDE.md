@@ -4054,7 +4054,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   garland closing the character sheet, the flourishes under the script's
   name, the edition skulls in the centre for the three official editions
   (`EDITION_LOGO`), the Good, Evil and custom-note reminders' icons (`rem-good-v1.webp`,
-  `rem-evil-v1.webp`, `rem-note-v1.webp`: two gloves and a quill, the
+  `rem-evil-v2.webp`, `rem-note-v1.webp`: two gloves, the evil one turned
+  thumb down, and a quill, the
   owner's files), the night markers the wake-order numbers sit in
   (`night-marker-v1.webp`, the owner's file; blue number first night, red
   the others), and on the field faint clouds (gone at night). Leaves, books and a

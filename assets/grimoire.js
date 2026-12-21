@@ -524,7 +524,7 @@
     var role = byId[rem.role];
     if (role) return iconImg(role, 'gm-ricon');
     // Good, Evil and a note of one's own: the two gloves and the quill (the owner's art).
-    return '<img class="gm-ricon" src="' + ART + 'rem-' + (rem.role === 'good' || rem.role === 'evil' ? rem.role : 'note') + '-v1.webp" alt="" decoding="async">';
+    return '<img class="gm-ricon" src="' + ART + 'rem-' + (rem.role === 'good' ? 'good-v1' : rem.role === 'evil' ? 'evil-v2' : 'note-v1') + '.webp" alt="" decoding="async">';
   }
   /* A reminder token as the Token Tool prints one: the icon raised, and the
      text in Open Sans along the bottom rim, cream with a dark edge, made
