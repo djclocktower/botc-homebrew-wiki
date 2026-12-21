@@ -319,7 +319,26 @@
      hundred steps. The list is this page's only; a new script empties it,
      as a character from another script could not come back. */
   var undos = [], redos = [], lastSnap = null;
-  function forget() { undos = []; redos = []; lastSnap = null; }
+  function forget() { undos = []; redos = []; lastSnap = null; stamps = []; keepStamps(); }
+  /* The table as it stood at the end of each phase, to go back to (menu:
+     "Go back to"). Kept beside the game, without the script; going back is
+     one undo step. */
+  var STAMPS = 'botc_grimoire_stamps', STAMPS_MAX = 40, stamps = [];
+  try { stamps = (JSON.parse(localStorage.getItem(STAMPS)) || []).filter(function (x) { return x && x.name && x.d; }).slice(-STAMPS_MAX); } catch (e) { stamps = []; }
+  function keepStamps() { try { localStorage.setItem(STAMPS, JSON.stringify(stamps)); } catch (e) {} }
+  function stamp() {
+    var d = gameData(); delete d.isPublic; delete d.script;
+    stamps.push({ name: phaseName(), d: d });
+    if (stamps.length > STAMPS_MAX) stamps.shift();
+    keepStamps();
+  }
+  function openStamps() {
+    openModal('Go back to', '<div class="gm-menu"><div class="gm-group">' + stamps.map(function (x, i) { return [x, i]; }).reverse().map(function (x) {
+      var alive = x[0].d.players.filter(function (p) { return !p.isDead; }).length;
+      return '<button type="button" class="gm-item" data-act="x-stamp" data-i="' + x[1] + '"><span class="gm-ii">' + MI.log + '</span><span>End of ' + esc(x[0].name) +
+        '<small> ' + alive + ' alive</small></span></button>';
+    }).join('') + '</div></div><p class="gm-aside">Undo brings you back here.</p>', 'gm-narrow');
+  }
   /* Which side of the Grimoire is showing is not a step of the game: it
      makes no undo step, and undo never turns the Town Square back into the
      Grimoire in front of the players. */
@@ -1722,7 +1741,10 @@
       executed: x ? { name: x.name, role: byId[x.role] ? byId[x.role].name : '' } : null }) : null;
     if (!h) return '';
     function names(list) { return list.map(function (j) { return '<b data-user-content>' + esc(S.players[j].name) + '</b>'; }).join(' and '); }
-    var line = h.kind === 'undertaker'
+    var line = h.kind === 'fortuneteller'
+      ? (h.seats.length ? 'Yes if they choose ' + h.seats.map(function (j) {
+          return '<b data-user-content>' + esc(S.players[j].name) + '</b>' + (h.herring.indexOf(j) >= 0 ? ' (red herring)' : ''); }).join(' or ') + '.' : 'No Demon and no red herring yet.')
+      : h.kind === 'undertaker'
       ? (h.executed ? 'Executed ' + (S.isNight ? 'yesterday' : 'today') + ': <b data-user-content>' + esc(h.executed.name) + '</b>' +
           (h.executed.role ? ', the <b data-user-content>' + esc(h.executed.role) + '</b>.' : '.') : 'Nobody was executed yesterday.')
       : h.kind === 'empath'
@@ -1928,7 +1950,7 @@
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
-        S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : ''],
+        S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file')],
       [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
@@ -2152,6 +2174,7 @@
     wiki: function (el) { pickScript({ kind: 'wiki', slug: el.dataset.id }); },
     view: function () { S.isPublic = !S.isPublic; changed(); },
     phase: function () {
+      if (S.players.length) stamp();
       if (S.isNight) S.isNight = false; else { S.day++; S.isNight = true; }
       ticks = {}; changed(); phaseCard();
     },
@@ -2245,6 +2268,14 @@
     },
     'x-log': function () { openHistory(); },
     'x-gamelog': function () { openLog(); },
+    'x-stamps': function () { openStamps(); },
+    'x-stamp': function (el) {
+      var x = stamps[+el.dataset.i], view = S.isPublic;
+      if (!x) return;
+      closeModal(); stopSweep(); selection = null;
+      adopt(JSON.parse(JSON.stringify(x.d)));
+      S.isPublic = view; ticks = {}; changed();
+    },
     'x-copylog': function () { copy(logGroups().map(function (g) { return g.name + '\n' + g.lines.map(function (t) { return '- ' + t; }).join('\n'); }).join('\n\n')); },
     'x-clearlog': function () { S.log = []; closeModal(); changed(); },
     // A game file is the saved game itself, so it opens on another device.
@@ -2314,7 +2345,7 @@
         if (!ok) return;
         endVote();
         S.players = []; S.bluffs = [null, null, null]; S.fabled = [];
-        S.marked = -1; S.history = []; S.log = []; S.exec = null; S.day = 0; S.isNight = false; selection = null; changed();
+        stamps = []; keepStamps(); S.marked = -1; S.history = []; S.log = []; S.exec = null; S.day = 0; S.isNight = false; selection = null; changed();
       });
     }
   };

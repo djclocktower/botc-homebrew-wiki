@@ -4044,6 +4044,12 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   stamped with the day and both seat keys, so the centre says when a player
   has already nominated, or been nominated, today (`today()`; exiles apart).
   It only says so; nothing is blocked.
+- **Go back to** (menu, once a phase has ended): `stamp()` keeps the table
+  as it stood at the end of each phase (`stamps`, up to 40, localStorage
+  `botc_grimoire_stamps`, without the script). Picking one is one undo
+  step. A new script, an opened file or "Clear all" empties the list.
+- **Fortune Teller hint**: who reads as the Demon, the Demon and whoever
+  holds a "Red herring" reminder, with a Recluse noted.
 - **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
   they are, shown at the top of their seat's menu and in "Copy the Grimoire
   as text", never in the Town Square.

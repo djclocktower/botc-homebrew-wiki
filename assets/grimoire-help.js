@@ -145,6 +145,18 @@
       seats = [];
       players.forEach(function (q, j) { if (MAY_SEEM[bare(q)]) seats.push(j); });
       out = { kind: 'chef', seats: [], value: evilPairs(players), differs: mayDiffer(players, seats) };
+    } else if (id === 'fortuneteller' && !p.isDead) {
+      // Who reads as the Demon: the Demon, and whoever holds the red herring.
+      var herring = [];
+      seats = [];
+      players.forEach(function (q, j) {
+        var red = (q.reminders || []).some(function (r) { return /red herring/i.test(r.name || ''); });
+        if (red) herring.push(j);
+        if (red || (q.role && q.role.team === 'demon')) seats.push(j);
+      });
+      var maybe = [];
+      players.forEach(function (q, j) { if (bare(q) === 'recluse') maybe.push(j); });
+      out = { kind: 'fortuneteller', seats: seats, herring: herring, differs: mayDiffer(players, maybe) };
     } else if (id === 'undertaker' && !p.isDead && ctx && ctx.asked) {
       // What the Grimoire recorded: the player who died while on the block.
       out = { kind: 'undertaker', seats: [], executed: ctx.executed || null, differs: [] };

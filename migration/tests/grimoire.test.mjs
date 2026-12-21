@@ -317,6 +317,15 @@ test('help: the Undertaker is told the recorded execution, only when asked', () 
   t[0].isDead = true;
   assert.equal(H.hint(t, 0, { asked: true, executed: null }), null);
 });
+test('help: the Fortune Teller is told who reads as the Demon', () => {
+  const t = [seat('fortuneteller', 'townsfolk'), seat('imp', 'demon'), seat('monk', 'townsfolk', { reminders: [{ name: 'Red herring' }] }),
+    seat('recluse', 'outsider'), seat('chef', 'townsfolk')];
+  const h = H.hint(t, 0);
+  assert.equal(h.kind, 'fortuneteller');
+  assert.deepEqual(h.seats, [1, 2]);
+  assert.deepEqual(h.herring, [2]);
+  assert.equal(h.differs[0].seat, 3);
+});
 test('help: a Recluse is noted, never counted, and a poisoned reader is flagged', () => {
   const t = [seat('empath', 'townsfolk', { reminders: [{ name: 'Poisoned' }] }), seat('recluse', 'outsider'), seat('monk', 'townsfolk'),
     seat('saint', 'outsider'), seat('mayor', 'townsfolk')];
