@@ -35,6 +35,7 @@
   --gm-g1: #eeb94d /*keep*/; --gm-g2: #c28a24 /*keep*/; --gm-g3: #805411 /*keep*/; --gm-gedge: #3a2606 /*keep*/; --gm-gink: #24160a /*keep*/; --gm-gtop: #ffe9b0 /*keep*/; --gm-sheen: rgba(255,255,255,.45) /*keep*/; --gm-sheen0: rgba(255,255,255,0) /*keep*/;
   --gm-p1: #7a4aa8 /*keep*/; --gm-p2: #4a2470 /*keep*/; --gm-pedge: #1a0b2a /*keep*/; --gm-ptop: #b089d6 /*keep*/;
   --gm-s1: #3a3440 /*keep*/; --gm-s2: #1b1720 /*keep*/; --gm-sedge: #0c0a10 /*keep*/; --gm-stop: #6d6677 /*keep*/; --gm-drop: rgba(0,0,0,.5) /*keep*/; --gm-rim1: rgba(0,0,0,.45) /*keep*/; --gm-rimline: rgba(60,40,12,.6) /*keep*/; --gm-rim2: rgba(0,0,0,.32) /*keep*/;
+  --gm-picveil: rgba(18,8,30,.62) /*keep*/; --gm-picnight: rgba(8,6,28,.72) /*keep*/;
   --gm-nightwash: rgba(6,10,34,.62) /*keep*/; --gm-rule: rgba(29,20,16,.18) /*keep*/; --gm-chip: rgba(29,20,16,.1) /*keep*/;
 }
 .gm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -58,6 +59,19 @@
   box-shadow: inset 0 0 150px 40px var(--gm-edge);
   background-blend-mode: overlay; transition: background-color .6s ease-in-out;
 }
+/* A script's own picture on the table (its page background), always under
+   a dark veil in the field's colour so tokens and plates keep their contrast. */
+.gm-app.gm-haspic::before {
+  background: linear-gradient(var(--gm-picveil), var(--gm-picveil)), var(--gm-pic) center / cover no-repeat, var(--gm-field);
+  background-blend-mode: normal;
+}
+.gm-app.gm-haspic.gm-night::before { background: linear-gradient(var(--gm-picnight), var(--gm-picnight)), var(--gm-pic) center / cover no-repeat, var(--gm-field); }
+/* A tint on the tokens' paper: one of four pale colours, multiplied over it. */
+.gm-app[data-paper] .gm-tface::before { content: ''; position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; background: var(--gm-tint); }
+.gm-app[data-paper="sea"] { --gm-tint: #cfe2ea /*keep*/; }
+.gm-app[data-paper="rose"] { --gm-tint: #f0d6d0 /*keep*/; }
+.gm-app[data-paper="ash"] { --gm-tint: #d9d9d9 /*keep*/; }
+.gm-app[data-paper="moss"] { --gm-tint: #d8e4c8 /*keep*/; }
 /* Art on the field, behind the seats: faint clouds. */
 .gm-art { position: absolute; pointer-events: none; z-index: -1; user-select: none; height: auto; }
 .gm-clouds { left: 50%; top: 2%; width: min(92%, 1100px); transform: translateX(-50%); opacity: .13; transition: opacity 1.4s ease-in-out; animation: gm-drift 90s ease-in-out infinite alternate; }
@@ -502,6 +516,7 @@ a.gm-btn { text-decoration: none; display: inline-flex; align-items: center; jus
   #gm-print li::before { content: none; }
   #gm-print li i { position: absolute; left: 0; top: 2pt; width: 9pt; height: 9pt; border: 1px solid #000 /*keep*/; border-radius: 50%; }
 }
+.gm-say { font-size: .9em; font-style: italic; color: var(--gm-dim); }
 .gm-loghead { margin: 12px 0 4px; font-family: 'Dumbledor2', serif; font-weight: normal; font-size: 1rem; color: var(--gm-hi); }
 .gm-loghead:first-child { margin-top: 0; }
 .gm-aside { margin: -4px 0 8px; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .85rem; color: var(--gm-hi); }
@@ -616,6 +631,10 @@ body.gm-focus .gm-app { height: 100svh; }
 .gm-rem { transition: left .5s cubic-bezier(.3,.8,.3,1), top .5s cubic-bezier(.3,.8,.3,1), width .5s cubic-bezier(.3,.8,.3,1), font-size .5s, opacity .15s; }
 .gm-centre, .gm-lines { transition: left .6s cubic-bezier(.3,.8,.3,1), top .6s cubic-bezier(.3,.8,.3,1), width .6s cubic-bezier(.3,.8,.3,1); }
 .gm-hand { transition: left .75s cubic-bezier(.34,1.25,.5,1), top .75s cubic-bezier(.34,1.25,.5,1), width .75s, height .75s, transform .75s cubic-bezier(.34,1.25,.5,1); }
+.gm-linklayer { pointer-events: none; z-index: 0; width: auto; height: auto; overflow: visible; }
+.gm-linklayer path { fill: none; stroke: var(--gm-hi); stroke-width: 1.5; stroke-linecap: round; opacity: .55; }
+.gm-linklayer circle { fill: var(--gm-hi); opacity: .8; }
+.gm-linklayer .near { opacity: .95; stroke-width: 2; }
 .gm-handlayer { pointer-events: none; z-index: 0; }  /* under the tokens, as before */
 .gm-still .gm-seat, .gm-still .gm-rem, .gm-still .gm-centre, .gm-still .gm-lines, .gm-still .gm-hand { transition: none; }
 .gm-app.gm-night::after, .gm-app::after { transition-duration: 1.4s; }
@@ -769,6 +788,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 
   <main class="gm-app" id="gm-app" hidden>
     <img class="gm-art gm-clouds" src="assets/grimoire/clouds-v1.webp" alt="">
+    <svg class="gm-board gm-linklayer" id="gm-links" aria-hidden="true"></svg>
     <div class="gm-board" id="gm-board"></div>
     <div class="gm-board gm-handlayer" id="gm-hands" aria-hidden="true"></div>
     <div class="gm-tlbar">

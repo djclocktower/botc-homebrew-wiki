@@ -192,19 +192,36 @@
   /* Who a character picks when it acts, and the reminder they get: the
      owner's own setting on a wiki character (grimPick), or this short list
      for official ones, offered only while the character has that reminder. */
-  var PICKS = { poisoner: [1, 'Poisoned'], monk: [1, 'Safe'], butler: [1, 'Master'], innkeeper: [2, 'Safe'], sailor: [1, 'Drunk'],
-    courtier: [1, 'Drunk 3'], devilsadvocate: [1, 'Survives execution'], witch: [1, 'Cursed'], exorcist: [1, 'Chosen'],
-    snakecharmer: [1, 'Poisoned'], widow: [1, 'Poisoned'], pukka: [1, 'Poisoned'], lleech: [1, 'Poisoned'] };
-  function pick(role) {
-    if (!role) return null;
-    var g = role.grimPick, n = g && Math.round(Number(g.n));
-    if (g && n >= 1 && n <= 3 && g.reminder) return { n: n, reminder: String(g.reminder).slice(0, 40) };
-    var p = role.official !== false ? PICKS[String(role.id || '').replace(/^off-/, '')] : null;
-    if (!p || !/^off-/.test(String(role.id || ''))) return null;
+  var PICKS = { poisoner: [1, 'Poisoned', 'dusk'], monk: [1, 'Safe', 'dawn'], butler: [1, 'Master', 'dusk'], innkeeper: [2, 'Safe', 'dawn'],
+    sailor: [1, 'Drunk', 'dusk'], courtier: [1, 'Drunk 3'], devilsadvocate: [1, 'Survives execution', 'dusk'], witch: [1, 'Cursed', 'dusk'],
+    exorcist: [1, 'Chosen', 'dawn'], snakecharmer: [1, 'Poisoned'], widow: [1, 'Poisoned'], pukka: [1, 'Poisoned'], lleech: [1, 'Poisoned'] };
+  // Every step a character offers: [{n, reminder, until, prompt}], [] for none.
+  function picks(role) {
+    if (!role) return [];
+    var g = role.grimPick, own = (Array.isArray(g) ? g : g ? [g] : []).map(function (p) {
+      var n = p && Math.round(Number(p.n));
+      if (!(n >= 1 && n <= 3) || !p.reminder) return null;
+      return { n: n, reminder: String(p.reminder).slice(0, 40), until: p.until === 'dusk' || p.until === 'dawn' ? p.until : '',
+        prompt: String(p.prompt || '').slice(0, 120) };
+    }).filter(Boolean).slice(0, 3);
+    if (own.length) return own;
+    var p = /^off-/.test(String(role.id || '')) ? PICKS[String(role.id).replace(/^off-/, '')] : null;
+    if (!p) return [];
     var has = (role.reminders || []).filter(function (r) { return String(r).toLowerCase() === p[1].toLowerCase(); })[0];
-    return has ? { n: p[0], reminder: has } : null;
+    return has ? [{ n: p[0], reminder: has, until: p[2] || '', prompt: '' }] : [];
   }
-  api.pick = pick;
+  function pick(role) { return picks(role)[0] || null; }
+  /* Reminders whose time is up as a phase begins. `boundary` is 'dusk' (a
+     night begins) or 'dawn' (a day begins), `now` counts phases. One placed
+     in this same phase is not up yet. Returns [{seat, k}]. */
+  function ending(players, boundary, now) {
+    var out = [];
+    players.forEach(function (p, i) {
+      (p.reminders || []).forEach(function (r) { if (r.until === boundary && r.at < now) out.push({ seat: i, k: r.k }); });
+    });
+    return out;
+  }
+  api.pick = pick; api.picks = picks; api.ending = ending;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GrimoireHelp = api;
 })(typeof window !== 'undefined' ? window : this);

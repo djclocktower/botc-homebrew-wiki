@@ -327,10 +327,16 @@ test('help: the Fortune Teller is told who reads as the Demon', () => {
   assert.equal(h.differs[0].seat, 3);
 });
 test('help: who a character picks, from its owner or the short official list', () => {
-  assert.deepEqual(H.pick({ id: 'off-poisoner', reminders: ['Poisoned'] }), { n: 1, reminder: 'Poisoned' });
+  assert.deepEqual(H.pick({ id: 'off-poisoner', reminders: ['Poisoned'] }), { n: 1, reminder: 'Poisoned', until: 'dusk', prompt: '' });
   assert.equal(H.pick({ id: 'off-poisoner', reminders: [] }), null);
   assert.equal(H.pick({ id: 'poisoner', reminders: ['Poisoned'] }), null);     // a wiki page of that name is not the official one
-  assert.deepEqual(H.pick({ id: 'apothecary', grimPick: { n: 2, reminder: 'Drunk' } }), { n: 2, reminder: 'Drunk' });
+  assert.deepEqual(H.pick({ id: 'apothecary', grimPick: { n: 2, reminder: 'Drunk' } }), { n: 2, reminder: 'Drunk', until: '', prompt: '' });
+  assert.equal(H.picks({ id: 'a', grimPick: [{ n: 1, reminder: 'Drunk', until: 'dusk' }, { n: 2, reminder: 'Safe', prompt: 'Say hello' }] }).length, 2);
+  // A reminder placed on night 1 "until dusk" is up as night 2 begins, not at the dawn between.
+  const table = [{ reminders: [{ k: 1, name: 'Drunk', until: 'dusk', at: 2 }, { k: 2, name: 'Safe', until: 'dawn', at: 2 }, { k: 3, name: 'Note' }] }];
+  assert.deepEqual(H.ending(table, 'dawn', 3), [{ seat: 0, k: 2 }]);
+  assert.deepEqual(H.ending(table, 'dusk', 4), [{ seat: 0, k: 1 }]);
+  assert.deepEqual(H.ending(table, 'dusk', 2), []);
   assert.equal(H.pick({ id: 'x', grimPick: { n: 9, reminder: 'Drunk' } }), null);
   assert.equal(H.pick({ id: 'off-chef', reminders: [] }), null);
 });

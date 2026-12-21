@@ -4050,27 +4050,40 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   step. A new script, an opened file or "Clear all" empties the list.
 - **Fortune Teller hint**: who reads as the Demon, the Demon and whoever
   holds a "Red herring" reminder, with a Recluse noted.
-- **Who a character picks** (`H.pick(role)`): a seat's menu offers "Pick 1
-  player: Poisoned"; each tap on a seat then places that reminder. From the
-  character's own `grimPick` (`{n: 1..3, reminder}`, the "On the Grimoire"
-  box in Advanced Options of both character editors; `Render.grimPickValue()`
-  owns the shape and `/api/character` runs it), or for official characters
-  the short `PICKS` list in grimoire-help.js, offered only while the
-  character has that reminder. It rides the card feed.
-- **A script's own look** (`grimoire` on a script's data: `{color, dusk,
-  dawn}`, publish-script's "On the Grimoire" panel, cleaned in the script
-  save): `color` is the table's colour ahead of every other source in
-  `paintField()`; `dusk` / `dawn` (40 characters) are shown under the
-  phase's name as night falls and day breaks (`phaseCard()`). The grimoire
-  reads it as `script.look`.
-- **Saved games** (menu; `shelf()`, localStorage `botc_grimoire_shelf`, up
-  to `SHELF_MAX` 12): "Keep this game" stores a named copy of the game
-  file; a row opens it through `openGame()`, the same path as a game file.
-  This browser only.
-- **Print the sheets** (menu; `printSheets()`): the script's characters by
-  team with jinxes, then the first-night and other-nights lists with a
-  circle to tick, built into `#gm-print`, which is all `@media print`
-  shows. The night lists are the whole script's, info steps included.
+- **Effect lines** (`drawLinks()`, the `#gm-links` SVG under the tokens):
+  a thin line from the seat holding a character to each seat holding one
+  of its reminders. Off unless asked for (the owner's condition: clean):
+  pointing at a seat shows that seat's, "Show effect lines" in the menu
+  shows all (localStorage `botc_grimoire_links`). Never in the Town Square
+  or during a vote; it takes no clicks.
+- **A character's steps** (`H.picks(role)`): a seat's menu offers each as
+  "Pick 1 player: Poisoned until dusk"; the next taps on seats place that
+  reminder (`giveStep()`, `pending.kind 'give'`), with the step's line to
+  read shown in the centre. From the character's own `grimPick`, a list of
+  up to three `{n: 1..3, reminder, until?: 'dusk'|'dawn', prompt?}` (the
+  "On the Grimoire" box in Advanced Options, `assets/grim-editor.js`,
+  mounted by both character editors; `Render.grimPickValue()` owns the
+  shape, reads one bare step as a list of one, and `/api/character` runs
+  it), or for official characters the short `PICKS` list in
+  grimoire-help.js, offered only while the character has that reminder. It
+  rides the card feed. **A reminder with an end** carries `until` and
+  `at` (`phaseNo()` when placed); as a phase begins, `H.ending()` lists the
+  ones whose time is up and "Ending now" OFFERS to take them off
+  (Grimoire view only). Nothing is removed without the tap: the plan's
+  full interpreter was not built, by the help-only rule.
+- **A script's own look** (`grimoire` on a script's data, publish-script's
+  "On the Grimoire" panel, cleaned in the script save; the grimoire reads
+  it as `script.look`): `color` (the table, ahead of every other source in
+  `paintField()`), `accent` (the table's gold: `--gm-hi`, `--gm-line`,
+  `--gm-plateline`, lifted to at least 68% lightness so it reads), `paper`
+  (`sea`/`rose`/`ash`/`moss`, a pale tint multiplied over the tokens'
+  paper), `bg: true` (the page's `theme.background` picture on the table,
+  decoded first and always under a dark veil), and `dusk` / `dawn` (40
+  characters, shown under the phase's name by `phaseCard()`). Typed values
+  only, never CSS. Nautical and Western in the editor only fill the boxes.
+  "Plain table" in the grimoire's menu switches a script's look off on
+  that device (localStorage `botc_grimoire_plain`). Sound was not built:
+  the wiki has no audio uploads.
 - **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
   they are, shown at the top of their seat's menu and in "Copy the Grimoire
   as text", never in the Town Square.

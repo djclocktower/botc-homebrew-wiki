@@ -111,13 +111,22 @@
     return n;
   }
   /* Help for /grimoire, written by the character's owner: when it acts, the
-     Storyteller picks `n` players (1 to 3) who each get the reminder. Only
+     Storyteller picks `n` players (1 to 3) who each get the reminder, up to
+     three such steps. A list; one bare step is read as a list of one. Only
      an offer in the Grimoire; nothing else reads it. null for anything else. */
   function grimPickValue(v) {
     if (!v || typeof v !== 'object') return null;
-    var n = Math.round(Number(v.n)), r = String(v.reminder || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    if (!(n >= 1 && n <= 3) || !r) return null;
-    return { n: n, reminder: r };
+    var out = (Array.isArray(v) ? v : [v]).slice(0, 6).map(function (p) {
+      if (!p || typeof p !== 'object') return null;
+      var n = Math.round(Number(p.n)), r = String(p.reminder || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!(n >= 1 && n <= 3) || !r) return null;
+      var o = { n: n, reminder: r };
+      if (p.until === 'dusk' || p.until === 'dawn') o.until = p.until;      // when the reminder's time is up
+      var say = String(p.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (say) o.prompt = say;                                               // a line for the Storyteller
+      return o;
+    }).filter(Boolean).slice(0, 3);
+    return out.length ? out : null;
   }
   function artScaleCSS(v) {
     var n = artScaleValue(v);

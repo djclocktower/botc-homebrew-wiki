@@ -5738,7 +5738,13 @@ function sanitizeScriptFields(s) {
   // shown as night falls and day breaks. Nothing set means no key.
   {
     const g = s.grimoire && typeof s.grimoire === 'object' ? s.grimoire : {}, out = {};
-    if (typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color)) out.color = g.color.toLowerCase();
+    // Typed fields only, never CSS: two colours, one of a few paper tints,
+    // and a tick to put the page's own background picture on the table.
+    for (const k of ['color', 'accent']) {
+      if (typeof g[k] === 'string' && /^#[0-9a-f]{6}$/i.test(g[k])) out[k] = g[k].toLowerCase();
+    }
+    if (['sea', 'rose', 'ash', 'moss'].includes(g.paper)) out.paper = g.paper;
+    if (g.bg === true) out.bg = true;
     for (const k of ['dusk', 'dawn']) {
       const t = typeof g[k] === 'string' ? g[k].replace(/\s+/g, ' ').trim().slice(0, 40) : '';
       if (t) out[k] = t;

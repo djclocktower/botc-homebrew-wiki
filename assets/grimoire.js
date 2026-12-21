@@ -216,7 +216,7 @@
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
         players: S.players.map(function (p) {
           return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '',
-            reminders: p.reminders.map(function (r) { return { k: r.k, role: r.role, name: r.name }; }),
+            reminders: p.reminders.map(function (r) { return r.until ? { k: r.k, role: r.role, name: r.name, until: r.until, at: r.at || 0 } : { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
         bluffs: S.bluffs.map(function (r) { return r ? r.id : ''; }),
@@ -261,7 +261,12 @@
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.claim = byId[p.claim && p.claim.id ? p.claim.id : p.claim] || null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
-        .map(function (r) { return keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k)); });
+        .map(function (r) {
+          var x = keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k));
+          // A reminder with an end: 'dusk' or 'dawn', and the phase it was placed in.
+          if (r.until === 'dusk' || r.until === 'dawn') { x.until = r.until; x.at = Math.floor(Number(r.at)) || 0; }
+          return x;
+        });
       q.isDead = !!p.isDead; q.isVoteless = !!p.isVoteless && q.isDead;
       return q;
     });
@@ -686,13 +691,43 @@
     img.src = src;
     return null;
   }
+  var PAPERS = { sea: 1, rose: 1, ash: 1, moss: 1 };
+  var plain = false;
+  try { plain = localStorage.getItem('botc_grimoire_plain') === '1'; } catch (e) {}
   function paintField() {
     var th = script.theme || {}, logo = logoSrc(script.logo);
     if (logo) logoSaysName(logo, script.name);   // settled before the logo is first shown
     // The owner's own choice for the table (publish-script, "On the Grimoire") comes first.
-    var c = real(hexHSL((script.look || {}).color)) || real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
+    var c = (plain ? null : real(hexHSL((script.look || {}).color))) || real(hexHSL(th.bgColor)) || logoHue(logoSrc(script.logo)) || real(hexHSL(th.accent)) || real(hexHSL(th.panel)) ||
       (script.kind === 'edition' ? hexHSL(EDITION_COLOUR[script.id]) : null) || hexHSL('#5b2a86');
-    $('gm-app').style.setProperty('--gm-field', 'hsl(' + Math.round(c.h) + ',' + Math.round(Math.min(c.s, 0.6) * 100) + '%,13%)');
+    var app = $('gm-app');
+    app.style.setProperty('--gm-field', 'hsl(' + Math.round(c.h) + ',' + Math.round(Math.min(c.s, 0.6) * 100) + '%,13%)');
+    /* The rest of the script's own look (publish-script, "On the Grimoire"):
+       an accent for the table's gold, a tint for the tokens' paper, and the
+       page's background picture under a dark veil. Typed values only, and
+       each is bounded here so nothing a script sets can cost legibility:
+       the accent is lifted until it reads on the dark field, the tints are
+       four pale ones, the picture is always veiled. "Plain table" (menu)
+       switches all of it off on this device. */
+    var lk = plain ? {} : (script.look || {}), ac = real(hexHSL(lk.accent));
+    ['--gm-hi', '--gm-line', '--gm-plateline'].forEach(function (v) { app.style.removeProperty(v); });
+    if (ac) {
+      var hs = Math.round(ac.h) + ',' + Math.round(Math.min(ac.s, 0.75) * 100) + '%,' + Math.round(Math.max(ac.l, 0.68) * 100) + '%';
+      app.style.setProperty('--gm-hi', 'hsl(' + hs + ')');
+      app.style.setProperty('--gm-line', 'hsla(' + hs + ',.35)');
+      app.style.setProperty('--gm-plateline', 'hsla(' + hs + ',.5)');
+    }
+    if (PAPERS[lk.paper]) app.dataset.paper = lk.paper; else delete app.dataset.paper;
+    var pic = lk.bg ? logoSrc((script.theme || {}).background) : '';
+    if (pic && !FAILED[pic]) {
+      if (app.dataset.pic !== pic) {
+        // Decoded first, so the table never shows a half-loaded picture; one that fails is not asked for again.
+        var im = new Image();
+        im.onload = function () { if ((script.look || {}).bg && !plain) { app.style.setProperty('--gm-pic', 'url("' + pic.replace(/["\\]/g, '') + '")'); app.dataset.pic = pic; app.classList.add('gm-haspic'); } };
+        im.onerror = function () { FAILED[pic] = true; };
+        im.src = pic;
+      }
+    } else { app.classList.remove('gm-haspic'); delete app.dataset.pic; app.style.removeProperty('--gm-pic'); }
   }
   /* Does the logo say the name? A lettered logo stands in for the script's
      name; a picture needs the name under it. Two tests: a text reader
@@ -884,7 +919,8 @@
     if (pending && !S.players[pending.from]) pending = null;
     if (pending) {
       var who = '<b data-user-content>' + esc(S.players[pending.from].name) + '</b>';
-      return { busy: true, key: 'p' + pending.kind + pending.from + (pending.left || ''), html: '<p class="gm-prompt">' + (pending.kind === 'give' ? 'Who does ' + who + ' pick? <span data-user-content>' + esc(pending.name) + '</span>' + (pending.left > 1 ? ' (' + pending.left + ' left)' : '')
+      return { busy: true, key: 'p' + pending.kind + pending.from + (pending.left || ''), html: '<p class="gm-prompt">' + (pending.kind === 'give' ? 'Who does ' + who + ' pick? <span data-user-content>' + esc(pending.name) + '</span>' + (pending.left > 1 ? ' (' + pending.left + ' left)' : '') +
+          (pending.say ? '<br><span class="gm-say" data-user-content>' + esc(pending.say) + '</span>' : '')
         : pending.kind === 'nominate' ? 'Who does ' + who + ' nominate?'
         : pending.kind === 'move' ? 'Move ' + who + ' to which seat?' : 'Swap ' + who + ' with whom?') + '</p>' +
         (pending.kind === 'nominate' && today('ak', S.players[pending.from].k) ? '<p class="gm-aside">Has already nominated today.</p>' : '') +
@@ -1230,6 +1266,7 @@
       centreRO.observe(ce);
     }
     fresh = fresh.concat(drawHands());
+    drawLinks();
     $('gm-app').classList.toggle('gm-night', S.isNight);
     $('gm-app').classList.toggle('gm-aim', !!pending || !!S.nomination);
     $('gm-app').classList.toggle('gm-choose', !!pending);
@@ -1335,6 +1372,45 @@
      their own (#gm-hands) so the panel can be measured before they are
      placed, and they turn the short way round to each new seat. */
   var handDeg = {};
+  /* Who affects whom: a thin line from the seat holding a character to
+     each seat holding one of its reminders, ending in a dot. Off unless
+     asked for: pointing at a seat shows that seat's lines, and "Show
+     effect lines" (menu) shows them all. Never in the Town Square,
+     never during a vote. Under the tokens, and it takes no clicks. */
+  var links = false, linkSeat = -1;
+  try { links = localStorage.getItem('botc_grimoire_links') === '1'; } catch (e) {}
+  function linkPairs() {
+    var out = [];
+    S.players.forEach(function (p, j) {
+      var seen = {};
+      p.reminders.forEach(function (r) {
+        if (!byId[r.role] || seen[r.role]) return;
+        seen[r.role] = true;
+        S.players.forEach(function (q, i) { if (i !== j && q.role && q.role.id === r.role) out.push([i, j]); });
+      });
+    });
+    return out;
+  }
+  function drawLinks() {
+    var layer = $('gm-links');
+    if (!layer) return;
+    var html = '';
+    if (!S.isPublic && !S.nomination && (links || linkSeat >= 0) && geo.d) {
+      linkPairs().forEach(function (pr) {
+        var near = pr[0] === linkSeat || pr[1] === linkSeat;
+        if (!links && !near) return;
+        var a = seatXY(pr[0]), b = seatXY(pr[1]);
+        var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1, r = geo.d / 2 + 4;
+        if (len < r * 2 + 6) return;
+        var x1 = a.x + dx / len * r, y1 = a.y + dy / len * r, x2 = b.x - dx / len * r, y2 = b.y - dy / len * r;
+        // A slight bow towards the middle, so two lines along one edge part.
+        var mx = (x1 + x2) / 2 + (geo.cx - (x1 + x2) / 2) * 0.12, my = (y1 + y2) / 2 + (geo.cy - (y1 + y2) / 2) * 0.12;
+        html += '<path' + (near ? ' class="near"' : '') + ' d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"/>' +
+          '<circle' + (near ? ' class="near"' : '') + ' cx="' + x2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="3"/>';
+      });
+    }
+    if (layer.innerHTML !== html) layer.innerHTML = html;
+  }
   function drawHands() {
     var layer = $('gm-hands'), hands = '';
     if (S.nomination && S.players.length) {
@@ -1661,6 +1737,12 @@
   // What a player says they are: the Storyteller's own record, never shown
   // in the Town Square.
   var claiming = false;
+  // One of a character's steps: the next taps on seats place its reminder.
+  function giveStep(k) {
+    var p = S.players[target], g = H && p && p.role ? H.picks(p.role)[k] : null;
+    closeModal();
+    if (g) { pending = { kind: 'give', from: target, role: p.role.id, name: g.reminder, left: g.n, until: g.until, say: g.prompt }; changed(); }
+  }
   function openClaim(index) {
     target = index; claiming = true;
     var now = S.players[index].claim || null;
@@ -1699,7 +1781,7 @@
   function openSeat(index) {
     target = index;
     var p = S.players[index], grim = !S.isPublic, it = menuItem, many = S.players.length > 1;
-    var give = grim && H && p.role ? H.pick(p.role) : null;
+    var give = grim && H && p.role ? H.picks(p.role) : [];
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
@@ -1709,7 +1791,8 @@
     openModal(p.name, who + menuGroups([
       [grim ? it('m-role', 'role', p.role ? 'Change character' : 'Choose a character') : '', grim && p.role ? it('m-show', 'show', 'Show ' + esc(p.role.name)) : '',
         grim && p.role ? it('m-about', 'script', 'About ' + esc(p.role.name)) : '',
-        give ? it('m-give', 'rem', 'Pick ' + give.n + (give.n === 1 ? ' player: ' : ' players: ') + '<span data-user-content>' + esc(give.reminder) + '</span>') : '',
+        give.map(function (g, k) { return it('m-give' + k, 'rem', 'Pick ' + g.n + (g.n === 1 ? ' player: ' : ' players: ') + '<span data-user-content>' + esc(g.reminder) + '</span>' +
+          (g.until ? '<small> until ' + g.until + '</small>' : '')); }).join(''),
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-claim', 'pronouns', p.claim ? 'Change the claim' : 'Record a claim') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
@@ -1991,6 +2074,19 @@
     closeModal();
     setTimeout(function () { window.print(); }, 350);
   }
+  /* Reminders with an end ("until dusk"): the phase count they are measured
+     in, and the offer to take off the ones whose time is up. Only an offer,
+     only in the Grimoire view; "Keep them" leaves the table as it is. */
+  function phaseNo() { return S.day * 2 + (S.isNight ? 0 : 1); }
+  function timeUp() { return H ? H.ending(S.players, S.isNight ? 'dusk' : 'dawn', phaseNo()) : []; }
+  function openEnding() {
+    var up = timeUp();
+    if (!up.length || S.isPublic || $('gm-modal')) return;
+    openModal('Ending now', '<ul class="gm-log">' + up.map(function (e) {
+      var p = S.players[e.seat], r = p.reminders.filter(function (x) { return x.k === e.k; })[0];
+      return '<li><b data-user-content>' + esc(r.name) + '</b> on <b data-user-content>' + esc(p.name) + '</b></li>';
+    }).join('') + '</ul><div class="gm-ask">' + btn('x-endrem', 'Take them off', 'gm-gold') + btn('close', 'Keep them') + '</div>', 'gm-narrow');
+  }
   function logGroups() {
     var out = [];
     S.log.forEach(function (e) {
@@ -2013,10 +2109,11 @@
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
+        !S.isPublic && hasRoles() ? it('x-links', 'swap', links ? 'Hide effect lines' : 'Show effect lines') : '',
         S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file'), it('x-shelf', 'save', 'Saved games'), script.roles.length ? it('x-print', 'script', 'Print the sheets') : ''],
-      [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
+      [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), script.look ? it('x-plain', 'focus', plain ? 'Use the script\'s look' : 'Plain table') : '', fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
       [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
@@ -2108,8 +2205,10 @@
       pending = null;
       if (kind === 'give') {
         // One reminder a tap, until every player the character picks has one.
-        S.players[i].reminders.push(newReminder(pending0.role, pending0.name));
-        if (pending0.left > 1) pending = { kind: 'give', from: from, role: pending0.role, name: pending0.name, left: pending0.left - 1 };
+        var given = newReminder(pending0.role, pending0.name);
+        if (pending0.until) { given.until = pending0.until; given.at = phaseNo(); }
+        S.players[i].reminders.push(given);
+        if (pending0.left > 1) pending = Object.assign({}, pending0, { left: pending0.left - 1 });
         return changed();
       }
       if (from === i && kind !== 'nominate') return changed();
@@ -2246,6 +2345,7 @@
       if (S.players.length) stamp();
       if (S.isNight) S.isNight = false; else { S.day++; S.isNight = true; }
       ticks = {}; changed(); phaseCard();
+      if (!S.isPublic && timeUp().length) setTimeout(openEnding, 1200);
     },
     phaseback: function () {
       if (S.isNight) { S.isNight = false; S.day--; } else if (S.day) S.isNight = true;
@@ -2305,11 +2405,8 @@
     'm-move': function () { closeModal(); pending = { kind: 'move', from: target }; changed(); },
     'm-swap': function () { closeModal(); pending = { kind: 'swap', from: target }; changed(); },
     'm-claim': function () { openClaim(target); },
-    'm-give': function () {
-      var p = S.players[target], g = H && p.role ? H.pick(p.role) : null;
-      closeModal();
-      if (g) { pending = { kind: 'give', from: target, role: p.role.id, name: g.reminder, left: g.n }; changed(); }
-    },
+    'm-give0': function () { giveStep(0); }, 'm-give1': function () { giveStep(1); }, 'm-give2': function () { giveStep(2); },
+
     'm-note': function () {
       var p = S.players[target];
       askLong('Note on ' + p.name, p.note).then(function (text) { if (text !== null) { p.note = text.slice(0, NOTE_MAX); changed(); } });
@@ -2328,6 +2425,16 @@
     'c-back': function () { openCard(); },
     'x-keys': function () { openKeys(); },
     'x-focus': function () { closeModal(); setFocus(!focus); },
+    'x-plain': function () {
+      plain = !plain; closeModal();
+      try { if (plain) localStorage.setItem('botc_grimoire_plain', '1'); else localStorage.removeItem('botc_grimoire_plain'); } catch (e) {}
+      draw();
+    },
+    'x-links': function () {
+      links = !links; closeModal();
+      try { if (links) localStorage.setItem('botc_grimoire_links', '1'); else localStorage.removeItem('botc_grimoire_links'); } catch (e) {}
+      drawLinks();
+    },
     'm-rename': function () {
       var p = S.players[target];
       ask('Player name', p.name).then(function (name) { if (name) { p.name = name; changed(); } });
@@ -2342,6 +2449,13 @@
     },
     'x-log': function () { openHistory(); },
     'x-gamelog': function () { openLog(); },
+    'x-endrem': function () {
+      timeUp().forEach(function (e) {
+        var p = S.players[e.seat];
+        p.reminders = p.reminders.filter(function (x) { return x.k !== e.k; });
+      });
+      closeModal(); changed();
+    },
     'x-shelf': function () { openShelf(); },
     'x-print': function () { printSheets(); },
     'x-keep': function () {
@@ -2491,7 +2605,7 @@
     var app = $('gm-app'), old = app.querySelector('.gm-phasecard');
     if (old) old.remove();
     if (!moving()) return;
-    var said = String((script.look || {})[S.isNight ? 'dusk' : 'dawn'] || '').slice(0, 40);
+    var said = plain ? '' : String((script.look || {})[S.isNight ? 'dusk' : 'dawn'] || '').slice(0, 40);
     var el = document.createElement('div');
     el.className = 'gm-phasecard';
     el.setAttribute('aria-hidden', 'true');
@@ -2527,6 +2641,8 @@
     if (id !== hoverRole) { hoverRole = id; drawBoard(); }
     var el = e.target.closest ? e.target.closest('#gm-board .gm-seat, #gm-board .gm-rem') : null;
     var i = el ? +el.dataset.i : -1;
+    var st = e.target.closest ? e.target.closest('#gm-board .gm-seat') : null, si = st ? +st.dataset.i : -1;
+    if (si !== linkSeat) { linkSeat = si; drawLinks(); }
     clearTimeout(hotTimer);
     if (i === hot) return;
     if (i < 0) { hotTimer = setTimeout(function () { hot = -1; showHot(); }, 450); return; }

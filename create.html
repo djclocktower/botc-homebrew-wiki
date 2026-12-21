@@ -394,12 +394,8 @@
 
       <fieldset>
         <legend>On the Grimoire</legend>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-          <label for="gpN" style="margin:0">The Storyteller picks</label>
-          <select id="gpN" style="width:auto"><option value="0">nobody</option><option value="1">1 player</option><option value="2">2 players</option><option value="3">3 players</option></select>
-          <label for="gpReminder" style="margin:0">who get</label>
-          <input type="text" id="gpReminder" maxlength="40" placeholder="a reminder, e.g. Poisoned" style="flex:1;min-width:150px">
-        </div>
+        <div id="grimsteps"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="addgrimstep">+ Add a step</button>
       </fieldset>
 
       <!-- night order & tokens for JSON -->
@@ -531,6 +527,7 @@
   <!-- "acts directly after" search over the official night order -->
   <script src="assets/night-order-picker.js"></script>
   <script src="assets/special-editor.js"></script>
+  <script src="assets/grim-editor.js"></script>
   <script src="assets/creators.js"></script>
   <script src="assets/render-wiki.js"></script>
   <script src="assets/reader.js"></script>
@@ -792,6 +789,7 @@
     // Special properties (assets/special-editor.js): the official schema's
     // per-character behaviour flags. Shared with edit.html.
     var specialUI = window.SpecialEditor.mount($('specials'), $('addspecial'), { onChange: update });
+    var grimUI = window.GrimEditor ? window.GrimEditor.mount($('grimsteps'), $('addgrimstep'), { onChange: update }) : null;
 
     // Related pages (assets/related-editor.js): the ribbon cards after the
     // Summary. Shared with edit.html.
@@ -934,7 +932,7 @@
     function schedule() { clearTimeout(deb); deb = setTimeout(update, 250); }
     ['name','team','creator','ability','lede','bullets','howto','callout','examples','tips',
      'quote','appears','tags','typeName','exportTeam','pronunciation','ipa','respelling','translatedBy','iconBy','iconByLabel','edition','firstNight','otherNight','fnReminder','onReminder',
-     'reminders','remindersGlobal','setup','bluffing','fighting','jinxDisplay','customJson','hideSnapshot','hideCopyLink','gpN','gpReminder'].forEach(function (id) {
+     'reminders','remindersGlobal','setup','bluffing','fighting','jinxDisplay','customJson','hideSnapshot','hideCopyLink'].forEach(function (id) {
       $(id).addEventListener('input', schedule); $(id).addEventListener('change', schedule);
     });
 
@@ -1118,7 +1116,7 @@
        range; the Worker clamps it again on save. */
     // On the Grimoire: who the Storyteller picks when this character acts.
     function grimPickSetting() {
-      return window.grimPickValue ? window.grimPickValue({ n: $('gpN').value, reminder: $('gpReminder').value }) : null;
+      return grimUI ? grimUI.gather() : null;
     }
     function artScaleSetting() {
       if (!$('artScaleOn').checked) return 0;
