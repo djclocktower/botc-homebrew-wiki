@@ -215,7 +215,7 @@
         v: 1,
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
         players: S.players.map(function (p) {
-          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '',
+          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '', cause: p.cause ? p.cause.id : '',
             reminders: p.reminders.map(function (r) { return r.until ? { k: r.k, role: r.role, name: r.name, until: r.until, at: r.at || 0 } : { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
@@ -260,6 +260,7 @@
       q.note = String(p.note || '').slice(0, NOTE_MAX);
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.claim = byId[p.claim && p.claim.id ? p.claim.id : p.claim] || null;
+      q.cause = p.isDead ? byId[p.cause && p.cause.id ? p.cause.id : p.cause] || null : null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
         .map(function (r) {
           var x = keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k));
@@ -304,6 +305,7 @@
         note(p.name + ' was executed.');
       } else note(p.name + ' died.');
     } else if (!p.isDead && was) {
+      p.cause = null;
       if (S.exec && S.exec.k === p.k && S.exec.day === S.day) S.exec = null;
       note(p.name + ' is alive again.');
     } else if (p.isVoteless && !ghost) note(p.name + ' used their last vote.');
@@ -546,7 +548,7 @@
     } catch (e) { return null; }
   }
   // Where the drawing goes: on a token, a box above the name; elsewhere, the middle.
-  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { x: 50, y: 40, w: 52, h: 44 }, 'gm-sicon': { w: 96, h: 96 } };
+  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { x: 50, y: 40, w: 52, h: 44 }, 'gm-sicon': { w: 96, h: 96 }, 'gm-cicon': { x: 50, y: 50, w: 74, h: 74 } };
   function fitStyle(f, cls) {
     var s = SPOT[cls];
     if (!f || !s) return '';
@@ -1040,7 +1042,8 @@
         '<button type="button" class="gm-shroud" data-act="shroud" data-i="' + i + '" aria-label="' +
         (p.isDead ? (S.isPublic && !p.isVoteless ? 'Vote token used' : 'Bring back to life') : 'Mark as dead') + '" title="' +
         (p.isDead ? (p.isVoteless ? 'dead without vote' : 'dead with vote') : 'Mark as dead') + '"><i></i>' +
-        (p.isDead && !p.isVoteless ? '<b></b>' : '') + '</button>' +
+        (p.isDead && !p.isVoteless ? '<b></b>' : '') +
+        (grim && causes && p.isDead && p.cause ? '<em class="gm-cause" data-key="cause" title="Died to the ' + esc(p.cause.name) + '">' + iconImg(p.cause, 'gm-cicon') + '</em>' : '') + '</button>' +
         (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" data-key="n1" title="First night">' + n.first + '</span>' : '') +
         (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" data-key="n2" title="Other nights">' + n.other + '</span>' : '') +
         '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '" aria-label="Rename ' + esc(p.name) + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
@@ -1760,14 +1763,26 @@
     if (g) { pending = { kind: 'give', from: target, role: p.role.id, name: g.reminder, left: g.n, until: g.until, say: g.prompt }; changed(); }
   }
   function openClaim(index) {
-    target = index; claiming = true;
+    target = index; claiming = true; causing = false;
     var now = S.players[index].claim || null;
     openPicker(S.players[index].name + ' claims to be', [{ label: 'Characters', items: script.roles }, { label: 'Other Travellers', items: otherTravellers }],
       function (r) { return pickHTML(r, 'setrole', r === now); }, roleText,
       now ? '<p class="gm-foot">' + btn('setrole', 'No claim', '', ' data-id=""') + '</p>' : '');
   }
+  /* What killed a player, when an ability did: the Storyteller's own mark,
+     drawn as that character's icon on top of the shroud (Grimoire view only).
+     Help only: nothing sets it but the Storyteller, and the menu can hide it. */
+  var causing = false, causes = true;
+  try { causes = localStorage.getItem('botc_grimoire_causes') !== '0'; } catch (e) {}
+  function openCause(index) {
+    target = index; claiming = false; causing = true;
+    var now = S.players[index].cause || null, play = inPlay();
+    openPicker(S.players[index].name + ' died to', [{ label: 'In play', items: play }, { label: 'All characters', items: script.roles.concat(script.fabled) }],
+      function (r) { return pickHTML(r, 'setrole', r === now); }, roleText,
+      now ? '<p class="gm-foot">' + btn('setrole', 'No cause', '', ' data-id=""') + '</p>' : '');
+  }
   function openRolePicker(index) {
-    target = index; claiming = false;
+    target = index; claiming = false; causing = false;
     if (pass) pass.pick = -1;
     var roles = script.roles;
     // RoleModal.vue: a bluff is never a character a player already holds.
@@ -1801,6 +1816,7 @@
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
+    if (grim && p.cause) who += '<p class="gm-claim">Died to the <b data-user-content>' + esc(p.cause.name) + '</b>.</p>';
     if (grim && p.claim) who += '<p class="gm-claim">Claims to be the <b data-user-content>' + esc(p.claim.name) + '</b>' + (p.role && p.claim !== p.role ? '' : p.role ? ' (true)' : '') + '.</p>';
     if (grim && p.note) who += '<p class="gm-note" data-user-content>' + esc(p.note) + '</p>';
     if (grim) who += hintHTML(index);
@@ -1812,6 +1828,7 @@
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-claim', 'pronouns', p.claim ? 'Change the claim' : 'Record a claim') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
+        grim && p.isDead ? it('m-cause', 'dead', p.cause ? 'Change the cause of death' : 'Cause of death') : '',
         p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
         !S.nomination && many ? it('m-nominate', 'nominate', 'Nominate') : ''],
       [it('m-rename', 'name', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
@@ -2183,6 +2200,7 @@
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
         !S.isPublic && hasRoles() ? it('x-links', 'swap', 'Effect lines: ' + (linksOff ? 'off' : links ? 'always' : 'on hover')) : '',
+        !S.isPublic && S.players.some(function (q) { return q.cause; }) ? it('x-causes', 'dead', 'Causes of death: ' + (causes ? 'shown' : 'hidden')) : '',
         S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file'), it('x-shelf', 'save', 'Saved games'), script.roles.length ? it('x-print', 'script', 'Print the sheets') : ''],
@@ -2248,6 +2266,7 @@
       var bits = [p.isDead ? (p.isVoteless ? 'dead, no vote' : 'dead, has vote') : 'alive'];
       if (grim && p.role) bits.unshift(p.role.name);
       if (grim && p.reminders.length) bits.push(p.reminders.map(function (r) { return r.name; }).join(', '));
+      if (grim && p.cause) bits.push('died to the ' + p.cause.name);
       if (grim && p.claim) bits.push('claims ' + p.claim.name);
       if (grim && p.note) bits.push('note: ' + p.note.replace(/\s+/g, ' '));
       lines.push((i + 1) + '. ' + p.name + (S.marked === i ? ' [marked]' : '') + ' (' + bits.join('; ') + ')');
@@ -2368,6 +2387,7 @@
     setrole: function (el) {
       var role = byId[el.dataset.id] || null;
       if (pass && pass.pick >= 0) { if (role) pass.as[S.players[pass.pick].k] = role; pass.pick = -1; return openPassPrep(); }
+      if (causing && target >= 0) { causing = false; S.players[target].cause = role; closeModal(); return changed(); }
       if (claiming && target >= 0) { claiming = false; S.players[target].claim = role; closeModal(); return changed(); }
       if (target < 0) S.bluffs[-target - 1] = role; else S.players[target].role = role;
       closeModal(); changed();
@@ -2477,6 +2497,12 @@
     clearlog: function () { S.history = []; closeModal(); changed(); },
     'm-role': function () { openRolePicker(target); },
     'm-rem': function () { openReminders(target); },
+    'm-cause': function () { openCause(target); },
+    'x-causes': function () {
+      causes = !causes;
+      try { if (causes) localStorage.removeItem('botc_grimoire_causes'); else localStorage.setItem('botc_grimoire_causes', '0'); } catch (e) {}
+      draw(); openMore();
+    },
     'm-dead': function () {
       setStatus(target, false);
       closeModal(); changed();

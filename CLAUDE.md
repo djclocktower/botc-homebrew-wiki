@@ -4063,6 +4063,13 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   step. A new script, an opened file or "Clear all" empties the list.
 - **Fortune Teller hint**: who reads as the Demon, the Demon and whoever
   holds a "Red herring" reminder, with a Recluse noted.
+- **Cause of death** (`p.cause`, a character; seat menu of a dead player:
+  "Cause of death", `openCause()`): when an ability killed a player, that
+  character's icon is drawn as a small reminder on top of the shroud
+  (`.gm-cause`), Grimoire view only, and named in the seat's menu and in
+  "Copy the Grimoire as text". Only the Storyteller sets it; a revival
+  clears it. "Causes of death: shown / hidden" in the menu (once one is
+  set; localStorage `botc_grimoire_causes` `0` hides them).
 - **Effect lines** (`drawLinks()`, the `#gm-links` SVG under the tokens):
   a thin line from the seat holding a character to each seat holding one
   of its reminders. Off unless asked for (the owner's condition: clean):

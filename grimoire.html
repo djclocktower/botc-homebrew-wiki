@@ -178,6 +178,11 @@
 .gm-shroud:hover i, .gm-shroud:focus-visible i { opacity: .35; }
 .gm-seat.dead .gm-shroud i { opacity: 1; }
 .gm-shroud b { position: absolute; left: 50%; top: 50%; pointer-events: none; width: 40%; aspect-ratio: 1; margin-left: -20%; border-radius: 50%; background: var(--gm-parch); box-shadow: 0 0 0 2px var(--gm-bronze), 0 1px 3px var(--gm-shade); }
+.gm-cause {
+  position: absolute; left: 50%; top: -16%; width: 96%; aspect-ratio: 1; margin-left: -48%; border-radius: 50%; overflow: hidden; pointer-events: none;
+  background: url('assets/grimoire/reminder-v2.webp') center / 100% 100% no-repeat; filter: drop-shadow(0 2px 2px var(--gm-shade));
+}
+.gm-cicon { position: absolute; left: 13%; top: 13%; width: 74%; height: 74%; object-fit: contain; display: block; }
 .gm-badge {
   position: absolute; width: 30%; height: 30%; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   pointer-events: none; color: var(--gm-white); z-index: 3;
@@ -684,6 +689,7 @@ body.gm-focus .gm-app { height: 100svh; }
 @keyframes gm-bump { from { scale: 1.5; } to { scale: 1; } }
 .gm-badge { animation: gm-pop .4s cubic-bezier(.2,.7,.3,1) backwards; }
 .gm-n { animation: gm-pop .4s .1s cubic-bezier(.2,.7,.3,1) backwards; }
+.gm-cause { animation: gm-pop .35s cubic-bezier(.2,.7,.3,1) backwards; }
 .gm-shroud b { animation: gm-pop .35s cubic-bezier(.2,.7,.3,1) backwards; }
 .gm-big { animation: gm-bump .35s cubic-bezier(.2,.7,.3,1); display: inline-block; }
 .gm-pname { animation: gm-slide .35s ease-out; }
