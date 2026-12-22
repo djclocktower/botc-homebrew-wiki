@@ -7615,16 +7615,59 @@ async function badgeAdminList(env, username) {
     }))
   };
 }
-// Told in their wiki inbox, the way a comment is. Not on a block list's say:
-// this is the wiki speaking, not the admin.
-async function notifyBadge(env, fromId, userId, text) {
-  if (fromId == null || Number(userId) === Number(fromId)) return false;
+/* Tell people about badges in their wiki inbox, ONE message each however many
+   there are. No block list applies: this is the wiki speaking. `people`
+   is [{id, username, got: [{name, level (1-3), reason, hidden}]}]. A badge
+   message they have not opened yet is replaced by one listing its badges and
+   the new ones, so several earned across a day still take one place in the
+   inbox. The lists are read back off that message (badgeMessage writes it). */
+const BADGE_MSG_RE = /^You have (?:a|\d+) new badges?\.\n\n/;
+function badgeMessage(got, link) {
+  const many = got.length > 1;
+  const lines = [...BADGE_LEVELS].reverse().map(l => [l, got.filter(g => BADGE_LEVELS[g.level - 1] === l).map(g => g.name)])
+    .filter(([, names]) => names.length).map(([l, names]) => l[0].toUpperCase() + l.slice(1) + ': ' + names.join(', '));
+  const notes = got.filter(g => g.reason).map(g => g.name + ': \u201c' + g.reason + '\u201d');
+  return ['You have ' + (many ? got.length + ' new badges.' : 'a new badge.'), lines.join('\n'), notes.join('\n'),
+    link ? 'See ' + (many ? 'them' : 'it') + ' on your profile: ' + link : ''].filter(Boolean).join('\n\n');
+}
+function readBadgeMessage(body) {
+  const got = [];
+  for (const line of body.split('\n')) {
+    const m = /^(Bronze|Silver|Gold): (.+)$/.exec(line);
+    if (m) m[2].split(', ').forEach(name => got.push({ name, level: BADGE_LEVELS.indexOf(m[1].toLowerCase()) + 1 }));
+    const note = /^(.+?): \u201c(.*)\u201d$/.exec(line);
+    const g = note && got.find(x => x.name === note[1]);
+    if (g) g.reason = note[2];
+  }
+  return got;
+}
+async function tellBadges(env, fromId, people) {
+  const to = people.filter(p => fromId != null && Number(p.id) !== Number(fromId) && p.got.length);
+  if (!to.length) return 0;
+  let told = 0;
   try {
     await ensureDmTables(env);
-    await env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)')
-      .bind(fromId, userId, text).run();
-    return true;
-  } catch { return false; /* the badge is given either way */ }
+    const unread = new Map();
+    for (const m of (await env.DB.prepare(
+      `SELECT id, recipient_id, body FROM dms WHERE sender_id=? AND read_at IS NULL AND sender_deleted=1 AND recipient_deleted=0
+         AND body LIKE 'You have % new badge%' ORDER BY id`).bind(fromId).all()).results || []) {
+      if (BADGE_MSG_RE.test(m.body)) unread.set(Number(m.recipient_id), m);
+    }
+    for (let i = 0; i < to.length; i += 25) {
+      const part = to.slice(i, i + 25);
+      await env.DB.batch(part.flatMap(p => {
+        const old = unread.get(Number(p.id));
+        const before = old ? readBadgeMessage(old.body).filter(g => !p.got.some(n => n.name === g.name)) : [];
+        const link = p.got.some(g => !g.hidden) || (old && old.body.includes('on your profile: '))
+          ? canonicalOrigin(env) + '/u/' + encodeURIComponent(p.username) : '';
+        const send = env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)')
+          .bind(fromId, p.id, badgeMessage([...before, ...p.got], link));
+        return old ? [env.DB.prepare('DELETE FROM dms WHERE id=? AND read_at IS NULL').bind(old.id), send] : [send];
+      }));
+      told += part.length;
+    }
+  } catch (e) { console.error('badge messages', (e && e.message) || e); /* the badges are given either way */ }
+  return told;
 }
 async function badgesLaunched(env) {
   return !!(await env.DB.prepare("SELECT 1 AS x FROM settings WHERE key='badges_launched'").first());
@@ -7635,14 +7678,14 @@ function isFancyScript(theme, slug) {
   return !!t && (PageRender.ownsColours(t) || ['font', 'bodyFont', 'gFont', 'gBodyFont', 'background'].some(k => t[k]));
 }
 /* Give everybody (or one account) the automatic badges they have earned.
-   A level only ever goes up, and one an admin took away stays away. Until the
-   first pass over everybody has finished nobody is messaged: that pass hands
-   out years of badges at once. `dryRun` only counts. */
+   A level only ever goes up, and one an admin took away stays away. A save
+   before the first pass over everybody messages nobody; that pass sends each
+   person one message with all of theirs. `dryRun` only counts. */
 async function awardBadges(env, { userId = null, only = null, dryRun = false } = {}) {
   await ensureBadgeTables(env);
   const [rows, held, users, launched] = await Promise.all([
     env.DB.prepare('SELECT id, name, bronze, silver, gold FROM badges').all(),
-    env.DB.prepare('SELECT user_id, badge_id, level FROM badge_awards' + (userId == null ? '' : ' WHERE user_id=?')).bind(...(userId == null ? [] : [userId])).all(),
+    env.DB.prepare('SELECT user_id, badge_id, level, hidden FROM badge_awards' + (userId == null ? '' : ' WHERE user_id=?')).bind(...(userId == null ? [] : [userId])).all(),
     env.DB.prepare('SELECT * FROM users' + (userId == null ? '' : ' WHERE id=?')).bind(...(userId == null ? [] : [userId])).all(),
     badgesLaunched(env)
   ]);
@@ -7691,13 +7734,21 @@ async function awardBadges(env, { userId = null, only = null, dryRun = false } =
     part.forEach((g, k) => { if (res[k].meta.changes) earned.set(g.id, (earned.get(g.id) || []).concat(g)); });
   }
   if (earned.size) await bumpContentVersion(env, 'badge');
-  if (launched && earned.size) {
+  // The first pass over everybody lists all they have, what a save gave them
+  // while nobody was being told included.
+  const first = userId == null && !launched;
+  if (first) for (const h of held.results || []) {
+    const b = h.level > 0 && people.has(Number(h.user_id)) && badges.find(x => x.id === h.badge_id);
+    const list = b && (earned.get(Number(h.user_id)) || []);
+    if (b && !list.some(g => g.badge.id === b.id)) earned.set(Number(h.user_id), list.concat({ id: Number(h.user_id), badge: b, level: h.level }));
+  }
+  if ((launched || first) && earned.size) {
+    const hidden = new Set((held.results || []).filter(h => h.hidden).map(h => h.user_id + ' ' + h.badge_id));
     const from = await env.DB.prepare('SELECT id FROM users WHERE is_admin=1 ORDER BY id LIMIT 1').first();
-    for (const [id, list] of earned) {
-      const names = list.map(g => g.badge.name + (Object.values(autoBadge(g.badge.id).steps).length > 1 ? ' (' + BADGE_LEVELS[g.level - 1] + ')' : ''));
-      await notifyBadge(env, from && from.id, id, 'You earned ' + (names.length === 1 ? 'the ' + names[0] + ' badge.' : names.length + ' badges: ' + names.join(', ') + '.') +
-        '\n\nSee ' + (names.length === 1 ? 'it' : 'them') + ' on your profile: ' + canonicalOrigin(env) + '/u/' + encodeURIComponent(people.get(id).username));
-    }
+    await tellBadges(env, from && from.id, [...earned].map(([id, list]) => ({
+      id, username: people.get(id).username,
+      got: list.map(g => ({ name: g.badge.name, level: g.level, hidden: hidden.has(id + ' ' + g.badge.id) }))
+    })));
   }
   if (userId == null && !launched) {
     await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('badges_launched', datetime('now'))").run();
@@ -17728,14 +17779,10 @@ const app = {
                awarded_at=CASE WHEN level=excluded.level THEN awarded_at ELSE excluded.awarded_at END, level=excluded.level`
           ).bind(u.id, id, level, reason).run();
           await bumpContentVersion(env, 'badge');
-          const word = BADGE_LEVELS[level - 1];
-          await logActivity(env, sess, 'badge-award', 'user', u.username, badge.name + ' (' + word + ')');
+          await logActivity(env, sess, 'badge-award', 'user', u.username, badge.name + ' (' + BADGE_LEVELS[level - 1] + ')');
           let notified = false;
           if (!had || level > had.level) {
-            notified = await notifyBadge(env, sess.userId, u.id,
-              (had ? 'Your ' + badge.name + ' badge is now ' + word + '.' : 'You were given the ' + badge.name + ' badge (' + word + ').') +
-              (reason ? '\n\n\u201c' + reason + '\u201d' : '') +
-              (had && had.hidden ? '' : '\n\nSee it on your profile: ' + url.origin + '/u/' + encodeURIComponent(u.username)));
+            notified = !!await tellBadges(env, sess.userId, [{ id: u.id, username: u.username, got: [{ name: badge.name, level, reason, hidden: !!(had && had.hidden) }] }]);
           }
           return done({ username: u.username, notified, had: had ? BADGE_LEVELS[had.level - 1] : null });
         }

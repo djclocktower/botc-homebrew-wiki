@@ -75,9 +75,8 @@ test('an award shows on the profile, a new level replaces it, and only a step up
   assert.equal((await shown())[0].reason, 'Drew more');
   assert.equal((await award({ level: 'silver' })).body.notified, false);
 
-  assert.equal(dms().length, 2);
-  assert.match(dms()[0].body, /given the Almanac badge \(bronze\)[^]*Drew things[^]*\/u\/member/);
-  assert.match(dms()[1].body, /Almanac badge is now gold/);
+  // The first was still unread, so the step up took its place.
+  assert.deepEqual(dms().map(d => d.body), ['You have a new badge.\n\nGold: Almanac\n\nAlmanac: \u201cDrew things\u201d\n\nSee it on your profile: https://botchomebrew.wiki/u/member']);
   assert.equal(dms()[0].recipient_id, 2); assert.equal(dms()[0].sender_deleted, 1);
 });
 
@@ -90,8 +89,9 @@ test('gold comes first, and taking one off leaves the rest', async t => {
 });
 
 test('a member hides their own badge and nobody else can', async t => {
-  const { award, call, shown, dms } = await setup(t);
+  const { f, award, call, shown, dms } = await setup(t);
   await award();
+  f.db.prepare("UPDATE dms SET read_at='2026-01-01'").run();
   assert.equal((await call('other', '/api/account/badges', { id: 'almanac', hidden: true })).status, 404);
   assert.equal((await shown()).length, 1);
   assert.equal((await call('member', '/api/account/badges', { id: 'almanac', hidden: true })).status, 200);
@@ -178,7 +178,7 @@ async function auto(t) {
   return { ...s, char, script, log, has, sweep };
 }
 
-test('the first hand-out counts everything, tells nobody, and a dry run writes nothing', async t => {
+test('the first hand-out counts everything, tells each person once, and a dry run writes nothing', async t => {
   const { char, script, log, has, sweep, dms, f } = await auto(t);
   for (let i = 0; i < 25; i++) char('done-' + i, 2, DONE);
   char('half', 2); char('hidden', 3, DONE, 'draft');
@@ -196,9 +196,12 @@ test('the first hand-out counts everything, tells nobody, and a dry run writes n
   assert.equal(res.status, 200); assert.equal(res.body.launched, true); assert.equal(res.body.given, dry.body.given);
   assert.deepEqual(has(2), { almanac: 2, 'town-square': 2, scriptwriter: 1, wordsmith: 3 });
   assert.deepEqual(has(3), { matchmaker: 1, scriptwriter: 1, showman: 1 });
-  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='dms'").get().n ? dms().length : 0, 0);
+  assert.deepEqual(dms().map(d => [d.recipient_id, d.body.split('\n\n').slice(0, 2).join('|')]).sort(), [
+    [2, 'You have 4 new badges.|Gold: Wordsmith\nSilver: Almanac, Town Square\nBronze: Scriptwriter'],
+    [3, 'You have 3 new badges.|Bronze: Scriptwriter, Showman, Matchmaker']]);
 
   assert.equal((await sweep(false)).body.given, 0);
+  assert.equal(dms().length, 2);
 });
 
 test('helping hand is somebody else\u2019s page, not one you made and handed over', async t => {
@@ -232,7 +235,7 @@ test('after the first hand-out a comment that earns one says so, once', async t 
   assert.deepEqual(has(2), { chatterbox: 1 });
   const told = dms().filter(d => d.recipient_id === 2);
   assert.equal(told.length, 1);
-  assert.match(told[0].body, /^You earned the Chatterbox \(bronze\) badge\.[^]*\/u\/member$/);
+  assert.match(told[0].body, /^You have a new badge\.\n\nBronze: Chatterbox\n\n[^]*\/u\/member$/);
 });
 
 test('one taken away is not handed back, and an earned one never goes down', async t => {
@@ -376,4 +379,33 @@ test('a badge added to the list later still arrives, and a deleted one does not 
   g.state.sessions.set('sess:admin', { userId: 1, username: 'admin', isAdmin: true });
   const res = await (await g.request('/api/admin/badges', { headers: { Cookie: 'botc_session=admin' } })).json();
   assert.ok(res.badges.some(b => b.id === 'gambler')); assert.ok(!res.badges.some(b => b.id === 'lost'));
+});
+
+test('several badges are one message: a save before launch, and an unread one that grows', async t => {
+  const { f, char, script, call, admin, sweep, dms, has } = await auto(t);
+  char('a', 3); script('a', 2);
+  for (let i = 0; i < 10; i++) await call('member', '/api/comments', { type: 'character', slug: 'a', body: 'Comment ' + i, agree: true });
+  await f.settle();
+  assert.deepEqual(has(2), { chatterbox: 1 });                       // given at once, in silence
+  const mine = () => dms().filter(d => d.recipient_id === 2 && /badge/.test(d.body)).map(d => d.body.split('\n\n').slice(0, -1).join('|'));
+  assert.deepEqual(mine(), []);
+  await sweep(false);
+  assert.equal(mine().length, 1);
+  assert.match(mine()[0], /^You have 2 new badges\.\|Bronze: /); assert.match(mine()[0], /Chatterbox/); assert.match(mine()[0], /Scriptwriter/);
+
+  script('b', 2); script('c', 2); await sweep(false);                 // a step up, still unread
+  await admin({ action: 'award', username: 'member', badge: 'founder', level: 'gold', reason: 'Day one' });
+  await admin({ action: 'award', username: 'member', badge: 'bug-hunter', level: 'bronze' });
+  assert.deepEqual(mine(), ['You have 4 new badges.|Gold: Founder\nSilver: Scriptwriter\nBronze: Chatterbox, Bug Hunter|Founder: \u201cDay one\u201d']);
+
+  f.db.prepare("UPDATE dms SET read_at='2026-01-01'").run();          // read: the next is its own
+  script('d', 2); script('e', 2); await sweep(false);
+  assert.equal(mine().length, 2); assert.equal(mine()[1], 'You have a new badge.|Gold: Scriptwriter');
+});
+
+test('a hand-out to a few hundred people is still one message each', async t => {
+  const { f, script, sweep, dms } = await auto(t);
+  for (let i = 10; i < 310; i++) { f.db.prepare("INSERT INTO users(id,username,password_hash) VALUES(?,?,'')").run(i, 'user' + i); script('s' + i, i); }
+  assert.equal((await sweep(false)).status, 200);
+  assert.equal(new Set(dms().map(d => d.recipient_id)).size, 300); assert.equal(dms().length, 300);
 });

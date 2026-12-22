@@ -4381,11 +4381,15 @@ only (never a credited name with no login) and that a member may hide one.
   other people's doings. A level only goes up, and stays when a page is
   deleted. **An admin's Remove on an automatic badge stores `level` 0**, so it
   is not handed back; every read filters `level > 0`.
-- **The first pass over everybody tells nobody** (`settings.badges_launched`
-  marks it done) and credits tags given before anybody counted
+- **One message per person, however many badges** (`tellBadges()`, the owner's
+  ask): a `dms` row listing them by level, from the first admin account (from
+  whoever gave it, for one given by hand). A badge message still unread is
+  replaced by one listing its badges and the new ones.
+- **The first pass over everybody** (`settings.badges_launched` marks it done)
+  sends each person one message with everything they have; until then a save
+  gives badges without a word. It also credits tags given before anybody counted
   (`backfillTaggers()`). The dashboard's "Give out the automatic badges" runs it
-  by hand, counts first; otherwise the first night does. After that an earned
-  badge sends the usual `dms` row, from the first admin account.
+  by hand, counts first; otherwise the first night does.
 - Regular, Gambler, Icon Smith, Lost and Nothing Left come from the reader's
   browser: `BotcData.badgeEvent(id)` -> `POST /api/badge-event`, signed in only,
   counted per account, never which pages were read. The browser stops

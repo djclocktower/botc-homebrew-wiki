@@ -213,7 +213,7 @@
         var t = res.body.tally.map(function (b) {
           return b.name + ': ' + LEVELS.filter(function (l) { return b[l]; }).map(function (l) { return b[l] + ' ' + l; }).join(', ');
         });
-        if (!confirm('Give ' + res.body.given + ' badges to ' + res.body.people + ' people?\n\n' + t.join('\n') + '\n\nNobody is messaged.')) return;
+        if (!confirm('Give ' + res.body.given + ' badges to ' + res.body.people + ' people?\n\n' + t.join('\n') + '\n\nEach person gets one message.')) return;
         send({ action: 'sweep', dryRun: false }, 'bdg-toast', btn, function (d) {
           say('bdg-toast', true, 'Gave ' + d.given + ' badges to ' + d.people + ' people.');
         });
