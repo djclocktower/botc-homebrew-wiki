@@ -42,6 +42,18 @@
   .profile-uname { font-size:.95rem; color:var(--fg-ece1c8-a75); margin:0 0 6px; }
   .profile-bio { font-size:.95rem; color:var(--fg-ece1c8-a90); max-width:60ch; margin:0 0 6px; white-space:pre-wrap; }
   .profile-joined { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0; }
+  /* Badges an admin gave them. A tap opens the picture large. */
+  .prof-badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px; }
+  .prof-badge { padding:0; border:0; background:none; cursor:pointer; line-height:0; -webkit-tap-highlight-color:transparent; }
+  .prof-badge img { width:92px; height:92px; }
+  .prof-badge:focus-visible { outline:2px solid var(--bd-ece1c8-a60); outline-offset:3px; }
+  .badge-box { box-sizing:border-box; width:min(360px, calc(100vw - 32px)); max-height:calc(100vh - 32px); padding:20px; border:1px solid var(--bd-cdbfa0); background:var(--bg-fffdf8) var(--tex-parch) center/cover; color:var(--fg-241a12); text-align:center; font-family:'TradeGothicLT','Libre Franklin',sans-serif; }
+  .badge-box::backdrop { background:rgba(0,0,0,.7) /*keep*/; }
+  .badge-box img { width:min(300px, 100%); height:auto; aspect-ratio:1; }
+  .badge-box h2 { font-family:'Dumbledor2',serif; font-weight:400; font-size:1.6rem; margin:10px 0 2px; overflow-wrap:anywhere; }
+  .badge-box p { margin:6px 0 0; font-size:.95rem; overflow-wrap:anywhere; }
+  .badge-box .badge-when { font-size:.82rem; opacity:.75; }
+  .badge-box button { margin-top:14px; font:inherit; font-size:.9rem; color:inherit; background:none; border:1px solid var(--bd-cdbfa0); padding:8px 18px; cursor:pointer; }
   .profile-aka { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0 0 6px; }
   /* Collapsible sections. A creator with 258 characters made Scripts and
      Collections a very long scroll away; the heading is a toggle now.
@@ -513,6 +525,7 @@
         btns.push('<a class="profile-msg-btn ghost" href="/dashboard"><span class="ico ico-dashboard" aria-hidden="true"></span> Dashboard</a>');
       }
 
+      heroBadges = p.badges || [];
       hero.innerHTML =
         '<div class="profile-avatar">' + avatarInner + '</div>' +
         '<div class="profile-hero-text">' +
@@ -525,6 +538,7 @@
             ? (p.bio ? '<p class="profile-bio">' + esc(p.bio) + '</p>' : '')
             : '<p class="profile-unclaimed">No account is linked to this name yet. If these pages are yours, sign up and an admin can link them to you.</p>') +
           (claimed && p.joined ? '<p class="profile-joined">Member since ' + esc(fmtDate(p.joined)) + '</p>' : '') +
+          badgesHTML(p.badges) +
           linksHTML +
           (btns.length ? '<div class="profile-btn-row">' + btns.join('') + '</div>' : '') +
         '</div>';
@@ -533,6 +547,37 @@
 
       if (me && me.isAdmin) renderAdminLinkBox(p);
     }
+
+    function badgeLabel(b) { return b.name + ', ' + b.level; }
+    function badgesHTML(list) {
+      if (!list || !list.length) return '';
+      return '<div class="prof-badges" data-user-content>' + list.map(function (b, i) {
+        return '<button type="button" class="prof-badge" data-badge="' + i + '" title="' + esc(badgeLabel(b)) + '">' +
+          '<img src="' + esc(b.image) + '" alt="' + esc(badgeLabel(b)) + '" width="92" height="92" decoding="async"></button>';
+      }).join('') + '</div>';
+    }
+    function openBadge(b) {
+      var box = document.createElement('dialog');
+      box.className = 'badge-box';
+      box.setAttribute('data-user-content', '');
+      box.setAttribute('aria-label', badgeLabel(b));
+      box.innerHTML = '<img src="' + esc(b.image) + '" alt="" width="300" height="300">' +
+        '<h2>' + esc(badgeLabel(b)) + '</h2>' +
+        (b.about ? '<p>' + esc(b.about) + '</p>' : '') +
+        (b.reason ? '<p>&ldquo;' + esc(b.reason) + '&rdquo;</p>' : '') +
+        (b.at ? '<p class="badge-when">' + esc(fmtDate(b.at)) + '</p>' : '') +
+        '<button type="button">Close</button>';
+      // The button, or a press on the dimmed page around the box.
+      box.addEventListener('click', function (e) { if (e.target === box || e.target.closest('button')) box.close(); });
+      box.addEventListener('close', function () { box.remove(); });
+      document.body.appendChild(box);
+      box.showModal();
+    }
+    var heroBadges = [];
+    hero.addEventListener('click', function (e) {
+      var btn = e.target.closest('.prof-badge');
+      if (btn && heroBadges[btn.getAttribute('data-badge')]) openBadge(heroBadges[btn.getAttribute('data-badge')]);
+    });
 
     // The creator's mark after their name: the account's own (if they show
     // it), else the mark of the credit name this page is about.

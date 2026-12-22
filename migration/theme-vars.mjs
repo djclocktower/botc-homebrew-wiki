@@ -43,7 +43,7 @@ const JS_FILES = [
   'assets/related-editor.js', 'assets/special-editor.js', 'assets/almanac-alt.js', 'assets/wiki-editor.js',
   'assets/theme-editor.js', 'assets/custom-url.js', 'assets/tag-suggest.js', 'assets/tags.js',
   'assets/suggest.js', 'assets/art-adjust.js', 'assets/art-labels.js', 'assets/starlit.js',
-  'assets/starlit-picker.js', 'assets/char-icon-save.js', 'assets/logo-admin.js', 'assets/text-live.js',
+  'assets/starlit-picker.js', 'assets/char-icon-save.js', 'assets/logo-admin.js', 'assets/badges-admin.js', 'assets/text-live.js',
   'assets/token-auto.js', 'assets/viewport.js', 'assets/reading-lazy.js', 'assets/page-viewer.js',
   'assets/system-text.js', 'assets/did-you-mean.js', 'assets/importer.js', 'assets/rules-admin.js',
   'worker/home-page.js', 'worker/list-pages.js',

@@ -1009,6 +1009,8 @@ assets/
                        are the Classic logo; the Worker answers their
                        addresses with whichever version is in use. See "The
                        wiki logo".
+  badges/              The first five badges' pictures, one per level (480px).
+  badges-admin.js      The dashboard's "Badges" card. See "Badges".
   rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
                        rules".
   rules-gate.js        The agreement pop-up on create.html + edit.html, drawn
@@ -4342,6 +4344,38 @@ the rules and `markHTML()`, the one way a mark is drawn (a CSS tooltip,
   appends the glyph (`nameWithMarks()` in `buildPageExport`, so the official
   script tool prints it). A name with the mark already typed in is not given
   it twice.
+
+## Badges (given to people by admins)
+
+Dashboard -> Users -> **Badges**: an admin gives an account a badge at bronze,
+silver or gold, with an optional short reason. Asked for by the owner
+(2026-12), who chose accounts only (never a credited name with no login) and
+that a member may hide one.
+
+- Two lazy tables. `badges`: id, name, `about`, and one picture key per level
+  in columns named after the levels. `badge_awards`: PK (`user_id`,
+  `badge_id`), `level` 1-3, `reason`, `hidden`. **An account holds a badge
+  once**: another level replaces it, and the same level again only changes the
+  reason.
+- The five it starts with (`BADGE_SEED`) are rows written once, marked by
+  `settings.badges_seeded` so a deleted one stays deleted; their pictures are
+  committed at `assets/badges/{id}-{level}.webp`. Any other picture is in R2 as
+  `badges/{token}-{level}.{ext}`, minted by the Worker and shrunk to 480px in
+  the admin's browser (`assets/badges-admin.js`). A changed picture is a new
+  key, so `?v=1` is safe to cache for a year. Not in `R2_PREFIXES`.
+- **Profile**: `badgesOf()` rides `/api/user` as `profile.badges`, gold first,
+  hidden ones left out. profile.html draws the row under "Member since"; a tap
+  opens the picture large with its reason and date. No badges, no row.
+- **Telling them**: a first award or a step up sends the usual `dms` row
+  (`notifyBadge()`); a step down, a changed reason or a removal sends nothing.
+- **Hiding**: "Your Badges" on the account page (`GET/POST
+  /api/account/badges`). Moving a hidden badge up leaves it hidden.
+- Every change bumps the `badge` cache scope, which no feed depends on; only
+  the anonymous profile copy, keyed on the global counter, rolls.
+- `GET/POST /api/admin/badges`: `award`, `remove`, `save`, `delete`; every
+  answer carries the fresh lists. Awards are in the account backup and go with
+  the account.
+- Left out on purpose: badges beside names in comments, and automatic awards.
 
 ## The wiki logo (switchable versions)
 

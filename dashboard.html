@@ -319,6 +319,25 @@
   .lg-preview .lg-bar { padding: 0; }
   .lg-tab { width: 32px; height: 32px; }
   .lg-hero { height: 110px; width: auto; }
+  /* ---- badges (assets/badges-admin.js) ---- */
+  .bdg-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
+  .bdg-form .bdg-wide { flex: 1 1 100%; }
+  .bdg-form .bdg-wide input { width: 100%; }
+  .bdg-form select { font: inherit; background: var(--bg-fffdf8); color: var(--fg-241a12); border: 1px solid var(--bd-cdbfa0); padding: 6px 9px; }
+  .bdg-new { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--bd-cdbfa0); }
+  #bdg-preview { width: 96px; height: 96px; }
+  #badges-panel img { display: block; flex: none; }
+  .bdg-list { max-height: 26em; overflow-y: auto; }
+  .feed .bdg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .feed .bdg-row::before { content: none; }
+  .bdg-text { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+  .bdg-reason { display: block; font-size: .85rem; opacity: .8; overflow-wrap: anywhere; }
+  .bdg-head { margin: 18px 0 8px; }
+  .bdg-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+  .bdg-tile { flex: 0 1 220px; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8); padding: 8px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
+  .bdg-pics, .bdg-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .bdg-name { margin: 8px 0 2px; overflow-wrap: anywhere; }
+  .bdg-tile .bdg-acts { margin-top: 8px; }
   .toast { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; min-height: 1.2em; margin-top: 10px; }
   .toast.ok  { color: var(--fg-2a6e2a); }
   .toast.err { color: var(--fg-9a2c2c); }
@@ -536,6 +555,36 @@
         </div>
         <div id="u-list"></div>
         <div class="toast" id="u-toast"></div>
+      </section>
+      <section class="panel" id="badges-panel">
+        <h3>Badges <span class="count-pill" id="bdg-count"></span></h3>
+        <div class="bdg-form">
+          <label class="lg-field"><span>Username</span><input type="text" id="bdg-user" autocomplete="off"></label>
+          <label class="lg-field"><span>Badge</span><select id="bdg-badge"></select></label>
+          <label class="lg-field"><span>Level</span><select id="bdg-level">
+            <option value="bronze">Bronze</option><option value="silver">Silver</option><option value="gold">Gold</option>
+          </select></label>
+          <label class="lg-field bdg-wide"><span>Reason (optional, shown on their profile)</span><input type="text" id="bdg-reason" maxlength="140"></label>
+          <div id="bdg-preview"></div>
+          <button type="button" class="small-btn" id="bdg-award" disabled>Award</button>
+        </div>
+        <div class="toast" id="bdg-toast"></div>
+        <div id="bdg-awards"></div>
+        <h4 class="bdg-head">All badges</h4>
+        <div class="bdg-tiles" id="bdg-tiles"></div>
+        <div class="bdg-form bdg-new">
+          <div class="lg-head bdg-wide" id="bdg-form-head">Add a badge</div>
+          <label class="lg-field"><span>Name</span><input type="text" id="bdg-name" maxlength="40"></label>
+          <label class="lg-field bdg-wide"><span>Description (optional)</span><input type="text" id="bdg-about" maxlength="140"></label>
+          <label class="lg-field"><span>Bronze picture</span><input type="file" id="bdg-pic-bronze" accept="image/png,image/webp"></label>
+          <label class="lg-field"><span>Silver picture</span><input type="file" id="bdg-pic-silver" accept="image/png,image/webp"></label>
+          <label class="lg-field"><span>Gold picture</span><input type="file" id="bdg-pic-gold" accept="image/png,image/webp"></label>
+          <div class="bdg-acts bdg-wide">
+            <button type="button" class="small-btn" id="bdg-save">Add</button>
+            <button type="button" class="small-btn alt" id="bdg-cancel" hidden>Cancel</button>
+          </div>
+        </div>
+        <div class="toast" id="bdg-edit-toast"></div>
       </section>
       <section class="panel" id="marks-panel">
         <h3>Creator marks <span class="count-pill" id="cm-count"></span></h3>
@@ -3881,6 +3930,7 @@
       mount('dp-slug', pageOf('dp-type'), 'No page by that name.');
       mount('dc-slug', function(){ return feed('collection'); }, 'No collection by that name.');
       mount('cm-user', users, 'No account by that name.');
+      mount('bdg-user', users, 'No account by that name.');
       mount('prot-slug', pageOf('prot-type'), 'No page by that name.');
       mount('curata-slug', pageOf('curata-type'), 'No page by that name.');
       mount('bk-slug', pageOf('bk-type'), 'No page by that name.');
@@ -3943,6 +3993,7 @@
   <script src="assets/art-thumb.js"></script>
   <script src="assets/site.js"></script>
   <script src="assets/logo-admin.js"></script>
+  <script src="assets/badges-admin.js"></script>
   <script src="assets/unsaved.js"></script>
   <script src="assets/rules-admin.js"></script>
 </body>
