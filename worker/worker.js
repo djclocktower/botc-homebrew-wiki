@@ -2369,7 +2369,7 @@ const FIELD_LABELS = {
   appearsIn: 'appears in', pronunciation: 'pronunciation', ipa: 'IPA',
   respelling: 'respelling', translatedBy: 'translator', iconBy: 'icon credit', iconByLabel: 'icon credit wording',
   edition: 'edition', publicEdit: 'who may edit',
-  flavor: 'flavour text', attribution: 'credit', artScale: 'icon display size',
+  flavor: 'flavour text', attribution: 'credit', artScale: 'icon display size', grimPick: 'Grimoire help',
   token: 'printable token', tokenImage: 'printable token', tokenArt: 'token in the icon gallery',
   jinxDisplay: 'jinx display', hideSnapshot: 'Snapshot button', hideCopyLink: 'Copy link button', jsonId: 'script JSON id', released: 'release',
   editors: 'editors', creditUnlinked: 'credit link', curata: 'Curata', starlight: 'Curata',
@@ -2383,7 +2383,7 @@ const FIELD_LABELS = {
   strategyEvil: 'evil strategy', characters: 'roster', logo: 'logo',
   header: 'header image', theme: 'appearance', match: 'membership rules',
   include: 'members added', exclude: 'members removed', order: 'roster order',
-  nightOrder: 'night order', jinxEdits: 'script jinxes', bootlegger: 'bootlegger rules', bootleggerAt: 'bootlegger rules placement',
+  grimoire: 'Grimoire look', nightOrder: 'night order', jinxEdits: 'script jinxes', bootlegger: 'bootlegger rules', bootleggerAt: 'bootlegger rules placement',
   almanac: 'almanac link', hideTitle: 'app title setting', creatorMarks: 'creator marks setting',
   // wiki pages
   title: 'title', subtitle: 'subtitle', blurb: 'blurb', body: 'page text',
@@ -4315,6 +4315,8 @@ function pinSuggestedFields(type, d, stored) {
     if (!d.almanacAlt) delete d.almanacAlt;
     d.artScale = Render.artScaleValue(d.artScale);
     if (!d.artScale) delete d.artScale;
+    d.grimPick = Render.grimPickValue(d.grimPick);
+    if (!d.grimPick) delete d.grimPick;
   } else if (type === 'script') {
     sanitizePageFields(d, 'scripts/' + (stored.slug || d.slug));
   } else if (type === 'collection') {
@@ -6152,6 +6154,23 @@ function sanitizeScriptFields(s) {
     ? s.almanac.trim().slice(0, 300) : '';
   if (!s.almanac) delete s.almanac;
   if (s.hideTitle) s.hideTitle = true; else delete s.hideTitle;
+  // How the script looks on /grimoire: the table's colour and the words
+  // shown as night falls and day breaks. Nothing set means no key.
+  {
+    const g = s.grimoire && typeof s.grimoire === 'object' ? s.grimoire : {}, out = {};
+    // Typed fields only, never CSS: two colours, one of a few paper tints,
+    // and a tick to put the page's own background picture on the table.
+    for (const k of ['color', 'accent']) {
+      if (typeof g[k] === 'string' && /^#[0-9a-f]{6}$/i.test(g[k])) out[k] = g[k].toLowerCase();
+    }
+    if (['sea', 'rose', 'ash', 'moss'].includes(g.paper)) out.paper = g.paper;
+    if (g.bg === true) out.bg = true;
+    for (const k of ['dusk', 'dawn']) {
+      const t = typeof g[k] === 'string' ? g[k].replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+      if (t) out[k] = t;
+    }
+    if (Object.keys(out).length) s.grimoire = out; else delete s.grimoire;
+  }
   // Creator marks after the homebrew names, on the page and in its JSON.
   if (s.creatorMarks) s.creatorMarks = true; else delete s.creatorMarks;
   return '';
@@ -12354,7 +12373,7 @@ const app = {
       ]);
       const staticPages = ['', 'recent', 'all-characters', 'all-collections', 'scripts', 'tags', 'creators',
         'script', 'tools', 'tokens', 'grimforge', 'iconforge', 'fancyscripts', 'mass-upload',
-        'steven-approved-order', 'rules', 'news', 'jinxes', 'articles', 'galleries', 'starlit', 'fridge'];
+        'steven-approved-order', 'rules', 'news', 'jinxes', 'articles', 'galleries', 'starlit', 'fridge', 'grimoire'];
       const urls = staticPages.map(p => '<url><loc>' + xmlEsc(url.origin + '/' + p) + '</loc></url>');
       const lastmod = r => r.updated_at ? '<lastmod>' + xmlEsc(String(r.updated_at).slice(0, 10)) + '</lastmod>' : '';
       for (const r of chars) {
@@ -16789,6 +16808,9 @@ const app = {
            so an untouched page grows no key. */
         c.artScale = Render.artScaleValue(c.artScale);
         if (!c.artScale) delete c.artScale;
+        // The owner's help for /grimoire (who the Storyteller picks, and the reminder).
+        c.grimPick = Render.grimPickValue(c.grimPick);
+        if (!c.grimPick) delete c.grimPick;
         // The Other type's page-only display name ("Lycan"). Only an Other
         // character has one; nothing outside its own /c/ page reads it.
         c.typeName = c.team === 'other' ? String(c.typeName || '').trim().slice(0, 40) : '';

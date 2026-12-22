@@ -177,6 +177,8 @@
     ['Script Builder', 'script', 'Tool', 'Build a script from wiki characters, then export, share or publish it.', 'make create json export'],
     ['Create a Character', 'create', 'Tool', '', 'new make add homebrew'],
     ['Token Tool', 'tokens', 'Tool', 'Print character and reminder token sheets for wiki characters.', 'print pdf reminder'],
+    ['Fancy Scripts', 'fancyscripts', 'Tool', 'Turn a script into an official-style print sheet, with night sheets, a jinx page and a back cover.', 'print pdf script sheet parchment night order'],
+    ['Grimoire', 'grimoire', 'Tool', 'Run a game in person or by text, with official and homebrew characters.', 'town square play storyteller game clocktower live'],
     ['Grimoire Forge', 'grimforge', 'Tool', 'Check your ability text against official card wording.', 'ability wording checker lint grimforge'],
     ['Icon Forge', 'iconforge', 'Tool', 'Turn line art, a scan or a photo into an official-style character icon.', 'icon art image maker iconforge'],
     ['Mass Import', 'mass-upload', 'Tool', 'Import a whole script from a JSON file or a Bloodstar link.', 'import json bulk upload bloodstar clocktica'],

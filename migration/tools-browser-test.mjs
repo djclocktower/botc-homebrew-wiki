@@ -1,4 +1,5 @@
-/* The Script Builder, Token Tool and Icon Forge in a real browser: the bugs
+/* The Script Builder, Token Tool, Icon Forge and the Grimoire's script
+   loading in a real browser: the bugs
    that have been fixed once, so they stay fixed. Made-up characters, a stand-in
    for every /api/ call, nothing sent anywhere. About half a minute.
 
@@ -136,6 +137,16 @@ const openEntry = async (p, id) => {
 };
 const toast = p => p.evaluate(() => [...document.querySelectorAll('.sbx-toast')].map(e => e.textContent).join('|'));
 const fileJSON = arr => ({ name: 'i.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(arr)) });
+
+const grimReady = async p => { await p.waitForSelector('#gm-app:not([hidden])', { timeout: 20000 }); await wait(400); };
+const grimScript = p => p.evaluate(() => JSON.parse(localStorage.getItem('botc_grimoire')).script);
+const grimSheet = p => p.evaluate(() => {   // the character sheet, in full
+  const tab = () => document.querySelector('[data-act=sheet][data-id=chars]').click();
+  tab();
+  if (!document.querySelector('#gm-paper').textContent) tab();
+  document.querySelector('[data-act=growsheet]')?.click();
+  return document.getElementById('gm-paper').textContent;
+});
 
 /* ── the tests: each has a browser context to itself ── */
 const T = {
@@ -475,6 +486,75 @@ const T = {
     await p.keyboard.press('Escape');
     await wait(200);
     check('Escape shuts it', await p.evaluate(() => !document.documentElement.classList.contains('if-split') && document.activeElement.id === 'sbx-open'));
+    check('no errors', !p.errs.length, p.errs);
+    await c.close();
+  },
+
+  async 'the Grimoire takes the builder\'s script, and keeps it'(check) {
+    const own = { 'x-abc': { name: 'Homemade', team: 'minion', ability: 'Each night, wave.', firstNight: 3, reminders: ['WAVED'] } };
+    const e = entry('g1', ['char-1', 'char-2', 'off-imp', 'x-abc'], 'MINE');
+    Object.assign(e.meta, { ownChars: own, abilities: { 'char-1': 'Reworded for this script.' }, grimoire: { color: '#12384a', dusk: 'The lamps go out' } });
+    const other = entry('g2', ['char-5', 'char-6'], 'SECOND');
+    const c = await context({ user: 7, acct: account([{ ...e, saved: 1 }, { ...other, saved: 1 }]) });
+    await seed(c, [{ ...e, saved: 1 }], 'g1', 7);
+    const b = await open(c, '/script');
+    await ready(b);
+    await wait(500);
+    const [p] = await Promise.all([c.waitForEvent('page'), b.click('#sbx-grim')]);
+    p.errs = [];
+    p.on('pageerror', x => p.errs.push(x.message));
+    await grimReady(p);
+    let s = await grimScript(p);
+    check('signed in, it opens the account\'s script', s.kind === 'builder' && s.name === 'MINE' && s.chars.join() === e.chars.join(), s);
+    let text = await grimSheet(p);
+    check('with its own character', /Homemade/.test(text) && /Imp/.test(text), text);
+    check('and its rewording', /Reworded for this script/.test(text), text);
+    // The builder moves on; the game does not.
+    await b.evaluate(k => localStorage.setItem(k, JSON.stringify(['char-9'])), key('botc_script', 7));
+    await p.reload();
+    await grimReady(p);
+    check('a reload keeps the characters of the game', /Homemade/.test(await grimSheet(p)));
+    await p.keyboard.press('Escape');
+    await p.click('[data-act=more]');
+    await p.click('[data-act=scripts]');
+    await p.waitForSelector('#gm-mine [data-act=builder] >> nth=1');
+    const mine = await p.$$eval('#gm-mine [data-act=builder]', x => x.map(n => n.textContent));
+    check('My Scripts lists the account\'s', mine.some(m => /SECOND/.test(m)) && !mine.some((m, i) => i && /MINE/.test(m)), mine);
+    await p.click('#gm-mine [data-act=builder]:has-text("SECOND")');
+    await wait(500);
+    s = await grimScript(p);
+    check('and opens one', s.name === 'SECOND' && s.chars.join() === 'char-5,char-6', s);
+    check('no errors', !p.errs.length, p.errs);
+    await c.close();
+  },
+
+  async 'the Grimoire opens collections and exported files'(check) {
+    const c = await context();
+    const p = await open(c, '/grimoire?c=a-set');
+    await grimReady(p);
+    check('a collection by its link', (await grimScript(p)).name === 'A Set' && /Char 3[\s\S]*Char 4|Char 4[\s\S]*Char 3/.test(await grimSheet(p)));
+    await p.keyboard.press('Escape');
+    await p.click('[data-act=more]');
+    await p.click('[data-act=scripts]');
+    await p.fill('#gm-find', 'moonfall');
+    await p.waitForSelector('#gm-found [data-id=moonfall]');
+    await p.click('#gm-found [data-id=moonfall]');
+    await wait(500);
+    check('a script by its name', (await grimScript(p)).slug === 'moonfall');
+    await p.click('[data-act=more]');
+    await p.click('[data-act=scripts]');
+    await p.setInputFiles('#gm-file', fileJSON([
+      { id: '_meta', name: 'FILE', author: 'z', firstNight: ['dusk', 'wardenodyssey', 'poisoner', 'dawn'] },
+      { id: 'wardenodyssey', name: 'Warden', team: 'townsfolk', ability: 'You start knowing.', firstNight: 60, jinxes: [{ id: 'poisoner', reason: 'They argue.' }] },
+      'poisoner', 'imp',
+      { id: 'botchomebrewwiki', name: 'botchomebrew.wiki', team: 'fabled', ability: 'This script was made on botchomebrew.wiki.' }
+    ]));
+    await wait(600);
+    const text = await grimSheet(p);
+    check('a file, without the credits entry', (await grimScript(p)).name === 'FILE' && /Warden/.test(text) && !/made on botchomebrew/.test(text), text);
+    check('with its jinx', /They argue/.test(text), text);
+    const night = await p.evaluate(() => { document.querySelector('[data-act=sheet][data-id=first]').click(); return document.getElementById('gm-paper').textContent; });
+    check('in the file\'s own night order', night.indexOf('Warden') > -1 && night.indexOf('Warden') < night.indexOf('Poisoner'), night);
     check('no errors', !p.errs.length, p.errs);
     await c.close();
   }

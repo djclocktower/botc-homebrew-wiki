@@ -1,10 +1,12 @@
 /* tool-shell.js — the parts the tool pages share: the Script Builder
  * (script-builder.js), the Token Tool (token-tool.js) and Icon Forge
- * (iconforge/app.js).
+ * (iconforge/app.js). The Grimoire (grimoire.js) takes the script search only.
  *
  *   ToolShell.drawer(opts)       the side panel, a drawer below 900px
  *   ToolShell.tabs(list, opts)   a tab strip and its panels, by keyboard too
  *   ToolShell.wikiPicker(host)   find a script or collection of this wiki
+ *   ToolShell.wikiPages()        that list, for a page that draws its own
+ *   ToolShell.findPages(rows, q) the rows of it a search finds, best first
  *   ToolShell.rank(name, q)      how well a name answers a search
  *   ToolShell.fold(text)         lower case, accents off
  *
@@ -189,6 +191,13 @@
     feed.catch(function () { feed = null; });
     return feed;
   }
+  function findPages(rows, text) {
+    var q = fold(text), words = q.split(/\s+/).filter(Boolean);
+    var hits = rows.filter(function (x) { return words.every(function (w) { return x.q.indexOf(w) !== -1; }); });
+    if (!q) return hits;
+    return hits.map(function (x, i) { return { x: x, r: rank(x.name, q), i: i }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (h) { return h.x; });
+  }
   function wikiPicker(host, o) {
     host.classList.add('tsh-pick');
     host.innerHTML = '<input type="search" class="tsh-q" autocomplete="off" spellcheck="false" enterkeyhint="search" ' +
@@ -200,12 +209,7 @@
       clearTimeout(timer);
       timer = 0;
       if (!rows) return;
-      var q = fold(box.value), words = q.split(/\s+/).filter(Boolean);
-      var hits = rows.filter(function (x) { return words.every(function (w) { return x.q.indexOf(w) !== -1; }); });
-      if (q) {
-        hits = hits.map(function (x, i) { return { x: x, r: rank(x.name, q), i: i }; })
-          .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (h) { return h.x; });
-      }
+      var hits = findPages(rows, box.value);
       shown = hits.slice(0, PICK_MAX);
       list.innerHTML = shown.map(function (x, i) {
         return '<button type="button" class="tsh-row" data-i="' + i + '"><span class="tsh-name">' + esc(x.name) + '</span>' +
@@ -245,5 +249,5 @@
     return { load: load, focus: function () { load(); box.focus(); } };
   }
 
-  window.ToolShell = { drawer: drawer, tabs: tabs, wikiPicker: wikiPicker, rank: rank, best: best, fold: fold, NARROW: NARROW };
+  window.ToolShell = { drawer: drawer, tabs: tabs, wikiPicker: wikiPicker, wikiPages: pages, findPages: findPages, rank: rank, best: best, fold: fold, NARROW: NARROW };
 })();

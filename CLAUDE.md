@@ -663,7 +663,8 @@ assets/
   tool-shell.js        What script.html, tokens.html and iconforge.html share:
                        the panel's drawer on a phone, tabs that work from the
                        keyboard, the search over this wiki's scripts and
-                       collections, and how a name answers a search.
+                       collections, and how a name answers a search. The
+                       Grimoire takes that search (wikiPages, findPages).
   script-builder.js    The Script Builder's controller (script.html is the
                        markup). Selection, the roster, undo/redo, the shape,
                        the Analyse tab, the saved-script library,
@@ -1151,7 +1152,8 @@ script.html            Script Builder — the markup only; the behaviour is
                        document does not scroll, the character panel and the
                        main column do. Tabs: Script, Night Order, Jinxes,
                        Analyse, Import, Export, and beside them Fancy
-                       Scripts, which hands the script over (doFancy()). See "The Script Builder".
+                       Scripts and the Grimoire, which take the script over
+                       (doFancy(), doGrimoire()). See "The Script Builder".
                        Import matches each entry with matchEntry(): a bare id
                        is an official character, and so is an object entry
                        carrying the official ability; any other is matched by
@@ -1224,7 +1226,7 @@ scripts.html           /scripts — the script index. Filter chips for Curata an
                        unreachable on a phone without it.
 script-view.html (legacy; /s/ is SSR now), create-script.html (→script), edit-script.html (→publish-script)
 tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
-                       Fancy Scripts, Grimoire Forge, Icon Forge, The
+                       Fancy Scripts, Grimoire, Grimoire Forge, Icon Forge, The
                        Galleries, Mass Import, Jinxes, Creator Icons. This is
                        what the "Tools" nav entry points at.
                        Each card carries its tool's icon: assets/grimforge.png
@@ -1249,6 +1251,8 @@ starlit.html           Every gallery's page: served as itself at /starlit
 galleries.html         /galleries: one card per gallery (its title art and
                        credit). ?pick=1 is the editors' picker, whose links
                        open a gallery in pick mode.
+grimoire.html          Grimoire (/grimoire) — a virtual grimoire for local play
+                       and text games. See "Grimoire" below.
 grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        Tool by Ma'ayan, rebuilt in vanilla JS on the wiki's
                        parchment styling (the original was React + Tailwind via
@@ -4116,6 +4120,45 @@ worker.js — the scanner fetches the site's files as static assets and
 wording there and reference it, or the owner cannot edit it. API error
 messages are deliberately out of scope: they come back as JSON, usually into
 an `alert()`, and there is no DOM to patch.
+
+## Grimoire (`/grimoire`)
+
+A virtual grimoire for playing in person or running a text game: seats,
+characters, reminders, deaths, votes, the night sheet. A rebuild of Town
+Square (bra1n/townsquare, GPL-3.0) in plain JS, asked for by the owner
+(2026-12). No server and no live session. `grimoire.html` holds the markup and
+the page's CSS, `assets/grimoire.js` the page. **Every feature, the look and
+the click map are in `migration/grimoire-guide.md`: read the part you are
+about to change.** Tests: `migration/tests/grimoire.test.mjs`, and in a
+browser `migration/tests/browser/grimoire-journeys.mjs`.
+
+The rules that break things when forgotten:
+
+- **`assets/grimoire-logic.js` is Town Square's rules, ported and GPL-3.0.**
+  A test runs the original beside it. A rule changes only with the owner's
+  say-so and is listed under DIFFERENCES in its header; new features go in
+  grimoire.js.
+- **Help suggests, the Storyteller decides** (`assets/grimoire-help.js`):
+  nothing is blocked, removed or done without a tap.
+- **The Town Square view never shows anything private**, and undo keeps the
+  view showing.
+- **The data is the wiki's**, through the calls a script page makes
+  (`nightItems`, `scriptJinxes`), never Town Square's own roster.
+- **Builder scripts are read through `BotcData.toolSession()`**, and the game
+  keeps its own copy of one.
+- The game is in this browser only (`botc_grimoire`, plus `_shelf`,
+  `_stamps`); a game file carries it elsewhere.
+- Drawn by `morph()`, matched on `data-key`: never `innerHTML` over the board,
+  or nothing glides.
+- What a character or script says about itself here: `grimPick` on a character
+  ("On the Grimoire" in Advanced Options, `Render.grimPickValue()`), `grimoire`
+  on a script (publish-script's panel, cleaned in `sanitizeScriptFields()`).
+  Typed values only, never CSS.
+- Its shaded buttons and slightly rounded boxes are the owner's choice, the
+  one exception to the square, flat rule. Colours are `--gm-*`, marked
+  `/*keep*/`, the same in both themes.
+- Art under `assets/grimoire/` is cached for a year: a changed picture takes a
+  new `-v2` name.
 
 ## Icon Forge (`/iconforge`)
 

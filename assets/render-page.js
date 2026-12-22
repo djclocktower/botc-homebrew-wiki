@@ -1823,7 +1823,8 @@
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
       { href: root + 'script' + (share ? '?share=' + share : ''), label: 'Open in Script Builder' },
       { href: root + 'tokens?script=' + encURI(sc.slug || ''), label: 'Print Tokens' },
-      { href: root + 'fancyscripts?s=' + encURI(sc.slug || ''), label: 'Fancy Sheet' }
+      { href: root + 'fancyscripts?s=' + encURI(sc.slug || ''), label: 'Fancy Sheet' },
+      { href: root + 'grimoire?s=' + encURI(sc.slug || ''), label: 'Open in Grimoire' }
     ];
     return renderPageBody({
       root: root, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
@@ -1860,7 +1861,8 @@
         href: root + 'api/page-json?type=collection&slug=' + encURI(coll.id || coll.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
       { href: root + 'tokens?collection=' + encURI(coll.slug || coll.id || ''), label: 'Print Tokens' },
-      { href: root + 'fancyscripts?c=' + encURI(coll.id || coll.slug || ''), label: 'Fancy Sheet' }
+      { href: root + 'fancyscripts?c=' + encURI(coll.id || coll.slug || ''), label: 'Fancy Sheet' },
+      { href: root + 'grimoire?c=' + encURI(coll.id || coll.slug || ''), label: 'Open in Grimoire' }
     ];
     return renderCollectionBody({
       root: root, name: name, header: coll.header, logo: coll.logo, artVersion: coll.v, imageW: coll.imageW,

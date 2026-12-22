@@ -1,0 +1,70 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "edition",
+  "id": "tb",
+  "name": "Trouble Brewing"
+ },
+ "players": [
+  {
+   "k": 1,
+   "name": "Ash",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 2,
+   "name": "Bee",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 3,
+   "name": "Cy",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 4,
+   "name": "Dee",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 5,
+   "name": "Eli",
+   "pronouns": "",
+   "note": "",
+   "role": "",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  }
+ ],
+ "bluffs": [],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": false,
+ "day": 0,
+ "numbers": true,
+ "nomination": null,
+ "votes": [],
+ "marked": -1,
+ "history": []
+}

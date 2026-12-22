@@ -1135,8 +1135,14 @@ button.sbx-counts:empty { display: none; }
 }
 /* ── a phone: the header in three short rows, and targets for a thumb ──
    The panel's button and the name; the actions, in words; the counts, which
-   are the Shape button. Sort, Arrange and Fancy Scripts are in More. */
+   are the Shape button. Sort, Arrange, Fancy Scripts and the Grimoire are in
+   More. */
 .sbx-menu .sbx-b-narrow { display: none; }
+/* too narrow for every tab beside the panel: the Grimoire's is in More */
+@media (max-width: 1180px) {
+  #sbx-grim { display: none; }
+  .sbx-menu .sbx-b-narrow[data-do="grimoire"] { display: block; }
+}
 @media (max-width: 640px) {
   .sbx-bar { gap: 6px; padding: 6px 8px; }
   .sbx-bar .sbx-tool-ico, .sbx-acts .sbx-b-wide, .sbx-bar .sbx-shape-btn, .sbx-tabs .sbx-tab-out { display: none; }

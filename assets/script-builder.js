@@ -2085,7 +2085,7 @@ window.BotcData.toolSession().then(function (session) {
      without it still works. */
   /* A share link is for players by default: the Storyteller notes and the
      notes on characters only go in when "Include notes" is ticked. */
-  var SHARE_KEYS = ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'abilities', 'ownChars'];
+  var SHARE_KEYS = ['hideTitle', 'grimoire', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'abilities', 'ownChars'];
   function shareNotes() { var b = $('sb-share-notes'); return !!(b && b.checked); }
   function paintShareWhat() {
     var el = $('sb-share-what');
@@ -2139,6 +2139,13 @@ window.BotcData.toolSession().then(function (session) {
     try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: hid, script: JSON.parse(buildExport()) })); }
     catch (e) { alert('Could not open Fancy Scripts. The browser blocked storage.'); return; }
     window.open('fancyscripts?from=builder', '_blank');
+  }
+
+  // The Grimoire reads this browser's open script and keeps its own copy.
+  function doGrimoire() {
+    if (!notEmpty()) return;
+    syncLibrary();
+    window.open('grimoire?from=builder', '_blank');
   }
 
   // ── import ─────────────────────────────────────────────────────────────
@@ -3604,6 +3611,7 @@ window.BotcData.toolSession().then(function (session) {
     // ── tabs ──
     // Beside the tabs, a way out: it hands the script to Fancy Scripts.
     $('sbx-fancy').addEventListener('click', doFancy);
+    $('sbx-grim').addEventListener('click', doGrimoire);
 
     // ── panel: characters vs saved scripts, width, drawer ──
     $('sbx-wide').addEventListener('click', function () { applyWide(!prefs.wide); });
@@ -3997,6 +4005,7 @@ window.BotcData.toolSession().then(function (session) {
     sort: function () { $('sb-sort').click(); },
     arrange: function () { $('sbx-arrange').click(); },
     fancy: function () { doFancy(); },
+    grimoire: function () { doGrimoire(); },
     save: function () { saveCurrentToLibrary(); },
     'new': function () { newScript(); },
     clear: function () {
@@ -4442,6 +4451,7 @@ window.BotcData.toolSession().then(function (session) {
           m.exportIds = cleanExportIds(m.exportIds);
           if (!m.exportIds) delete m.exportIds;
           if (m.creatorMarks !== true) delete m.creatorMarks;
+          if (m.grimoire && (typeof m.grimoire !== 'object' || Array.isArray(m.grimoire))) delete m.grimoire;
           if (m.charNotes && typeof m.charNotes !== 'object') delete m.charNotes;
           if (m.abilities && typeof m.abilities !== 'object') delete m.abilities;
           if (Object.keys(shOwn).length) m.ownChars = shOwn; else delete m.ownChars;

@@ -1,0 +1,242 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "edition",
+  "id": "tb",
+  "name": "Trouble Brewing"
+ },
+ "players": [
+  {
+   "k": 1,
+   "name": "Christopher Montgomery",
+   "pronouns": "",
+   "note": "",
+   "role": "off-washerwoman",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 2,
+   "name": "Montgomery Smith",
+   "pronouns": "",
+   "note": "",
+   "role": "off-librarian",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 3,
+   "name": "Zoë Ólafsdóttir",
+   "pronouns": "she/her",
+   "note": "",
+   "role": "off-investigator",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 4,
+   "name": "Supercalifragilisticexpialidocious",
+   "pronouns": "",
+   "note": "",
+   "role": "off-chef",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 5,
+   "name": "Bee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-empath",
+   "reminders": [
+    {
+     "k": 6,
+     "role": "off-poisoner",
+     "name": "Poisoned"
+    },
+    {
+     "k": 7,
+     "role": "good",
+     "name": "Good"
+    },
+    {
+     "k": 8,
+     "role": "evil",
+     "name": "Evil"
+    },
+    {
+     "k": 9,
+     "role": "custom",
+     "name": "Claims Mayor"
+    },
+    {
+     "k": 10,
+     "role": "off-monk",
+     "name": "Protected"
+    },
+    {
+     "k": 11,
+     "role": "off-imp",
+     "name": "Dead"
+    },
+    {
+     "k": 12,
+     "role": "off-fortuneteller",
+     "name": "Red herring"
+    },
+    {
+     "k": 13,
+     "role": "off-butler",
+     "name": "Master"
+    }
+   ],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 14,
+   "name": "Cy",
+   "pronouns": "",
+   "note": "Claimed Fortune Teller on day 1.\nSays Bee is the Demon.",
+   "role": "off-fortuneteller",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 15,
+   "name": "Dee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-undertaker",
+   "reminders": [],
+   "isDead": true,
+   "isVoteless": false
+  },
+  {
+   "k": 16,
+   "name": "Eli",
+   "pronouns": "",
+   "note": "",
+   "role": "off-monk",
+   "reminders": [],
+   "isDead": true,
+   "isVoteless": true
+  },
+  {
+   "k": 17,
+   "name": "Fen",
+   "pronouns": "",
+   "note": "",
+   "role": "off-ravenkeeper",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 18,
+   "name": "Gus",
+   "pronouns": "",
+   "note": "",
+   "role": "off-butler",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 19,
+   "name": "Hal",
+   "pronouns": "",
+   "note": "",
+   "role": "off-saint",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 20,
+   "name": "Ivy",
+   "pronouns": "",
+   "note": "",
+   "role": "off-poisoner",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 21,
+   "name": "Jo",
+   "pronouns": "",
+   "note": "",
+   "role": "off-scarletwoman",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 22,
+   "name": "Kit",
+   "pronouns": "",
+   "note": "",
+   "role": "off-imp",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 23,
+   "name": "Lu",
+   "pronouns": "",
+   "note": "",
+   "role": "off-slayer",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  }
+ ],
+ "bluffs": [
+  "off-mayor",
+  "off-soldier",
+  "off-virgin"
+ ],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": false,
+ "day": 2,
+ "numbers": true,
+ "nomination": [
+  2,
+  13
+ ],
+ "votes": [
+  true,
+  false,
+  true,
+  false,
+  false,
+  true
+ ],
+ "marked": 9,
+ "history": [
+  {
+   "timestamp": 0,
+   "nominator": "Bee",
+   "nominee": "Gus",
+   "type": "Execution",
+   "majority": 7,
+   "votes": [
+    "Ash",
+    "Bee",
+    "Cy",
+    "Fen",
+    "Hal",
+    "Ivy",
+    "Jo"
+   ]
+  }
+ ]
+}

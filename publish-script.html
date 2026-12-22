@@ -379,7 +379,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           <p class="sub" style="margin-top:6px">Where the app sends players for the character write-ups. <button type="button" class="th-clear" id="sb-almanac-self">Use this script's wiki page</button></p>
         </div>
         <label class="sb-check" style="display:block;margin-top:4px">
-          <input type="checkbox" id="sb-hidetitle"> Hide the script name in the app <span class="sub" style="display:block;margin-left:24px">For a logo that already has the name in it.</span>
+          <input type="checkbox" id="sb-hidetitle"> Hide the script name in the app and the Grimoire <span class="sub" style="display:block;margin-left:24px">For a logo that already has the name in it.</span>
         </label>
         <label class="sb-check" style="display:block;margin-top:4px">
           <input type="checkbox" id="sb-creatormarks"> Creator marks on character names <span class="sub" style="display:block;margin-left:24px">Each homebrew character's name carries its creator's mark, on your script page and in the exported JSON (so the official script tool prints it).</span>
@@ -393,6 +393,44 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       <div class="sb-details-body">
         <p class="sub" style="margin-top:0">Script tools tell characters apart by their <code>id</code>. Many names on this wiki belong to more than one page (there are four Wardens and two Changelings), so an id carries the creator and the set as well as the name. Change this only if a tool you use needs something else.</p>
         <div id="sb-ids-body"></div>
+      </div>
+    </details>
+
+    <!-- How the script looks on /grimoire -->
+    <details class="sb-details" id="sb-gm-sec">
+      <summary>On the Grimoire <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. Colours, token paper, a picture and the words between night and day.</span></summary>
+      <div class="sb-details-body">
+        <label class="sb-check" style="display:block">
+          <input type="checkbox" id="sb-gm-usecolor"> Table colour
+          <input type="color" id="sb-gm-color" value="#5b2a86" disabled style="margin-left:10px;vertical-align:middle;width:48px;height:28px;padding:0">
+          <span class="sub" style="display:block;margin-left:24px">Unticked, the table takes the colour of your logo.</span>
+        </label>
+        <label class="sb-check" style="display:block;margin-top:8px">
+          <input type="checkbox" id="sb-gm-useaccent"> Accent colour
+          <input type="color" id="sb-gm-accent" value="#e5bc77" disabled style="margin-left:10px;vertical-align:middle;width:48px;height:28px;padding:0">
+          <span class="sub" style="display:block;margin-left:24px">The lines, titles and name plates. Unticked, gold.</span>
+        </label>
+        <div class="sb-fld" style="margin-top:10px">
+          <label for="sb-gm-paper">Token paper</label>
+          <select id="sb-gm-paper"><option value="">Parchment</option><option value="sea">Sea</option><option value="rose">Rose</option><option value="ash">Ash</option><option value="moss">Moss</option></select>
+        </div>
+        <label class="sb-check" style="display:block;margin-top:4px">
+          <input type="checkbox" id="sb-gm-bg"> Page background on the table <span class="sub" style="display:block;margin-left:24px">Your page's background picture, darkened.</span>
+        </label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
+          <button type="button" class="th-clear" data-gm-preset="nautical">Nautical</button>
+          <button type="button" class="th-clear" data-gm-preset="western">Western</button>
+          <button type="button" class="th-clear" data-gm-preset="">Reset</button>
+          <a href="grimoire?from=builder" target="_blank" rel="noopener" style="margin-left:auto">Try it in the Grimoire</a>
+        </div>
+        <div class="sb-fld" style="margin-top:10px">
+          <label for="sb-gm-dusk">As night falls</label>
+          <input type="text" id="sb-gm-dusk" maxlength="40" placeholder="e.g. The lamps go out">
+        </div>
+        <div class="sb-fld">
+          <label for="sb-gm-dawn">As day breaks</label>
+          <input type="text" id="sb-gm-dawn" maxlength="40" placeholder="e.g. The bell tolls">
+        </div>
       </div>
     </details>
 
@@ -725,6 +763,49 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if ($('sb-creatormarks').checked) m.creatorMarks = true; else delete m.creatorMarks;
       setMeta(m);
     });
+    /* On the Grimoire: stored as `grimoire` {color, dusk, dawn}, only what is set. */
+    function gatherGrim(){
+      var g = {};
+      if ($('sb-gm-usecolor').checked) g.color = $('sb-gm-color').value;
+      if ($('sb-gm-useaccent').checked) g.accent = $('sb-gm-accent').value;
+      if ($('sb-gm-paper').value) g.paper = $('sb-gm-paper').value;
+      if ($('sb-gm-bg').checked) g.bg = true;
+      ['dusk', 'dawn'].forEach(function(k){ var t = $('sb-gm-' + k).value.trim(); if (t) g[k] = t; });
+      return Object.keys(g).length ? g : null;
+    }
+    function saveGrim(){
+      $('sb-gm-color').disabled = !$('sb-gm-usecolor').checked;
+      $('sb-gm-accent').disabled = !$('sb-gm-useaccent').checked;
+      var m = getMeta(), g = gatherGrim();
+      if (g) m.grimoire = g; else delete m.grimoire;
+      setMeta(m);
+    }
+    ['sb-gm-usecolor', 'sb-gm-color', 'sb-gm-useaccent', 'sb-gm-accent', 'sb-gm-paper', 'sb-gm-bg', 'sb-gm-dusk', 'sb-gm-dawn'].forEach(function(id){
+      $(id).addEventListener(/^sb-gm-(use|paper|bg)/.test(id) ? 'change' : 'input', saveGrim);
+    });
+    // Presets only fill the boxes above; the words are left as written.
+    var GM_PRESETS = {
+      nautical: { color: '#12384a', accent: '#c9a45a', paper: 'sea' },
+      western: { color: '#4a2412', accent: '#d08a4e', paper: 'rose' }
+    };
+    function fillGrim(gm){
+      gm = gm || {};
+      $('sb-gm-usecolor').checked = /^#[0-9a-f]{6}$/i.test(gm.color || '');
+      $('sb-gm-color').value = $('sb-gm-usecolor').checked ? gm.color : '#5b2a86';
+      $('sb-gm-useaccent').checked = /^#[0-9a-f]{6}$/i.test(gm.accent || '');
+      $('sb-gm-accent').value = $('sb-gm-useaccent').checked ? gm.accent : '#e5bc77';
+      $('sb-gm-paper').value = ['sea', 'rose', 'ash', 'moss'].indexOf(gm.paper) >= 0 ? gm.paper : '';
+      $('sb-gm-bg').checked = gm.bg === true;
+      $('sb-gm-color').disabled = !$('sb-gm-usecolor').checked;
+      $('sb-gm-accent').disabled = !$('sb-gm-useaccent').checked;
+    }
+    [].forEach.call(document.querySelectorAll('[data-gm-preset]'), function(b){
+      b.addEventListener('click', function(){
+        var p = GM_PRESETS[b.getAttribute('data-gm-preset')] || {};
+        fillGrim({ color: p.color, accent: p.accent, paper: p.paper, bg: p.color ? $('sb-gm-bg').checked : false });
+        saveGrim();
+      });
+    });
     $('sb-hidetitle').addEventListener('change', function(){
       var m = getMeta();
       if ($('sb-hidetitle').checked) m.hideTitle = true; else delete m.hideTitle;
@@ -1026,6 +1107,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       $('sb-customjson').value = m.customJson || '';
       if (m.customJson) $('sb-json-sec').open = true;
       $('sb-hidetitle').checked = !!m.hideTitle;
+      var gm = m.grimoire || {};
+      fillGrim(gm);
+      $('sb-gm-dusk').value = gm.dusk || '';
+      $('sb-gm-dawn').value = gm.dawn || '';
+      if (m.grimoire) $('sb-gm-sec').open = true;
       $('sb-creatormarks').checked = !!m.creatorMarks;
       $('sb-public-edit').value = PUBLIC_EDIT_MODES[m.publicEdit] ? m.publicEdit : '';
       if (editorsUI) editorsUI.set(m.editors || []);
@@ -1243,6 +1329,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           customJson: $('sb-customjson').value.trim(),
           hideTitle: !!$('sb-hidetitle').checked,
           exportIds: idsUI ? idsUI.get() : null,
+          grimoire: gatherGrim(),
           creatorMarks: !!$('sb-creatormarks').checked,
           creditUnlinked: !!$('sb-credit-unlinked').checked,
           publicEdit: $('sb-public-edit').value,
@@ -1517,6 +1604,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             customJson: entry.customJson || '',
             hideTitle: !!entry.hideTitle,
             exportIds: entry.exportIds || null,
+            grimoire: entry.grimoire || null,
             creatorMarks: !!entry.creatorMarks,
             creditUnlinked: !!entry.creditUnlinked,
             publicEdit: PUBLIC_EDIT_MODES[entry.publicEdit] ? entry.publicEdit : '',

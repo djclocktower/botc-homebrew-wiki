@@ -454,6 +454,11 @@ The tab is lazy like the night and jinx tabs (`analyseDirty`).
 - **The undo stack labels its steps** (`mark('add Zhen')`, `replaceOrder(list,
   quiet, label)`, `patchMeta(fn, how, label)`): the buttons' titles and the
   Undone/Redone toasts say what moved.
+- **The Grimoire takes the open script** (`doGrimoire()`, the tab beside
+  Fancy Scripts and More on a phone): `/grimoire?from=builder` reads
+  `botc_script` and its meta under the same account key and keeps a copy with
+  the game. It hands nothing back. Its look (`meta.grimoire`, set on
+  publish-script) rides share links like the rest of `SHARE_KEYS`.
 - **Fancy Scripts hands its roster back** (its "Script Builder" button →
   `botc_builder_incoming` + `/script?from=fancy`, read once), the mirror of
   the Fancy Sheet hand-off; the Import panel also reads the clipboard in one
