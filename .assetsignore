@@ -9,6 +9,8 @@
 worker
 worker/**
 wrangler.toml
+rooms
+rooms/**
 
 # Migration + dev files — not part of the live site
 migration

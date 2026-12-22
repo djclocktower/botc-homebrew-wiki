@@ -5,7 +5,9 @@ to change.
 
 A virtual grimoire: seats in a circle, characters, reminders, deaths, vote
 tokens, nominations, the night sheet. For playing in person or running a
-text game. **No multiplayer**: no server, no live session, no Worker route.
+text game. A game is in one browser unless its Storyteller opens an online
+room: that is `migration/grimoire-online-guide.md`, and nothing below changes
+with it.
 A rebuild of Town Square (clocktower.live, bra1n/townsquare, GPL-3.0, Vue 2,
 unmaintained) in plain JS on the wiki's look; the owner asked for it
 (2026-12) and for the rules to stay exactly Town Square's.

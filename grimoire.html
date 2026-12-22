@@ -21,7 +21,7 @@
    (tokens, the sheets from the right edge), and near-black for controls that
    come and go. The same in the light and dark themes, so every colour is a
    --gm-* value. */
-.gm-app, .gm-modal, .gm-toast, .gm-loading, .gm-credit {
+.gm-app, .gm-modal, .gm-toast, .gm-loading, .gm-credit, .gm-live {
   --gm-field: #2a1538 /*keep*/; --gm-damask: #4a2a61 /*keep*/; --gm-dark: #211b30 /*keep*/; --gm-paper: #faf7f0 /*keep*/; --gm-ink: #1d1410 /*keep*/;
   --gm-hi: #e5bc77 /*keep*/; --gm-gold: #ffc240 /*keep*/; --gm-goldlo: #805700 /*keep*/; --gm-goldhi: #ffe29a /*keep*/;
   --gm-purple: #5a2d82 /*keep*/; --gm-purplelo: #2f1548 /*keep*/; --gm-purplehi: #8a5cb4 /*keep*/;
@@ -740,6 +740,77 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-rem { -webkit-touch-callout: none; touch-action: manipulation; }
 .gm-app.gm-dragging, .gm-app.gm-dragging * { cursor: grabbing; }
 .gm-seat.dragging .gm-token, .gm-seat.droptarget .gm-token { animation: none; }
+/* An online room (assets/grimoire-live.js): the bar under the table, and what
+   it adds to a seat, a window and a menu. */
+.gm-tlbar[hidden] { display: none; }
+.gm-live {
+  position: sticky; bottom: 0; z-index: 30; box-sizing: border-box; width: 100%; background: var(--gm-parch); color: var(--gm-ink); border-top: 1px solid var(--gm-bronze);
+  box-shadow: 0 -1px 4px var(--gm-shade); padding-bottom: env(safe-area-inset-bottom); user-select: none; -webkit-user-select: none;
+}
+.gm-live[hidden] { display: none; }
+.l-keys { display: flex; justify-content: center; gap: 0; max-width: 760px; margin: 0 auto; }
+.l-key {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 50px; padding: 6px 2px 4px; border: 0; background: none; color: var(--gm-ink); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; -webkit-tap-highlight-color: transparent;
+}
+.l-key + .l-key { border-left: 1px solid var(--gm-rule); }
+.l-key > span { max-width: 100%; font-family: 'Dumbledor2', serif; font-size: .82rem; line-height: 1.1; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.l-key svg { width: 20px; height: 20px; }
+.l-key:hover { background: var(--gm-parchhi); }
+.l-key[aria-pressed="true"] { background: var(--gm-gold); }
+.l-key.l-loud svg { color: var(--gm-lor); }
+.l-key.l-new svg, .l-key.l-red svg, .l-key.l-red { color: var(--gm-evil); }
+.l-n { position: absolute; top: 3px; left: calc(50% + 7px); min-width: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--gm-ink); color: var(--gm-white); font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .68rem; line-height: 16px; text-align: center; }
+.l-new .l-n { background: var(--gm-evil); }
+.l-say {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--gm-rule);
+  font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .95rem; line-height: 1.25; text-align: center; overflow-wrap: anywhere;
+}
+.l-say > span { min-width: 0; }
+.l-say .gm-btn { min-height: 36px; padding: 5px 12px; font-size: .92rem; }
+.l-ask { background: var(--gm-parchhi); }
+body.gm-online .gm-toast { bottom: 92px; }
+.gm-seat.l-on .gm-plate::before, .gm-seat.l-off .gm-plate::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 0; border-radius: 50%; background: var(--gm-h-loric); }
+.gm-seat.l-off .gm-plate::before { background: var(--gm-dim); opacity: .6; }
+.gm-seat.l-me .gm-plate { border-color: var(--gm-gold); color: var(--gm-gold); }
+.gm-seat.l-talk .gm-plate { border-style: dashed; }
+.gm-seat.l-guess .gm-tface { opacity: .72; }
+.gm-seat.l-loud .gm-token { box-shadow: 0 0 0 3px var(--gm-h-loric), 0 0 12px 2px var(--gm-h-loric); }
+.gm-badge.l-mic { left: -4%; top: 32%; width: 26%; height: 26%; background: var(--gm-parch); color: var(--gm-ink); box-shadow: 0 0 0 1px var(--gm-bronze); }
+.gm-badge.l-mic svg { width: 76%; height: 76%; }
+.l-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
+.l-code b { font-family: 'Roboto', sans-serif; font-size: 1.8rem; line-height: 1; letter-spacing: .14em; color: var(--gm-hi); user-select: all; -webkit-user-select: all; }
+.l-ticks { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+.l-people { list-style: none; margin: 0; padding: 0; }
+.l-people li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 0; margin: 0; border-top: 1px solid var(--gm-line); }
+.l-people li::before, .l-notes li::before { content: none; }
+.l-people li.off .l-who { opacity: .6; }
+.l-people li.l-loud .l-who b { color: var(--gm-h-loric); }
+.l-who { flex: 1 1 84px; min-width: 0; overflow-wrap: anywhere; }
+.l-who b { font-family: 'Dumbledor2', serif; font-weight: 400; font-size: 1.1rem; }
+.l-who small { display: block; font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .8rem; color: var(--gm-dim); }
+.l-tag { display: flex; color: var(--gm-hi); }
+.l-people select { flex: 1 1 100px; max-width: 160px; min-width: 0; min-height: 36px; padding: 4px 6px; font-size: 1rem; background: var(--gm-black); color: var(--gm-white); border: 1px solid var(--gm-line); }
+.l-mini { min-height: 36px; padding: 4px 9px; background: var(--gm-wash); color: var(--gm-text); border: 1px solid var(--gm-line); font-family: 'TradeGothicLT', 'Roboto', sans-serif; font-size: .88rem; cursor: pointer; }
+.l-mini:hover { background: var(--gm-wash2); }
+.l-notes { list-style: none; margin: 0 0 12px; padding: 0; max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.l-notes li { align-self: flex-start; max-width: 88%; margin: 0; padding: 7px 10px; background: var(--gm-parch); color: var(--gm-ink); font-size: 1.05rem; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
+.l-notes li.l-mine { align-self: flex-end; background: var(--gm-purple); color: var(--gm-white); }
+.l-notes li.gm-none { background: none; color: var(--gm-dim); max-width: none; }
+.l-notes .gm-bluffshow { gap: 8px 12px; padding: 6px 0 0; justify-content: flex-start; }
+.l-notes .gm-bluffshow > span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.l-notes .gm-bluffshow b { font-size: .9rem; color: inherit; }
+.l-form { flex-direction: column; align-items: stretch; }
+.l-form > label:not(.gm-check) { display: flex; flex-direction: column; gap: 4px; }
+.l-form input[type="text"] { flex: none; width: 100%; }
+.l-form input[name="code"] { text-transform: uppercase; letter-spacing: .14em; }
+.l-form .gm-check input { flex: none; min-width: 0; min-height: 0; padding: 0; }
+.l-form .gm-btn { align-self: flex-start; }
+a.gm-item { text-decoration: none; }
+@media (max-width: 640px) {
+  body.gm-guest .gm-tabs-r { padding-left: 4px; }
+  .gm-badge.l-mic { width: 34%; height: 34%; }
+}
 @media (prefers-reduced-motion: reduce) {
   .gm-app *, .gm-app::before, .gm-app::after, .gm-modal *, .gm-toast { transition: none !important; animation: none !important; }
   .gm-timer.done { background: var(--gm-gold); }
@@ -824,6 +895,7 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
   <script src="assets/grimoire-logic.js"></script>
   <script src="assets/grimoire-help.js"></script>
   <script src="assets/tool-shell.js"></script>
+  <script src="assets/grimoire-live.js"></script>
   <script src="assets/grimoire.js"></script>
   <script src="assets/site.js"></script>
 </body>

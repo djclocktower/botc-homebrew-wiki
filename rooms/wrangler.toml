@@ -1,0 +1,60 @@
+# The Grimoire's online rooms: a Worker of its own, beside the wiki's.
+#
+# Why not in the wiki's Worker: Cloudflare makes no preview links for a Worker
+# that holds a Durable Object, and refuses branch builds until one has been
+# deployed. Here, neither touches the wiki.
+#
+# A route beats the wiki's own address for the paths it names, so this Worker
+# answers botchomebrew.wiki/api/play/* and nothing else. Until it is deployed
+# the wiki's Worker answers there and says online play is not set up.
+#
+# Deployed by Workers Builds with the ROOT DIRECTORY set to "rooms".
+# Set-up, secrets and costs: migration/grimoire-online-guide.md
+
+name = "botc-rooms"
+main = "index.js"
+compatibility_date = "2026-06-15"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "botchomebrew.wiki/api/play/*", zone_name = "botchomebrew.wiki" }
+]
+
+[observability]
+enabled = true
+
+# Who is asking, and whether online play is on: the wiki's Worker knows both.
+[[services]]
+binding = "WIKI"
+service = "botc-homebrew-wiki"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Lobby"]
+
+# Tries at a room code, per connection, a minute.
+[[ratelimits]]
+name = "JOINS"
+namespace_id = "4101"
+simple = { limit = 40, period = 60 }
+
+[vars]
+# Voice stops for the month at this many GB. Cloudflare's free allowance is
+# 1,000 GB a month; past it a GB costs $0.05.
+VOICE_GB_MONTH = "900"
+
+# Voice needs two values from the Cloudflare dashboard (Realtime > Serverless
+# SFU), added as type "Secret", never here:
+#   REALTIME_APP_ID, REALTIME_APP_SECRET
+# and, for players whose network blocks ordinary calls, two more (Realtime >
+# TURN):
+#   TURN_KEY_ID, TURN_KEY_API_TOKEN

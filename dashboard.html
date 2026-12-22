@@ -299,6 +299,12 @@
   .ra-body { display: block; border-radius: 0; field-sizing: content; }
   .ra-ask { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .92rem; cursor: pointer; }
   .ra-view { color: var(--maroon); font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; }
+  /* ---- online play (assets/play-admin.js) ---- */
+  .pl-state { margin: 0 0 12px; padding: 0; list-style: none; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .92rem; }
+  .pl-state li { margin: 0 0 4px; }
+  .pl-state li::before { content: none; }
+  .pl-pick { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+  .pl-pick label { display: flex; gap: 8px; align-items: center; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .95rem; cursor: pointer; }
   /* ---- wiki logo (assets/logo-admin.js) ---- */
   .lg-list { display: flex; flex-wrap: wrap; gap: 10px; }
   .lg-tile { flex: 1 1 200px; max-width: 280px; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8); padding: 8px; }
@@ -766,6 +772,10 @@
       <section class="panel">
         <h3>Wiki rules</h3>
         <div id="rules-admin"></div>
+      </section>
+      <section class="panel">
+        <h3>Online play</h3>
+        <div id="play-admin"></div>
       </section>
       <section class="panel">
         <h3>Wiki logo</h3>
@@ -3956,6 +3966,7 @@
   <script src="assets/art-thumb.js"></script>
   <script src="assets/site.js"></script>
   <script src="assets/logo-admin.js"></script>
+  <script src="assets/play-admin.js"></script>
   <script src="assets/unsaved.js"></script>
   <script src="assets/rules-admin.js"></script>
 </body>

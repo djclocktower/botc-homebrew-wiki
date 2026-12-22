@@ -1257,6 +1257,11 @@ starlit.html           Every gallery's page: served as itself at /starlit
 galleries.html         /galleries: one card per gallery (its title art and
                        credit). ?pick=1 is the editors' picker, whose links
                        open a gallery in pick mode.
+rooms/                 The second Worker: online rooms and voice for the
+                       Grimoire. Its own wrangler.toml, deployed on its own.
+                       assets/grimoire-live.js and grimoire-voice.js are the
+                       browser's half, assets/play-admin.js the dashboard's
+                       switch. See "Online rooms and voice".
 grimoire.html          Grimoire (/grimoire) — a virtual grimoire for local play
                        and text games. See "Grimoire" below.
 grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
@@ -4150,7 +4155,7 @@ an `alert()`, and there is no DOM to patch.
 A virtual grimoire for playing in person or running a text game: seats,
 characters, reminders, deaths, votes, the night sheet. A rebuild of Town
 Square (bra1n/townsquare, GPL-3.0) in plain JS, asked for by the owner
-(2026-12). No server and no live session. `grimoire.html` holds the markup and
+(2026-12). Online rooms and voice sit on top of it (below). `grimoire.html` holds the markup and
 the page's CSS, `assets/grimoire.js` the page. **Every feature, the look and
 the click map are in `migration/grimoire-guide.md`: read the part you are
 about to change.** Tests: `migration/tests/grimoire.test.mjs`, and in a
@@ -4183,6 +4188,25 @@ The rules that break things when forgotten:
   `/*keep*/`, the same in both themes.
 - Art under `assets/grimoire/` is cached for a year: a changed picture takes a
   new `-v2` name.
+
+### Online rooms and voice (`rooms/`)
+
+A second Cloudflare Worker, `botc-rooms`, on `botchomebrew.wiki/api/play/*`:
+one Durable Object a room, voice through Cloudflare Realtime. It ships off
+(Dashboard, Site, Online play; `settings.play_online`). **Set-up, costs, the
+rules and the messages are in `migration/grimoire-online-guide.md`: read it
+first.** Tests: `migration/tests/rooms.test.mjs`, `play.test.mjs`, and in
+browsers `migration/tests/browser/grimoire-rooms.mjs`.
+
+- **Never move the Durable Objects into the main Worker**: it would lose its
+  pull request previews.
+- **Only `publicState()` / `publicLog()` (assets/grimoire-live.js) leave the
+  Storyteller's browser.** Anything new on a seat is private until added
+  there. Deaths at night wait for dawn.
+- **The server decides who gets a character and who hears whom**
+  (`hears()` in rooms/room.js), never the page.
+- A merge deploys both Workers separately, so a changed message must be
+  understood by the other half's previous version.
 
 ## Icon Forge (`/iconforge`)
 
