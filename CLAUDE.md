@@ -1014,6 +1014,8 @@ assets/
   badges/              The badges' pictures (480px). Generated:
                        migration/make-badges.py. See "Badges".
   badges-admin.js      The dashboard's "Badges" card. See "Badges".
+  badge-gallery.js     One person's badges large, swiped one at a time. Loaded
+                       on the first tap on a badge. See "Badges".
   rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
                        rules".
   rules-gate.js        The agreement pop-up on create.html + edit.html, drawn
@@ -4403,7 +4405,9 @@ only (never a credited name with no login) and that a member may hide one.
   the admin's browser (`assets/badges-admin.js`); not in `R2_PREFIXES`.
 - **Profile**: `badgesOf()` rides `/api/user` as `profile.badges`, gold first,
   hidden ones left out; nine show, the rest behind "All N badges". A tap opens
-  the picture large. No badges, no row.
+  the gallery (`assets/badge-gallery.js`) on that badge: swipe, arrows or arrow
+  keys through every one they have, hidden-behind-the-button ones included. The
+  account page's list opens the same one. No badges, no row.
 - **Hiding**: "Your Badges" on the account page (`GET/POST
   /api/account/badges`). Moving a hidden badge up leaves it hidden.
 - Every change bumps the `badge` cache scope, which no feed depends on; only

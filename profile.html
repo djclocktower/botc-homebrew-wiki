@@ -48,13 +48,6 @@
   .prof-badge { padding:0; border:0; background:none; cursor:pointer; line-height:0; -webkit-tap-highlight-color:transparent; }
   .prof-badge img { width:92px; height:92px; }
   .prof-badge:focus-visible { outline:2px solid var(--bd-ece1c8-a60); outline-offset:3px; }
-  .badge-box { box-sizing:border-box; width:min(360px, calc(100vw - 32px)); max-height:calc(100vh - 32px); padding:20px; border:1px solid var(--bd-cdbfa0); background:var(--bg-fffdf8) var(--tex-parch) center/cover; color:var(--fg-241a12); text-align:center; font-family:'TradeGothicLT','Libre Franklin',sans-serif; }
-  .badge-box::backdrop { background:rgba(0,0,0,.7) /*keep*/; }
-  .badge-box img { width:min(300px, 100%); height:auto; aspect-ratio:1; }
-  .badge-box h2 { font-family:'Dumbledor2',serif; font-weight:400; font-size:1.6rem; margin:10px 0 2px; overflow-wrap:anywhere; }
-  .badge-box p { margin:6px 0 0; font-size:.95rem; overflow-wrap:anywhere; }
-  .badge-box .badge-when { font-size:.82rem; opacity:.75; }
-  .badge-box button { margin-top:14px; font:inherit; font-size:.9rem; color:inherit; background:none; border:1px solid var(--bd-cdbfa0); padding:8px 18px; cursor:pointer; }
   .profile-aka { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0 0 6px; }
   /* Collapsible sections. A creator with 258 characters made Scripts and
      Collections a very long scroll away; the heading is a toggle now.
@@ -559,23 +552,6 @@
       }).join('') + '</div>' +
         (list.length > BADGES_SHOWN ? '<button type="button" class="prof-badges-all">All ' + list.length + ' badges</button>' : '');
     }
-    function openBadge(b) {
-      var box = document.createElement('dialog');
-      box.className = 'badge-box';
-      box.setAttribute('data-user-content', '');
-      box.setAttribute('aria-label', badgeLabel(b));
-      box.innerHTML = '<img src="' + esc(b.image) + '" alt="" width="300" height="300">' +
-        '<h2>' + esc(badgeLabel(b)) + '</h2>' +
-        (b.about ? '<p>' + esc(b.about) + '</p>' : '') +
-        (b.reason ? '<p>&ldquo;' + esc(b.reason) + '&rdquo;</p>' : '') +
-        (b.at ? '<p class="badge-when">' + esc(fmtDate(b.at)) + '</p>' : '') +
-        '<button type="button">Close</button>';
-      // The button, or a press on the dimmed page around the box.
-      box.addEventListener('click', function (e) { if (e.target === box || e.target.closest('button')) box.close(); });
-      box.addEventListener('close', function () { box.remove(); });
-      document.body.appendChild(box);
-      box.showModal();
-    }
     var heroBadges = [];
     hero.addEventListener('click', function (e) {
       var all = e.target.closest('.prof-badges-all');
@@ -584,7 +560,7 @@
         all.remove();
       }
       var btn = e.target.closest('.prof-badge');
-      if (btn && heroBadges[btn.getAttribute('data-badge')]) openBadge(heroBadges[btn.getAttribute('data-badge')]);
+      if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(heroBadges, btn.getAttribute('data-badge')); }).catch(function () { /* the next tap tries again */ });
     });
 
     // The creator's mark after their name: the account's own (if they show
