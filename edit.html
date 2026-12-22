@@ -198,7 +198,9 @@
         <label for="ability">Ability line * <span class="hint">(also the JSON ability)</span></label>
         <textarea id="ability"></textarea>
         <a class="gf-check-link" id="gf-check" href="grimforge" target="_blank" rel="noopener">Check with Grimforge <span class="ico ico-external" aria-hidden="true"></span></a>
+        <button type="button" class="am-open" id="am-open">Find similar characters</button>
         <span id="ability-count">0 characters</span>
+        <div class="am-out" id="am-out" hidden></div>
       </div>
       <div class="fld">
         <label for="lede">Lede</label>
@@ -551,6 +553,7 @@
   <!-- Names the three art slots for the team being written: a traveller's
        are its unaligned, good and evil tokens. -->
   <script src="assets/art-labels.js"></script>
+  <script src="assets/ability-match.js"></script>
   <script>
     var SITE_ROOT  = new URL('.', location.href).href;
     var ART_BASE   = 'https://botchomebrew.wiki/assets/art/';
@@ -1900,6 +1903,12 @@
       ta.addEventListener('input', update);
       update();
     })();
+
+    // ── who already does this (assets/ability-match.js) ──
+    if (window.AbilityMatch) window.AbilityMatch.mount({
+      input: $('ability'), name: $('name'), team: $('team'), button: $('am-open'), out: $('am-out'),
+      skip: function () { return originalSlug; }
+    });
 
     // ── auto-expanding textareas ──
     function autoExpand(el) {

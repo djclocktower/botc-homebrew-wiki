@@ -506,6 +506,8 @@
             <button type="button" class="sb-btn sb-btn-clear" id="gf-clear">Clear</button>
           </span>
         </div>
+        <button type="button" class="am-open" id="am-open">Find similar characters</button>
+        <div class="am-out" id="am-out" hidden></div>
 
         <div class="gf-sub" id="gf-summary">Issues will appear here as you type.</div>
 
@@ -589,6 +591,7 @@
   <p class="gf-foot-note">Grimoire Forge by Ma'ayan · rules drawn from the official cards, the Main Rulebook and the Homebrewer's Field Guide</p>
 
   <script src="assets/grimforge.js"></script>
+  <script src="assets/ability-match.js"></script>
   <!-- resolveCollectionMembers(): the one rule for what a collection contains -->
   <script src="assets/render-page.js"></script>
   <script>
@@ -646,6 +649,11 @@
     var highlightBox = $('gf-highlight');
     var nameBox = $('gf-name');
     var teamBox = $('gf-team');
+    // Apply All Fixes, Undo and the rest write to the box without an input
+    // event, so run() refreshes this too.
+    var similar = window.AbilityMatch ? window.AbilityMatch.mount({
+      input: input, name: nameBox, team: teamBox, button: $('am-open'), out: $('am-out')
+    }) : { refresh: function () {} };
 
     /* Text: ?a= from the character editor wins, otherwise whatever was left
        here last time. */
@@ -850,6 +858,7 @@
       renderCounts();
       renderFindings();
       renderButtons();
+      similar.refresh();
       save(TEXT_KEY, text);
     }
 

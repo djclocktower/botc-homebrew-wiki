@@ -515,6 +515,10 @@ assets/
                        Used by site.js (the top-bar preview, loaded on first
                        touch) and search-page.js. See "Site search".
   search-page.js       The /search page: tabs, sections, tiles, URL state.
+  ability-match.js     "Find similar characters" beside the ability box in
+                       create.html, edit.html and Grimoire Forge: which
+                       characters (published pages and officials) already do
+                       what this ability does. See "Similar abilities".
   did-you-mean.js      The 404 page's "Did you mean…" matcher (edit distance,
                        prefix rule, 0.62 threshold), shared by 404.html and
                        the Worker's /api/did-you-mean so the two cannot score
@@ -3830,6 +3834,28 @@ definitions first. Scored against the official tags, the sure cues are right
 78% of the time and find 63% of them (Death aside, which the cues give to
 any death by the owner's ruling and the official category reserves for
 extra deaths).
+
+## Similar abilities (`assets/ability-match.js`)
+
+"Has somebody made this already?", asked while the ability is being written.
+One file holds the matching (`build(rows).find(ability, {name, skip})`, no DOM)
+and the button with its list (`mount()`), used by both character editors and
+Grimoire Forge.
+
+- **It compares, it does not search.** An ability becomes word stems plus
+  neighbouring pairs, the game's synonyms folded together (`SAME`: kill, slay
+  and dead are all "die"), weighted by rarity, compared by cosine. A
+  character's own name counts as one shared word, so "a Minion becomes the
+  Imp" matches "a Minion becomes Evil Santa".
+- **"Same ability"** is word for word (punctuation, "the" and the character's
+  own name aside) and always sorts first; **"Very close"** is a score of
+  `CLOSE` or more; under `FLOOR` nothing is listed.
+- All in the browser, from the grid feed and `BotcData.officials()`, fetched on
+  the first press. The feed is published pages only, so no draft is revealed.
+  It never blocks a save.
+- **After changing `SAME`, `STOP` or a number**, run
+  `migration/tests/ability-match.test.mjs`: reworded official abilities have to
+  find the original. Add a rewording there when a miss is reported.
 
 ## System text (`/text-editor`)
 
