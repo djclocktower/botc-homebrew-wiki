@@ -203,7 +203,9 @@ export function homeRegions(home, opts = {}) {
     featured: home.featured ? featuredCardHTML(home.featured) : '<p>No featured character available.</p>',
     // Server-built card markup (NewsRender), already escaped there.
     news: opts.newsHTML || '',
-    articles: opts.articlesHTML || ''
+    articles: opts.articlesHTML || '',
+    // The wiki's rules, already escaped by worker/rules.js.
+    rules: opts.rulesHTML || ''
   };
   if (opts.pools) {
     regions['collections-pool'] = poolHTML('collections-grid', 'collections-pool', collections.map(collectionTileHTML), true);
@@ -216,7 +218,7 @@ export function homeRegions(home, opts = {}) {
 const MARKERS = {
   stats: 'stats', 'bc-team': 'bc-team', 'bc-creator': 'bc-creator', 'bc-tag': 'bc-tag', 'bc-jinx': 'bc-jinx',
   collections: 'collections', 'collections-pool': 'collections-pool', scripts: 'scripts', 'scripts-pool': 'scripts-pool',
-  recent: 'recent', featured: 'featured', news: 'news', articles: 'articles'
+  recent: 'recent', featured: 'featured', news: 'news', articles: 'articles', rules: 'rules'
 };
 function fill(html, name, content) {
   const open = '<!--home:' + name + '-->', close = '<!--/home:' + name + '-->';

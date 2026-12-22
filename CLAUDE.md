@@ -247,6 +247,8 @@ worker/bloodstar.js    Reading a Bloodstar project (script.json + almanac.html)
                        DOMParser, so the almanac is scanned rather than parsed.
                        Also reads a pasted script JSON into the same bundle.
                        See "Mass Import" below.
+worker/rules.js        The wiki's rules: the defaults, what a save accepts, the
+                       list and the /rules page. See "The wiki's rules".
 worker/home-page.js    The server-rendered homepage: tile/card markup and the
                        region filler over index.html (see "The homepage (SSR)").
                        worker/home-data.js builds the snapshot it draws from.
@@ -1007,6 +1009,10 @@ assets/
                        are the Classic logo; the Worker answers their
                        addresses with whichever version is in use. See "The
                        wiki logo".
+  rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
+                       rules".
+  rules-gate.js        The agreement pop-up on create.html + edit.html, drawn
+                       from /api/rules.
   logo-admin.js        The dashboard's "Wiki logo" card: lists the versions,
                        switches, and makes the six sizes of a new one from a
                        single upload (canvas). Browser only.
@@ -1311,6 +1317,7 @@ favorites.html         /favorites — the pages this account saved, as cards:
                        with them. Same shape as /drafts, and linked from the
                        Your Favorites panel on the account page, which keeps
                        its own table with a Remove button. See "Favorites".
+rules.html             /rules: the Worker's template for the rules page.
 recent.html            /recent — Recently Added: the 12 newest members, 48 newest
                        characters, the newest script and collection, all drawn
                        by the Worker (GET /api/recent, the homepage's tiles;
@@ -4387,6 +4394,30 @@ for by the owner (2026-11).
   `/api/boot`.
 - **`assets/logo.png`** (skull and lettering in one picture) is drawn
   nowhere and is not part of this.
+
+## The wiki's rules (`/rules`)
+
+Written on the dashboard (Site -> Wiki rules), shown on `/rules`, in the
+homepage's Rules section and in the agreement pop-up on Create and Edit.
+(Comments have their own guidelines, in comments.js.)
+
+- **One `settings` row**, `site_rules` = `{version, at, rules: [{title,
+  body}]}`. `DEFAULT_RULES` in `worker/rules.js` stands only until the first
+  save; changing it afterwards changes nothing on the site.
+- **All drawn by the Worker** through `rulesHTML()`. Titles are escaped, bodies
+  are wiki text (`renderBody`: links, lists, `[[Name]]`). `/rules` is
+  `rules.html` with its `<!--rules:list-->` and `<!--rules:updated-->` regions
+  filled; `#rule-2` links to one rule. The homepage's is the `rules` region.
+- **`version` is what people agree to**, kept per browser
+  (`localStorage botc_rules_ack`). It moves only when a save ticks "Ask
+  everyone to agree again".
+- `GET /api/rules` is public (`{version, at, rules, html}`). `POST
+  /api/admin/rules {rules, base, ask}`: `base` is the `at` the card loaded,
+  and a save over a newer one is a 409. Text over a limit is refused.
+- A save bumps the `rules` cache scope, which only the homepage depends on.
+- A failed read never shows the defaults: `/rules` and the homepage say the
+  rules could not be loaded (not cached), `/api/rules` is a 503, and the
+  pop-up lets people through.
 
 ## Featured Character (the homepage slot)
 
