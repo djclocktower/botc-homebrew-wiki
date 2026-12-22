@@ -4036,6 +4036,19 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
 - **End the game** (menu; `openReveal()`): Good wins / Evil wins, then
   every seat with its character and the bluffs, with "Copy as text". It
   changes nothing in the game.
+  "Reveal one by one" (`startCeremony()`, `cer`, `CER_ORDERS`: round the
+  table, evil last, Demon last) shows every seat face down; Next turns the
+  next one over, large, and a tap on any seat turns that one. Not saved.
+- **A vote's clock** (`sweep`, `sweepTick()`): Start counts three, then the
+  hand goes round; Pause / Resume, and it pauses when the tab is hidden. The
+  speed (2 s, 1 s, half a second a seat; `SPEEDS`, localStorage
+  `botc_grimoire_speed`) is the small line under the count before Start.
+  `sweeping()` is "the hand is moving", false during the count.
+- **Locks at setup** (`locking`, `reroll()`, the wiki's own, not in
+  grimoire-logic.js): with Lock on, a tap locks a character; "Shuffle the
+  rest" keeps the locked ones and draws the others again to the counts for
+  that many players, Townsfolk giving up room first when a team has more
+  locked than its count.
 - **The game log** (`S.log`, `{d, n, t}`, up to `LOG_MAX` 300; menu: "Game
   log", with "Copy as text"): public facts only (deaths, revivals, last
   votes used, closed votes), grouped by phase. Every death goes through
@@ -4055,7 +4068,10 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   of its reminders. Off unless asked for (the owner's condition: clean):
   pointing at a seat shows that seat's, "Show effect lines" in the menu
   shows all (localStorage `botc_grimoire_links`). Never in the Town Square
-  or during a vote; it takes no clicks.
+  or during a vote; it takes no clicks. Each
+  line is the colour of the character that made it (`linkHue()`, a hue per
+  place on the script). The menu row cycles on hover, always, off
+  (`links`, `linksOff`; localStorage `botc_grimoire_links` `1` / `0`).
 - **A character's steps** (`H.picks(role)`): a seat's menu offers each as
   "Pick 1 player: Poisoned until dusk"; the next taps on seats place that
   reminder (`giveStep()`, `pending.kind 'give'`), with the step's line to
