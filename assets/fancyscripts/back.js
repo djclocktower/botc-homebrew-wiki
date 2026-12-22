@@ -213,10 +213,10 @@ export function renderBack(script, options, requestRender, ui) {
   } else {
     const canvas = backCanvas(back, requestRender);
     if (canvas) {
-      // the singleton canvas is adopted by each new render; an export
-      // render that runs while the preview is showing it gets a copy
+      // the singleton canvas is adopted by each new render; an export always
+      // gets a copy, or the preview could take it back mid-capture
       let node = canvas;
-      if (canvas.parentNode && ui && ui.forExport) {
+      if (ui && ui.forExport) {
         node = document.createElement('canvas');
         node.width = canvas.width; node.height = canvas.height;
         node.getContext('2d').drawImage(canvas, 0, 0);

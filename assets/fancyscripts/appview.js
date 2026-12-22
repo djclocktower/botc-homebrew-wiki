@@ -32,28 +32,16 @@
  */
 
 import {
-  APP_SHEET, APP_NIGHT, FIT, SHEET_W, SHEET_H, U, TEAM_LABELS, PLACEHOLDER_ICON, footEm,
+  APP_SHEET, APP_NIGHT, FIT, SHEET_W, SHEET_H, U, TEAM_LABELS, footEm,
   groupByTeam, frontCharacters, proxiedArt, smartTypography, teamColor, fontFamily, elGet, reminderParts, garlandOval, garlandShift, footInOval,
   breakRuns, fitNameLines, keywordParts, jinxNotes, NO_ART, contentFloor, topCorners, SHEET,
 } from './script.js';
 import {
   el, img, px, clamp, solveFit, textWidth, normalizeIcons, iconFit, inkTransform, iconFilter, ICON_IDENTITY, drawIcon, trimmedArt, artAspectOf, shade,
+  iconImg, failedArt,
 } from './util.js';
 import { ART, pageFrame, renderBackground, renderStickers, resolveSrc, applyEl, markSelected, watermark } from './elements.js';
 import { appendRibbon, cornerBox, cornerScale, skullSpec, drawSkull } from './sheet.js';
-
-function iconImg(src, style, alt) {
-  const n = img(src, style, alt);
-  n.crossOrigin = 'anonymous';
-  n.decoding = 'sync';
-  n.addEventListener('error', () => {
-    if (n.src !== PLACEHOLDER_ICON) n.src = PLACEHOLDER_ICON;
-  });
-  return n;
-}
-
-/* title art that failed to load: fall back to the text title */
-const failedArt = new Set();
 
 const appCfg = (options) => options.app || {};
 const sum = (a) => a.reduce((x, y) => x + y, 0);

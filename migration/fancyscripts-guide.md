@@ -72,7 +72,7 @@ classic printed sheet and the app view.
   title words ARE text stickers), `applyEl()` and the **asset resolver**.
 - **`drag.js`** is the one pointer layer. Anything a renderer marks
   `data-fs-drag="<kind>:<id>"` can be picked up; a grip marked
-  `data-fs-handle="<the same id>"` resizes it. app.js draws four corner
+  `data-fs-handle="<the same id>"` resizes it. select.js draws four corner
   grips round whatever is selected (`placeGrips()`, an overlay in the
   preview, since an `<img>` holds no children; rows and the ribbon get
   none), and a resize scales the element's one size field
@@ -80,7 +80,7 @@ classic printed sheet and the app view.
   back-cover word's size, a character's icon scale) by the pointer's
   distance from the element's centre over where it started. It reports deltas in sheet units (dx in % of
   width, dy in % of height — which is the same thing as em) and knows
-  nothing about the model; app.js's `elementModel()` maps an id to its
+  nothing about the model; select.js's `elementModel()` maps an id to its
   getters/setters and snap targets. **Dragging never rebuilds**: the moving
   node gets a CSS `translate`, the model is patched live (so the panel's
   sliders follow), and the full re-render happens on release. A click with
@@ -119,10 +119,18 @@ classic printed sheet and the app view.
   script's page twenty times and the re-created `<img>` nodes painted
   blank while they decoded again — which is also why the renderers' icon
   images decode synchronously.
-- **`app.js`** is the controller: page tabs, the schema-driven control
-  cards, the Elements / Characters / Back panels (rebuilt around the
-  selection), the drag wiring, uploads, fonts, undo/redo, autosave, design
-  files, zoom, export. `window.FancyScripts` is a small console/harness
+- **The page itself** is a set of small modules round **`app.js`**, which only
+  boots and wires them: `state.js` (the open design), `page.js` (layouts, page
+  tabs, render, undo/redo, zoom), `cards.js` / `panels.js` / `controls.js` /
+  `colorpicker.js` (the settings cards, the Elements / Characters / Back
+  panels, the bound controls), `select.js` (selection and dragging),
+  `picker.js` (the wiki script search), `projects.js` (loading, design files,
+  the design saved with a page), `sync.js` (autosave and the account's copy),
+  `uploads.js` (uploads too big for localStorage, kept in IndexedDB; the
+  stored design is marked `slim` and never replaces a complete copy),
+  `export.js` and `messages.js`. Wording in a new module is found by
+  /text-editor through the imports.
+  `window.FancyScripts` is a small console/harness
   handle (`options()`, `patch()`, `load()`, `page()`, `select()`,
   `render()`, `layouts()`, `workerActive()`).
 
@@ -191,7 +199,7 @@ The pages are ticked on in the Pages card (`night.first` / `night.other`;
 `night.combined` puts both nights on one page in two columns, and is ON by
 default (the owner's call), so ticking either night gives that page. Two
 columns never run onto a second page, so when they would have to shrink
-below `NIGHT_SPLIT_BELOW` (0.6, app.js) each night gets its own page
+below `NIGHT_SPLIT_BELOW` (0.6, page.js) each night gets its own page
 instead (`counts.split`, read by `pageList()`);
 `night.twoColumns` splits one night over two columns by weight). Each
 carries its own colours, fonts and background; `''` for a night colour
@@ -295,7 +303,7 @@ pick the paper, then the shape. Three rules make it work:
 
 - **The em stays the same size and the page grows more of them.**
   `setPageRatio()` in script.js moves the LIVE bindings `SHEET_H` and
-  `PAGE_EM` (U stays 16.56px), and app.js calls it at the top of
+  `PAGE_EM` (U stays 16.56px), and page.js calls it at the top of
   `computeLayouts()`, so every renderer and the export read the shape the
   design asks for. A longer page holds more rows at the same type size.
 - **Whatever sits at the foot is measured from the foot**: `footEm(em)`
@@ -461,7 +469,7 @@ style on screen:
   where a style keeps a shared key when it is not the classic top-level one
   (`app.fontText` for the app's ability font, `cols.nameCase` for the night
   columns'); `lookPath(style, key)` answers it and `withLook(options, style)`
-  lays a style's look over the options for a renderer. In app.js
+  lays a style's look over the options for a renderer. In page.js
   `bindLook(key)` binds a control to the path of the style being shown
   (`lookStyle()`: the script sheet's style on the script sheet, classic on
   any other page), so switching style keeps each style's own fonts, inks,
@@ -554,10 +562,10 @@ jinx page and the back cover have one style.
   `nightDecorOther` (the corner art top right on each night). They are
   ordinary image elements, so the Elements panel adds and replaces them, and
   the App view card has a button for each. The ribbon art is `appSidebar`.
-- **The layouts keep the classic shapes** app.js reads: a sheet page's
+- **The layouts keep the classic shapes** select.js reads: a sheet page's
   sections carry `left`/`leftHeights`/`topPx`, a night page's columns carry
   units with `hEm`, so `reorderFront()` and `reorderNight()` need only know
-  the app view is one column. `layout.style === 'app'` is how app.js picks the
+  the app view is one column. `layout.style === 'app'` is how page.js picks the
   renderer and skips `fitTitle()`/`fitListPage()`.
 - **The ribbon recolour is cached per colour now** (`sidebarTint.done`, four
   deep, newest request first), because a navy classic sheet and a red app
@@ -567,7 +575,7 @@ jinx page and the back cover have one style.
   jinx pages; it wipes an adopted canvas's style first, because one colour
   can be a left strip and a right one in the same design); `ribbonReady()`
   lets an export wait for a page's colour, since the PDF renders pages the
-  preview may never have shown, and app.js asks it for a ribbon-style page's
+  preview may never have shown, and export.js asks it for a ribbon-style page's
   colour too (`nightRibbonColor()`).
 - The app night sheet had an opt-in "Footer lines and badge"; it went with
   the night sheets' footer and badge when the owner asked for both off.
@@ -670,7 +678,7 @@ design only to someone who can edit the draft.
   CSS** (`@font-face … url()`). So the save keeps only `assets` and `fonts`
   values that are plain base64 `data:` URLs (`FANCY_DATA_URL`) under plain
   keys, and the page refuses anything else again when a design is loaded
-  (`isDataUrl()` / `registerFont()` in app.js). The POST is answered inside
+  (`isDataUrl()` / `registerFont()` in state.js). The POST is answered inside
   the POST gate, after the suspended-account and wiki-lock checks; only the
   GET is dispatched early.
 
@@ -692,7 +700,7 @@ as it always was. The owner asked for it to work like My Scripts.
   has moved on (another device saved), the new save takes the design's place
   and the one that was there is kept as "{name} (copy)" under `key~{6}`.
   Nothing is dropped; the reply's `copy` names it and the page toasts.
-- **The browser's side** (`cloud*` in app.js). `botc_fancy_cloud` holds the
+- **The browser's side** (`cloud*` in sync.js). `botc_fancy_cloud` holds the
   account the browser last synced with (`id:{n}`), the stamp it last had
   for each key, which key has changes waiting (`dirty`) and a copy opened
   from the list (`open`). An edit (never the load itself) marks the design
@@ -818,7 +826,7 @@ carries it too, or a round trip would come back with the box unticked.
 `ART_CHOICES` in script.js lists ready-made art per element: the skull, the
 section dividers, the classic sheet's foot garland (`garland`, new with
 this), the app view's foot flowers (`appGarland`) and its night corner art.
-`makeArtPicker()` in app.js draws each list as a grid of pictures, in the
+`makeArtPicker()` in controls.js draws each list as a grid of pictures, in the
 header card, the App view card and the Elements panel. A pick just writes the
 path into `el[key].src`, the same field an upload writes an asset id to, so
 the renderers, the design file and the export need nothing new. A skull is
@@ -924,14 +932,14 @@ needs its ratio re-measured or it is picked at the wrong size.
   lands, like the icon-ink pass), and the default colour bypasses it
   entirely. `sidebarMode` swaps the damask for a flat colour or nothing.
   The colour controls are a HAND-ROLLED picker (SV square + hue slider +
-  hex box + recent swatches in app.js), because `<input type="color">` on
+  hex box + recent swatches in colorpicker.js), because `<input type="color">` on
   Android Chrome is a grid of ~20 preset swatches with no free choice — the
   one surface the owner reviews from. The density sliders are never
   disabled — under auto-fit they display the solved density ("auto · 96%")
   and dragging one unticks auto-fit; a disabled slider just read as broken.
   Double-clicking a slider's label resets it, and every settings card ends
   in a "Reset this card" that puts back only the option paths that card
-  bound (`beginCard()` / `endCard()` in app.js collect them through
+  bound (`beginCard()` / `endCard()` in controls.js collect them through
   `bindPath`). Team names can be ribbon labels (the official look),
   headings over each section in the team's ink (`labelStyle`, a band the
   layout reserves per section), or both.
@@ -1001,10 +1009,9 @@ needs its ratio re-measured or it is picked at the wrong size.
   `assets/icons/{id}.png` set is deliberately NOT used on the sheet: those
   are flat recreations — right at 20px in a jinx pill, visibly wrong on a
   print sheet the reference renders with the real art (the official Imp
-  trident isn't even red in that set). Jinxes are NOT in roles.json, so the tool carries
-  `assets/fancyscripts/official-jinxes.json` ({id: [{id, reason}]}, from the
-  script-tool dataset) — a per-character map, unlike the pair-based
-  `assets/official-jinxes.json` /jinxes uses. Jinx icons show beside the
+  trident isn't even red in that set). Jinxes are NOT in roles.json; they come
+  from the site's own `assets/official-jinxes.json`, the list /jinxes and the
+  script pages use. Jinx icons show beside the
   declaring character when the partner is also on the script; partners are
   matched by id AND by slugified name, because wiki exports write whichever
   the jinx row stored.
@@ -1068,7 +1075,7 @@ needs its ratio re-measured or it is picked at the wrong size.
   pattern layer over the tile — the pattern must come from the tile alone.
   **The back's colour seeds from the sidebar ONCE**: the first time the
   back is actually shown (tabbing over, or a PDF export rendering it
-  unseen), `seedBackColor()` in app.js copies `sidebarColor` into
+  unseen), `seedBackColor()` in page.js copies `sidebarColor` into
   `back.bgColor`; later sidebar changes never touch the back again.
   **Brightness/Saturation** multiply in the same pass, and the background
   **Gradient** swaps the single target colour for a 256-step two-colour

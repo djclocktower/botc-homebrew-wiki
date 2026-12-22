@@ -32,14 +32,15 @@
  */
 
 import {
-  SHEET, FIT, SHEET_W, SHEET_H, U, SIDEBAR_BASE, footEm, BOOT_ICONS,
-  TEAM_LABELS, TEAM_LABELS_SINGULAR, PLACEHOLDER_ICON,
+  SHEET, FIT, SHEET_W, SHEET_H, U, SIDEBAR_BASE, footEm,
+  TEAM_LABELS, TEAM_LABELS_SINGULAR,
   groupByTeam, frontCharacters, splitColumns, proxiedArt, smartTypography, teamColor, fontFamily, elGet, NO_ART, artChoice, garlandOval, garlandShift, footInOval,
   keywordParts, jinxNotes, contentFloor, topCorners,
 } from './script.js';
 import {
   el, img, px, clamp, solveFit, isDark, hexHsl, shade, wrappedLineCount, textWidth,
   normalizeIcons, iconFit, inkTransform, iconFilter, ICON_IDENTITY, drawIcon, trimmedArt,
+  iconImg, failedArt,
 } from './util.js';
 import {
   ART, pageFrame, renderBackground, renderStickers, resolveSrc, applyEl, markSelected, watermark,
@@ -55,23 +56,6 @@ const noteLineEm = (options) => SHEET.abilityLine * (options.textSize || 1) * (o
 /* the keyword inks, when the option is on */
 const keywordInks = (options) => (options.colorKeywords
   ? { good: teamColor(options, 'townsfolk'), evil: teamColor(options, 'demon') } : null);
-
-/* an icon <img> that falls back to the placeholder when its art 404s.
-   Decoded synchronously: the preview rebuilds these nodes on every change
-   and an async decode paints them blank for a frame or two first. */
-function iconImg(src, style, alt) {
-  const n = img(src, style, alt);
-  n.crossOrigin = 'anonymous';
-  n.decoding = 'sync';
-  n.addEventListener('error', () => {
-    if (n.src !== PLACEHOLDER_ICON) n.src = PLACEHOLDER_ICON;
-  });
-  return n;
-}
-
-/* title art that failed to load (a dead _meta.logo URL): the sheet falls
-   back to the swash text title instead of an empty band */
-const failedArt = new Set();
 
 /* each title image's width / height, learnt when it first loads. A logo is
    fitted into a box 9.4 em tall, but a wide one comes out shorter than
@@ -274,14 +258,14 @@ export function appendRibbon(sheet, r, ctx) {
   const tinted = wantsTint ? sidebarTintCanvas(r.color, ctx.requestRender) : null;
   if (tinted) {
     // the cached canvas is adopted by each new sheet; the old sheet is
-    // already detached, so moving it is safe. An export render that runs
-    // while the preview is up gets a COPY, so the preview keeps its ribbon.
+    // already detached, so moving it is safe. An export always gets a COPY:
+    // the preview may take the cached canvas back while it is being drawn.
     // Its style is wiped first: a left strip and a right one are not laid
     // out alike, and one colour can be both in one design.
     let node = tinted;
     // a second strip of the same colour on one page (the night columns
     // style has one down each edge) needs its own copy too
-    if (tinted.parentNode && (ctx.forExport || tinted.parentNode === sheet)) {
+    if (ctx.forExport || tinted.parentNode === sheet) {
       node = document.createElement('canvas');
       node.width = tinted.width; node.height = tinted.height;
       node.getContext('2d').drawImage(tinted, 0, 0);
@@ -1037,7 +1021,7 @@ export function renderSheetPage(script, options, layout, pageIndex, ctx) {
   const cy = (y) => e(cT.dy) + cs * y;
 
   page.sections.forEach((sec, si) => {
-    const { team, chars, left, right, leftHeights, rightHeights, rightTopPx, topPx, heightPx } = sec;
+    const { team, left, right, leftHeights, rightHeights, rightTopPx, topPx, heightPx } = sec;
     const rowsTopPx = sec.rowsTopPx != null ? sec.rowsTopPx : topPx;
     const wrap = el('div');
 

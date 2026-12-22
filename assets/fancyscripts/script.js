@@ -11,7 +11,7 @@
  * No DOM access anywhere in this file: it is data + string work, checkable
  * with `node --input-type=module --check` and unit-testable with plain node.
  * The official roster is handed in through setOfficialRoster() (roles.json,
- * this tool's official-jinxes.json and assets/night-order.json), never
+ * assets/official-jinxes.json and assets/night-order.json), never
  * fetched here — same contract as official-roles.js.
  *
  * EVERY number in SHEET and NIGHT is calibration. SHEET was reverse-measured
@@ -1382,9 +1382,10 @@ export function proxied(url, enabled, size) {
 export const proxiedArt = (url, enabled) => proxied(url, enabled, 1600);
 
 /* ── official roster ─────────────────────────────────────────────────────
-   Handed in once by the page: roles.json rows, this tool's
-   official-jinxes.json map ({id: [{id, reason}]}) — roles.json itself
-   carries no jinxes — and assets/night-order.json for the wake positions
+   Handed in once by the page: roles.json rows, the site's
+   official-jinxes.json ({jinxes: [{a, b, text}]}, each pair hung on its `a`
+   side, as official-roles.js does) — roles.json itself carries no jinxes —
+   and assets/night-order.json for the wake positions
    (roles.json carries the reminder TEXT but not the positions, exactly the
    split official-roles.js bridges for the rest of the wiki). */
 let officialById = new Map();
@@ -1392,8 +1393,13 @@ let nightMeta = null; // [{id, firstNight, otherNight}] from night-order.json
 
 function nameKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
-export function setOfficialRoster(roles, jinxMap, nightOrder) {
+export function setOfficialRoster(roles, officialJinxes, nightOrder) {
   officialById = new Map();
+  const jinxes = new Map();
+  for (const j of (officialJinxes && officialJinxes.jinxes) || []) {
+    if (!jinxes.has(j.a)) jinxes.set(j.a, []);
+    jinxes.get(j.a).push({ id: j.b, reason: j.text });
+  }
   const nights = new Map();
   for (const r of (nightOrder && nightOrder.characters) || []) {
     if (r && r.name) nights.set(nameKey(r.name), r);
@@ -1405,7 +1411,7 @@ export function setOfficialRoster(roles, jinxMap, nightOrder) {
       name: r.name,
       team: normalizeTeam(r.team),
       ability: r.ability || '',
-      jinxes: (jinxMap && jinxMap[r.id]) || [],
+      jinxes: jinxes.get(r.id) || [],
       firstNight: Number(n.firstNight) || 0,
       otherNight: Number(n.otherNight) || 0,
       firstNightReminder: r.firstNightReminder || '',
@@ -2068,11 +2074,10 @@ export function normalizeOptions(o) {
     }
   };
   sections(out, DEFAULT_OPTIONS);
-  if (!Array.isArray(out.back.texts)) out.back.texts = [];
-  if (!Array.isArray(out.custom)) out.custom = [];
-  for (const st of out.custom) {
-    if (st && typeof st === 'object') { st.layer = stickerLayer(st); delete st.behind; }
-  }
+  // a hand-edited list may hold a null or a string: only elements are drawn
+  out.back.texts = Array.isArray(out.back.texts) ? out.back.texts.filter(isObj) : [];
+  out.custom = Array.isArray(out.custom) ? out.custom.filter(isObj) : [];
+  for (const st of out.custom) { st.layer = stickerLayer(st); delete st.behind; }
   if (!isObj(out.el)) out.el = {};
   if (!isObj(out.chars)) out.chars = {};
   // the first version's header sliders → element offsets
@@ -2104,6 +2109,39 @@ export function normalizeOptions(o) {
   return out;
 }
 
+/* a value by its dotted path ('night.style'), undefined where it runs out */
+export function pathIn(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+/* The uploads an options object points at: 'asset:…' pictures and
+   'upload:…' fonts, each once. */
+export function uploadRefs(options) {
+  const out = new Set();
+  JSON.stringify(options, (k, v) => {
+    if (typeof v === 'string' && (v.startsWith('asset:') || (v.startsWith('upload:') && /font/i.test(k)))) out.add(v);
+    return v;
+  });
+  return [...out];
+}
+
+/* every upload taken out, the setting that used it back at its default: what
+   a new script starts from, so it never wears the last one's title art */
+export function dropUploads(options) {
+  const walk = (o, fresh) => {
+    for (const k of Object.keys(o)) {
+      const v = o[k], d = isObj(fresh) || Array.isArray(fresh) ? fresh[k] : undefined;
+      if (v && typeof v === 'object') walk(v, d);
+      else if (typeof v === 'string' && (v.startsWith('asset:') || (v.startsWith('upload:') && /font/i.test(k)))) {
+        o[k] = typeof d === 'string' ? d : '';
+        if (k === 'src' && o.mode === 'custom') o.mode = (fresh && fresh.mode) || DEFAULT_BG.mode;
+        if (k === 'bgSrc' && o.bgMode === 'custom') o.bgMode = DEFAULT_BACK.bgMode;
+      }
+    }
+  };
+  walk(options, normalizeOptions({}));
+}
+
 /* the effective transform of one element */
 export function elGet(options, key) {
   const o = (options.el && options.el[key]) || {};
@@ -2122,18 +2160,6 @@ export function elSet(options, key, patch) {
   if (!options.el) options.el = {};
   options.el[key] = { ...(options.el[key] || {}), ...patch };
   return options.el[key];
-}
-
-/* the CSS filter for a background's adjustments ('' when untouched) */
-export function bgFilter(bg) {
-  const f = [];
-  const b = bg || DEFAULT_BG;
-  if (b.brightness != null && Number(b.brightness) !== 1) f.push(`brightness(${Number(b.brightness)})`);
-  if (b.contrast != null && Number(b.contrast) !== 1) f.push(`contrast(${Number(b.contrast)})`);
-  if (b.saturate != null && Number(b.saturate) !== 1) f.push(`saturate(${Number(b.saturate)})`);
-  if (b.sepia) f.push(`sepia(${Number(b.sepia)})`);
-  if (b.hue) f.push(`hue-rotate(${Number(b.hue)}deg)`);
-  return f.join(' ');
 }
 
 /* which pages a design produces, in export order. `counts` says how many

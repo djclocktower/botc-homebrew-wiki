@@ -134,6 +134,23 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
 }
 #fs-paste-box .fs-btn { margin-top: 6px; }
 
+/* the wiki script picker: a search box over its own list (picker.js) */
+.fs-pick { position: relative; }
+.fs-pick-list {
+  position: absolute; z-index: 30; left: 0; right: 0; top: 100%; max-height: min(300px, 36vh); overflow-y: auto;
+  overscroll-behavior: contain; background: var(--bg-fffdf8); border: 1px solid var(--maroon-bd); border-top: 0;
+  box-shadow: 0 10px 26px rgba(20,8,16,.5);
+}
+.fs-pick-group {
+  position: sticky; top: 0; padding: 5px 8px; background: var(--parch); color: var(--maroon);
+  font-family: 'Oswald', sans-serif; font-weight: 600; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase;
+}
+.fs-pick-opt { padding: 7px 8px; font-size: .88rem; line-height: 1.3; cursor: pointer; overflow-wrap: anywhere; }
+.fs-pick-opt:hover, .fs-pick-opt.on { background: var(--bg-5b1f21-a09); }
+.fs-pick-opt[aria-selected="true"] { font-weight: 600; color: var(--maroon); }
+.fs-ask p { margin: 0; line-height: 1.45; }
+.fs-ask .sbx-dlg-btns { flex-wrap: wrap; }
+
 .fs-note { margin: 10px 0 0; font-size: .86rem; padding: 7px 9px;
   border: 1px solid var(--parch-frame); background: var(--bg-fffdf8); }
 .fs-note-err { border-color: var(--evil-bd); color: var(--evil); background: var(--bg-fbeeea); }
@@ -174,6 +191,7 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
   cursor: crosshair; touch-action: none;
   background-image: linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, rgba(255,255,255,0)) /*keep*/;
 }
+.fs-cp-sv:focus-visible, .fs-cp-hue:focus-visible { outline: 2px solid var(--maroon-bd); outline-offset: 2px; }
 .fs-cp-dot {
   position: absolute; width: 12px; height: 12px; border: 2px solid #fff /*keep*/;
   box-shadow: 0 0 0 1px rgba(0,0,0,.6); transform: translate(-50%, -50%); pointer-events: none;
@@ -244,16 +262,17 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
   .sbx-side.on { box-shadow: 0 -6px 26px rgba(0,0,0,.55); }
   #sbx-scrim { display: none !important; }
   html.fs-split #fs-scroll {
-    position: fixed; top: 0; left: 0; right: 0; bottom: calc(56dvh + 40px); z-index: 55;
+    position: fixed; top: 0; left: 0; right: 0; bottom: calc(56dvh + var(--fs-split-h, 40px)); z-index: 55;
     overflow: auto; padding: 8px; background: var(--bg-1f0c25);
   }
-  /* the page tabs and undo stay in reach, on a strip between the two */
+  /* the page tabs and undo stay in reach, on a strip between the two; the
+     tabs wrap, so its height is measured (app.js) and the page ends above it */
   html.fs-split #fs-splitbar {
     display: flex; align-items: center; gap: 4px; position: fixed; left: 0; right: 0;
-    bottom: 56dvh; height: 40px; z-index: 56; padding: 0 6px; background: var(--bg-1f0c25);
+    bottom: 56dvh; min-height: 40px; box-sizing: border-box; z-index: 56; padding: 0 6px; background: var(--bg-1f0c25);
     border-top: 1px solid var(--bd-c9a961-a25);
   }
-  #fs-splitbar .sbx-tabs { flex: 1; min-width: 0; position: static; background: none; backdrop-filter: none; border-bottom: none; }
+  #fs-splitbar .sbx-tabs { flex: 1; min-width: 0; flex-wrap: wrap; position: static; background: none; backdrop-filter: none; border-bottom: none; }
   html.fs-split #fs-sel-info { display: none; }
   html.fs-split #fs-scroll > .fs-zoombar { position: fixed; top: 6px; right: 6px; z-index: 57; margin: 0; padding: 2px; background: var(--bg-1f0c25); }
   html.fs-split #fs-scroll > .fs-zoombar #fs-zoom-val, html.fs-split #fs-scroll > .fs-zoombar #fs-zoom-width { display: none; }
@@ -261,7 +280,7 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
 @media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
   /* a phone on its side: the settings take the right half, the page the left */
   .sbx-side { top: 0; left: auto; right: 0; width: 50%; height: auto; border-top: 0; border-left: 2px solid var(--parch-frame); transform: translateX(100%); }
-  html.fs-split #fs-scroll { right: 50%; bottom: 40px; }
+  html.fs-split #fs-scroll { right: 50%; bottom: var(--fs-split-h, 40px); }
   html.fs-split #fs-splitbar { right: 50%; bottom: 0; }
   html.fs-split #fs-scroll > .fs-zoombar { right: calc(50% + 6px); }
 }
@@ -314,9 +333,10 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
           <h2>Script</h2>
           <div class="fs-card-body">
             <span class="fs-lab">From this wiki</span>
-            <select class="fs-select" id="fs-wiki-script" aria-label="Pick a published script">
-              <option value="">Pick a published script…</option>
-            </select>
+            <div class="fs-pick">
+              <input class="fs-field" id="fs-wiki-script" type="text" role="combobox" placeholder="Find a published script…" aria-label="Find a published script" aria-expanded="false" aria-controls="fs-wiki-list" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+              <div class="fs-pick-list" id="fs-wiki-list" role="listbox" aria-label="Published scripts" hidden></div>
+            </div>
             <span class="fs-lab">Or bring your own</span>
             <div class="fs-btn-row">
               <button class="fs-btn" id="fs-upload-btn" type="button">Upload JSON</button>
@@ -324,10 +344,10 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
             <input type="file" id="fs-file" accept=".json,application/json" hidden>
             <button class="fs-linkish" id="fs-paste-toggle" type="button">Paste JSON</button>
             <div id="fs-paste-box" hidden>
-              <textarea id="fs-paste-text" spellcheck="false" placeholder='[{"id":"_meta","name":"My Script"}, "washerwoman", …]'></textarea>
+              <textarea id="fs-paste-text" aria-label="Script JSON" spellcheck="false" placeholder='[{"id":"_meta","name":"My Script"}, "washerwoman", …]'></textarea>
               <button class="fs-btn" id="fs-paste-load" type="button">Load pasted JSON</button>
             </div>
-            <p class="fs-note" id="fs-note" hidden></p>
+            <div role="status"><p class="fs-note" id="fs-note" hidden></p></div>
             <div class="fs-warnings" id="fs-warnings" hidden></div>
             <div id="fs-script-opts"></div>
             <div class="fs-btn-row" id="fs-wiki-save" hidden>
@@ -477,14 +497,14 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
             </div>
           </div>
           <p id="fs-sel-info"></p>
-          <p id="fs-progress" hidden></p>
+          <div role="status"><p id="fs-progress" hidden></p></div>
         </div>
       <p class="sbx-foot">Fan-made content for <em>Blood on the Clocktower</em> &middot; Not affiliated with The Pandemonium Institute</p>
       </main>
 
   </div>
   <div class="sbx-scrim" id="sbx-scrim"></div>
-  <div id="fs-toast" hidden></div>
+  <div role="status"><div id="fs-toast" hidden></div></div>
 
   <script src="assets/site.js"></script>
   <script src="assets/range-type.js" defer></script>

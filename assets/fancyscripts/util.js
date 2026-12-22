@@ -5,7 +5,7 @@
  * script.js stays pure and imports nothing from here.
  */
 
-import { previewIcon } from './script.js';
+import { previewIcon, PLACEHOLDER_ICON } from './script.js';
 
 export const px = (v) => v + 'px';
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -56,6 +56,23 @@ export function img(src, style, alt) {
   return n;
 }
 
+/* an icon <img> that falls back to the placeholder when its art 404s.
+   Decoded synchronously: the preview rebuilds these nodes on every change
+   and an async decode paints them blank for a frame or two first. */
+export function iconImg(src, style, alt) {
+  const n = img(src, style, alt);
+  n.crossOrigin = 'anonymous';
+  n.decoding = 'sync';
+  n.addEventListener('error', () => {
+    if (n.src !== PLACEHOLDER_ICON) n.src = PLACEHOLDER_ICON;
+  });
+  return n;
+}
+
+/* logos and title images that failed to load (a dead _meta.logo URL): the
+   pages draw the script's name instead, and an export says so */
+export const failedArt = new Set();
+
 /* ── colour ──────────────────────────────────────────────────────────── */
 export function hexToRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
@@ -70,6 +87,24 @@ export function rgbToHex(r, g, b) {
 }
 
 /* hex → {h (deg), s, l} */
+export function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) {
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+  }
+  return { h, s: mx ? d / mx : 0, v: mx };
+}
+export function hsvToRgb(h, s, v) {
+  h = ((h % 360) + 360) % 360;
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x]
+    : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+
 export function hexHsl(hex) {
   const rgb = hexToRgb(hex);
   if (!rgb) return null;

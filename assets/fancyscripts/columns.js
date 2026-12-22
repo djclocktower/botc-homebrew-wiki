@@ -28,12 +28,13 @@
 
 import {
   COLUMN_SHEET, COLUMN_HEAD_INK, columnsFor, columnLists, balancedTeam, teamSize, FIT, SHEET, SHEET_W, SHEET_H, U, TEAM_LABELS, TEAM_LABELS_SINGULAR,
-  PLACEHOLDER_ICON, footEm, groupByTeam, frontCharacters, proxiedArt, smartTypography, fontFamily, elGet, nightLists, fitNameLines,
+  footEm, groupByTeam, frontCharacters, proxiedArt, smartTypography, fontFamily, elGet, nightLists, fitNameLines,
   withLook, teamColor, jinxNotes, garlandOval, garlandShift, footInOval, contentFloor, NO_ART, topCorners,
 } from './script.js';
 import {
   el, img, px, clamp, textWidth, wrappedLineCount, normalizeIcons, iconFit, inkTransform, iconFilter,
   ICON_IDENTITY, drawIcon, trimmedArt,
+  iconImg, failedArt,
 } from './util.js';
 import { pageFrame, renderBackground, renderStickers, resolveSrc, applyEl, markSelected, watermark, ART } from './elements.js';
 import { appendRibbon, abilityNodes, cornerBox, cornerScale, skullSpec, drawSkull } from './sheet.js';
@@ -72,21 +73,10 @@ function geom(o) {
 const fontPx = (f) => Number((/([\d.]+)px/.exec(f) || [0, 16])[1]);
 const spaced = (em) => (s, f) => textWidth(s, f) + (em ? em * fontPx(f) * [...s].length : 0);
 
-function iconImg(src, style, alt) {
-  const n = img(src, style, alt);
-  n.crossOrigin = 'anonymous';
-  n.decoding = 'sync';
-  n.addEventListener('error', () => { if (n.src !== PLACEHOLDER_ICON) n.src = PLACEHOLDER_ICON; });
-  return n;
-}
-
 function headingText(options, team, n) {
   const own = (options.teamLabels && options.teamLabels[team] || '').trim();
   return (own || (n === 1 ? TEAM_LABELS_SINGULAR : TEAM_LABELS)[team]).toUpperCase() + (options.labelCounts ? ' · ' + n : '');
 }
-
-/* logos that failed to load: the title takes the whole width instead */
-const failedArt = new Set();
 
 /* the logo: an upload on the Logo element, else the script's own */
 function logoArt(script, options) {

@@ -35,13 +35,14 @@
  */
 
 import {
-  NIGHT, NIGHT_RIBBON, FIT, SHEET_W, SHEET_H, U, PAGE_EM, PLACEHOLDER_ICON, STEP_ICONS, footEm,
+  NIGHT, NIGHT_RIBBON, FIT, SHEET_W, SHEET_H, U, PAGE_EM, STEP_ICONS, footEm,
   nightLists, reminderParts, smartTypography, teamColor, fontFamily, elGet, sortCharacters, proxiedArt,
   movedTeams, TEAM_LABELS,
 } from './script.js';
 import {
   el, img, px, clamp, solveFit, wrappedRunLineCount, textWidth, normalizeIcons, iconFit, inkTransform, iconFilter,
   ICON_IDENTITY, drawIcon, trimmedArt,
+  iconImg, failedArt,
 } from './util.js';
 import { pageFrame, renderBackground, renderStickers, resolveSrc, markSelected, watermark } from './elements.js';
 import { appendRibbon } from './sheet.js';
@@ -51,19 +52,6 @@ const G = NIGHT_RIBBON;
 /* the step names and bars when no colour is picked: the reference's khaki
    on the ribbon style, the old near-black on the classic one */
 const META_INK = { ribbon: '#8a7b58', classic: '#1c1c1c', app: '#1c1c1c' };
-
-function iconImg(src, style, alt) {
-  const n = img(src, style, alt);
-  n.crossOrigin = 'anonymous';
-  n.decoding = 'sync';
-  n.addEventListener('error', () => {
-    if (n.src !== PLACEHOLDER_ICON) n.src = PLACEHOLDER_ICON;
-  });
-  return n;
-}
-
-/* a logo that failed to load: the page shows the script's name instead */
-const failedArt = new Set();
 
 /* A logo's own size, so the list can wrap round the box it is actually
    drawn in rather than the largest one it could be. Loaded once per image;

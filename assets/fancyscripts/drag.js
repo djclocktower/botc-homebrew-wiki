@@ -21,7 +21,8 @@
  * node follows the snapped value and the guides are drawn as thin lines
  * across the sheet for as long as the snap holds. Pointer events only, so
  * mouse and touch are one path; touch-action: none on the draggables
- * keeps the page from scrolling under a finger. Browser-only.
+ * keeps the page from scrolling under a finger. A second finger is a pinch:
+ * it puts the drag back and starts none of its own. Browser-only.
  */
 
 import { SHEET_W, SHEET_H } from './script.js';
@@ -56,6 +57,7 @@ export function mountDrag(root, h) {
 
   root.addEventListener('pointerdown', (ev) => {
     if (ev.button != null && ev.button !== 0) return;
+    if (ev.isPrimary === false) { cancel(); return; }
     const handle = ev.target.closest && ev.target.closest('[data-fs-handle]');
     const node = handle
       ? root.querySelector(`[data-fs-drag="${CSS.escape(handle.dataset.fsHandle)}"]`)
@@ -105,6 +107,21 @@ export function mountDrag(root, h) {
     drag.node.style.translate = `${((d.dx / 100) * SHEET_W).toFixed(2)}px ${((d.dy / 100) * SHEET_H).toFixed(2)}px`;
   });
 
+  /* the drag never happened: the node goes back, and the app is told to put
+     its model back too */
+  const undo = (d) => {
+    d.node.style.translate = '';
+    if (h.onCancel) h.onCancel(d.id);
+  };
+  const cancel = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    clearGuides();
+    try { root.releasePointerCapture(d.pointerId); } catch { /* already released */ }
+    undo(d);
+  };
+
   const end = (ev) => {
     if (!drag || (ev && ev.pointerId != null && ev.pointerId !== drag.pointerId)) return;
     const d = drag;
@@ -114,8 +131,7 @@ export function mountDrag(root, h) {
     if (!d.moved) return; // a click: selection only, nothing to commit
     if (ev && ev.type === 'pointercancel') {
       // the browser took the gesture (a touch that became a scroll): put it back
-      d.node.style.translate = '';
-      if (h.onCancel) h.onCancel(d.id);
+      undo(d);
       return;
     }
     if (d.resize) { if (h.onResize) h.onResize(d.id, d.last, true); return; }
@@ -126,7 +142,7 @@ export function mountDrag(root, h) {
   root.addEventListener('lostpointercapture', (ev) => { if (drag && ev.pointerId === drag.pointerId) end(ev); });
 
   return {
-    cancel() { if (drag) { drag = null; clearGuides(); } },
+    cancel,
     dragging() { return !!drag; },
   };
 }

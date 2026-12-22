@@ -26,7 +26,7 @@ function check(name, actual, expected) {
   console.log('FAIL ' + name + '\n     got      ' + a + '\n     expected ' + e);
 }
 
-S.setOfficialRoster(read('assets/roles.json'), read('assets/fancyscripts/official-jinxes.json'), read('assets/night-order.json'));
+S.setOfficialRoster(read('assets/roles.json'), read('assets/official-jinxes.json'), read('assets/night-order.json'));
 
 // the reference night sheets
 const blending = [{ id: '_meta', name: 'Blending In' },
@@ -80,7 +80,15 @@ check('override + hide', ov.characters.filter((c) => c.id === 'imp' || c.id === 
 check('alphabetical sort', S.sortCharacters(derived.characters, 'alpha').slice(0, 3).map((c) => c.name), ['Boffin', 'Bounty Hunter', 'Chambermaid']);
 check('team colours', [S.teamColor(n, 'fabled'), S.teamColor(n, 'minion'), S.teamColor(n, 'townsfolk')], ['#8a6d1f', '#731d1f', '#0d6c97']);
 check('font stacks', [S.fontFamily('upload:My Font').startsWith('"My Font"'), S.fontLabel('tradebold')], [true, 'Trade Gothic Bold Condensed']);
-check('background filter', S.bgFilter({ brightness: 0.9, sepia: 0.2 }), 'brightness(0.9) sepia(0.2)');
+// a hand-edited design, and what a new script must not inherit
+const holes = S.normalizeOptions({ custom: [null, 'x', { id: 'a', type: 'text' }], back: { texts: [null, { text: 'Hi' }] } });
+check('null elements in a design are dropped', [holes.custom.map((c) => c.id), holes.back.texts.map((t) => t.text)], [['a'], ['Hi']]);
+const worn = S.normalizeOptions({ el: { title: { src: 'asset:a1', scale: 1.2 } }, chars: { imp: { icon: 'asset:a2' } }, bg: { mode: 'custom', src: 'asset:a3' },
+  back: { bgMode: 'custom', bgSrc: 'asset:a4' }, fontName: 'upload:Mine', titleOverride: 'asset:not a picture'.slice(6) });
+check('uploads a design uses', S.uploadRefs(worn).sort(), ['asset:a1', 'asset:a2', 'asset:a3', 'asset:a4', 'upload:Mine']);
+S.dropUploads(worn);
+check('a new script drops them all', [S.uploadRefs(worn), worn.bg.mode, worn.back.bgMode, worn.fontName === S.normalizeOptions({}).fontName, worn.el.title.scale], [[], 'parchment', 'pattern', true, 1.2]);
+check('official jinxes come from the site list', S.parseScript(['alchemist', 'boffin'], true).characters.flatMap((c) => (c.jinxList || []).filter((x) => x.onScript).map((x) => c.id + '/' + x.id)), ['alchemist/boffin']);
 check('credits Fabled skipped', S.parseScript(['imp', 'botchomebrewwiki'], true).characters.map((c) => c.id), ['imp']);
 check('not an array throws', (() => { try { S.parseScript({}, true); return 'no'; } catch (e) { return 'threw'; } })(), 'threw');
 

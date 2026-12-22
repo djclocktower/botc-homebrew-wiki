@@ -1031,7 +1031,7 @@ assets/
                        measure helpers; drag.js the one pointer layer that
                        moves anything marked data-fs-drag; pixel.js the
                        per-pixel passes, run in pixel-worker.js through
-                       jobs.js; app.js the page controller. art/, fonts/ and
+                       jobs.js; app.js boots the page's own modules. art/, fonts/ and
                        icons/ (the REAL official painted icons — see the
                        section below) are the sealed payload, vendor/ the
                        export libraries. See "Fancy Scripts" below before
@@ -4457,7 +4457,9 @@ you are about to change.** Self-tests: `node migration/fancyscripts-test.mjs`
 In `assets/fancyscripts/`: `script.js` is the engine and the option model, pure,
 no DOM; `sheet.js`, `night.js`, `columns.js`, `appview.js` and `back.js` draw;
 `elements.js` is what they share; `drag.js` is the one pointer layer;
-`pixel*.js` + `jobs.js` recolour in a worker; `app.js` is the controller.
+`pixel*.js` + `jobs.js` recolour in a worker; `app.js` boots the page, whose parts
+(`state`, `page`, `cards`, `panels`, `select`, `sync`, `export`…) are listed in
+the guide.
 
 The rules that break things when forgotten:
 
