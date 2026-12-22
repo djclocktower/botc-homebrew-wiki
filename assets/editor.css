@@ -655,3 +655,8 @@ html.textedit-on .te-live-editing {
 .jx-move .btn { padding: 2px 8px; line-height: 1; font-size: .7rem; }
 #jinxes .jinx-row:first-child .jx-up,
 #jinxes .jinx-row:last-child .jx-down { opacity: .3; pointer-events: none; }
+
+/* The icons on night and jinx rows (night-order-editor.js, jinx-editor.js). */
+.no-ico { width: 28px; height: 28px; object-fit: contain; flex: none; margin-right: 4px; }
+.sjx-icons { display: flex; flex: none; gap: 2px; margin-right: 8px; align-self: center; }
+.sjx-icons img { width: 26px; height: 26px; object-fit: contain; }
