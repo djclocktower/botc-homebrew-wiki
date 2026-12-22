@@ -147,7 +147,7 @@
     // above the team sections; like the flat grid, not a .coll-team.
     var KEYED = {
       author: { key: authorKey, name: function (c) { return cardCredits(c)[0] || ''; },
-                href: function (n) { return '/author?a=' + encodeURIComponent(n); }, none: 'No creator listed' },
+                href: function (n) { return '/author?a=' + CF.encURI(n); }, none: 'No creator listed' },
       set: { key: setKey, name: function (c) { return (c.getAttribute('data-set') || '').trim(); },
              href: null, none: 'Not in a script or collection' }
     };
@@ -274,6 +274,32 @@
     if (searchEl) searchEl.addEventListener('input', apply);
     var reset = bar.querySelector('#fc-reset');
     if (reset && searchEl) reset.addEventListener('click', function () { searchEl.value = ''; apply(); });
+
+    // Back (or a reload) finds the box as it was left: filters, Sort, Group,
+    // the name box and whether it was open. With opts.store the filters,
+    // Sort and Group are kept in this browser for the next visit too (not
+    // the favorite lists, which belong to whoever is logged in).
+    var BD = window.BotcData;
+    if (BD && BD.keep && grid.id) {
+      var kept = BD.keep('cf:' + grid.id, function () {
+        return { f: ctrl.state, q: searchEl ? searchEl.value : '', open: bar.classList.contains('open') };
+      }, opts.store ? { store: opts.store, stored: function (v) {
+        var blank = CF.blankState(CF.config({ pageOrder: opts.defaultSort === 'page',
+          defaultSort: opts.defaultSort === 'page' ? 'page' : 'name' }));
+        var f = {}, same = true;
+        Object.keys(blank).forEach(function (k) {
+          if (k === 'fav' || k === 'creatorQuery') return;
+          f[k] = v.f[k];
+          if (JSON.stringify(v.f[k]) !== JSON.stringify(blank[k])) same = false;
+        });
+        return same ? null : { f: f };
+      } } : null);
+      if (kept && kept.f) {
+        ctrl.restore(kept.f);
+        if (searchEl && kept.q) searchEl.value = kept.q;
+        if (kept.open && !bar.classList.contains('open')) toggle.click();
+      }
+    }
 
     apply();
     return true;

@@ -12,9 +12,9 @@
    partial   Characters only. A page that is missing any part of a finished
              almanac entry (STANDARD_REQUIREMENTS below): name, icon, tags, a
              flavour line, a summary, how-to-run text and at least one
-             example. Partial pages are hidden from browse/search listings,
-             the tag pages, Featured and the homepage, unless the *reader*
-             ticks the "Partial" filter chip.
+             example. Listed everywhere like any other page; only Featured
+             and /random leave Partial pages out, and a reader can strike
+             them out with the "Partial" filter chip.
              No team is exempt. Fabled used to be, on the grounds that it
              held the wiki's rules constructs (States, Conditions, Calls) —
              but those became wiki pages under Imppreposterous
@@ -29,11 +29,11 @@
    Two different bars
    ------------------
    PUBLISH_REQUIREMENTS  what a page needs before it can leave drafts at all:
-                         name, icon, ability, tags. Enforced by the Worker on
+                         name, icon, ability. Enforced by the Worker on
                          /api/character and /api/publish.
    STANDARD_REQUIREMENTS what it needs on top of that to stop being Partial.
    Everything in the publish bar is also in the standard bar, so a published
-   page can only ever be missing the almanac half.
+   page can only ever be missing its tags or the almanac half.
 
    Nothing here is stored except `curata` (a boolean in the page's data
    JSON, writable only through /api/admin/curata). partial vs standard is
@@ -285,8 +285,7 @@
     curata: 'Curata'
   };
   var DESCRIPTIONS = {
-    partial: 'Unfinished. Hidden from browsing unless the “Partial” ' +
-             'filter is on.',
+    partial: 'Unfinished.',
     standard: 'A normal, complete page.',
     curata: 'Awarded by the wiki admins. Shown more often on the homepage ' +
                'and in Featured picks.'

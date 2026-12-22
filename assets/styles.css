@@ -278,15 +278,14 @@
   --bd-2a6e2a-a30:rgba(42,110,42,.3); --bd-2a6e2a-a32:rgba(42,110,42,.32);
   --bd-2a6e2a-a35:rgba(42,110,42,.35); --bd-2a6e2a-a40:rgba(42,110,42,.4);
   --bd-2a6e2a-a45:rgba(42,110,42,.45); --bd-2a6e2a-a50:rgba(42,110,42,.5);
-  --bd-2c5b9a-a35:rgba(44,91,154,.35); --bd-2c7bd0-a50:rgba(44,123,208,.5); --bd-2f6fb8:#2f6fb8;
-  --bd-2f6fb8-a35:rgba(47,111,184,.35); --bd-2f6fb8-a40:rgba(47,111,184,.4);
-  --bd-2f6fb8-a45:rgba(47,111,184,.45); --bd-2f7d3e:#2f7d3e; --bd-3c5a2c:#3c5a2c;
-  --bd-3d5a8a-a45:rgba(61,90,138,.45); --bd-4752c4:#4752c4; --bd-4a1719:#4a1719;
+  --bd-2c5b9a-a35:rgba(44,91,154,.35); --bd-2f6fb8:#2f6fb8; --bd-2f6fb8-a35:rgba(47,111,184,.35);
+  --bd-2f6fb8-a40:rgba(47,111,184,.4); --bd-2f6fb8-a45:rgba(47,111,184,.45); --bd-2f7d3e:#2f7d3e;
+  --bd-3c5a2c:#3c5a2c; --bd-3d5a8a-a45:rgba(61,90,138,.45); --bd-4752c4:#4752c4; --bd-4a1719:#4a1719;
   --bd-4a1719-a10:rgba(74,23,25,.1); --bd-4a1719-a14:rgba(74,23,25,.14); --bd-4a3550:#4a3550;
   --bd-4a6b8a:#4a6b8a; --bd-5a1515:#5a1515; --bd-5a3c8c-a40:rgba(90,60,140,.4);
-  --bd-5aaa5a-a50:rgba(90,170,90,.5); --bd-5b1f21:#5b1f21; --bd-5b1f21-a40:rgba(91,31,33,.4);
-  --bd-5b1f21-a50:rgba(91,31,33,.5); --bd-5b4632:#5b4632; --bd-6b1f1f:#6b1f1f; --bd-6b4f2a:#6b4f2a;
-  --bd-7a2a2d:#7a2a2d; --bd-7a2d2f-a22:rgba(122,45,47,.22); --bd-7a2d2f-a25:rgba(122,45,47,.25);
+  --bd-5aaa5a-a50:rgba(90,170,90,.5); --bd-5b1f21:#5b1f21; --bd-5b1f21-a50:rgba(91,31,33,.5);
+  --bd-5b4632:#5b4632; --bd-6b1f1f:#6b1f1f; --bd-6b4f2a:#6b4f2a; --bd-7a2a2d:#7a2a2d;
+  --bd-7a2d2f-a22:rgba(122,45,47,.22); --bd-7a2d2f-a25:rgba(122,45,47,.25);
   --bd-7a2d2f-a30:rgba(122,45,47,.3); --bd-7a2d2f-a35:rgba(122,45,47,.35); --bd-7a2d2f-a40:rgba(122,45,47,.4);
   --bd-7a2d2f-a45:rgba(122,45,47,.45); --bd-7a2d2f-a50:rgba(122,45,47,.5);
   --bd-7a2d2f-a55:rgba(122,45,47,.55); --bd-7a2d2f-a75:rgba(122,45,47,.75);
@@ -294,8 +293,8 @@
   --bd-7a8fb8:#7a8fb8; --bd-8a3526:#8a3526; --bd-8a3d3d-a45:rgba(138,61,61,.45); --bd-8a5a12:#8a5a12;
   --bd-8a7457:#8a7457; --bd-8a7a5c:#8a7a5c; --bd-8c7350-a55:rgba(140,115,80,.55);
   --bd-8c785a-a60:rgba(140,120,90,.6); --bd-8c785a-a65:rgba(140,120,90,.65); --bd-9a0d12:#9a0d12;
-  --bd-9a0d12-a25:rgba(154,13,18,.25); --bd-9a0d12-a50:rgba(154,13,18,.5);
-  --bd-9a2c2c-a35:rgba(154,44,44,.35); --bd-9a2c2c-a40:rgba(154,44,44,.4); --bd-9a2c2c-a50:rgba(154,44,44,.5);
+  --bd-9a0d12-a25:rgba(154,13,18,.25); --bd-9a2c2c-a35:rgba(154,44,44,.35);
+  --bd-9a2c2c-a40:rgba(154,44,44,.4); --bd-9a2c2c-a50:rgba(154,44,44,.5);
   --bd-9a6e14-a35:rgba(154,110,20,.35); --bd-9a6e14-a40:rgba(154,110,20,.4); --bd-9bcfa9:#9bcfa9;
   --bd-9fc0f0-a40:rgba(159,192,240,.4); --bd-9fc4ee:#9fc4ee; --bd-9fe0a8-a50:rgba(159,224,168,.5);
   --bd-a8874a:#a8874a; --bd-a8874a-a40:rgba(168,135,74,.4); --bd-a9c0e0:#a9c0e0; --bd-aac0e6:#aac0e6;
@@ -353,20 +352,19 @@
   --bg-2a6e2a-a06:rgba(42,110,42,.06); --bg-2a6e2a-a07:rgba(42,110,42,.07);
   --bg-2a6e2a-a10:rgba(42,110,42,.1); --bg-2a6e2a-a12:rgba(42,110,42,.12);
   --bg-2a6e2a-a16:rgba(42,110,42,.16); --bg-2a6e2a-a22:rgba(42,110,42,.22); --bg-2b1230:#2b1230;
-  --bg-2c5b9a-a12:rgba(44,91,154,.12); --bg-2c7bd0-a10:rgba(44,123,208,.1); --bg-2e2040:#2e2040;
-  --bg-2f5d3a:#2f5d3a; --bg-2f6e3a:#2f6e3a; --bg-2f6fb8:#2f6fb8; --bg-2f6fb8-a09:rgba(47,111,184,.09);
-  --bg-2f7d3e:#2f7d3e; --bg-331532:#331532; --bg-333:#333; --bg-362a3b:#362a3b; --bg-37823f:#37823f;
-  --bg-3a1420:#3a1420; --bg-3a1e40:#3a1e40; --bg-3a2c17:#3a2c17; --bg-3a7a4a:#3a7a4a;
-  --bg-3d5a8a-a08:rgba(61,90,138,.08); --bg-47233f:#47233f; --bg-4752c4:#4752c4; --bg-4a2548:#4a2548;
-  --bg-4a3c2a:#4a3c2a; --bg-4a4060:#4a4060; --bg-4a423a:#4a423a; --bg-555:#555; --bg-5865f2:#5865f2;
-  --bg-5a3c8c-a14:rgba(90,60,140,.14); --bg-5a4310:#5a4310; --bg-5b1f21:#5b1f21;
-  --bg-5b1f21-a04:rgba(91,31,33,.04); --bg-5b1f21-a05:rgba(91,31,33,.05); --bg-5b1f21-a06:rgba(91,31,33,.06);
-  --bg-5b1f21-a07:rgba(91,31,33,.07); --bg-5b1f21-a08:rgba(91,31,33,.08); --bg-5b1f21-a09:rgba(91,31,33,.09);
-  --bg-5b1f21-a10:rgba(91,31,33,.1); --bg-5b1f21-a12:rgba(91,31,33,.12); --bg-5b1f21-a15:rgba(91,31,33,.15);
-  --bg-5b1f21-a75:rgba(91,31,33,.75); --bg-5e9c6a:#5e9c6a; --bg-5f4712:#5f4712; --bg-6b1f1f:#6b1f1f;
-  --bg-6b2527:#6b2527; --bg-6b573d:#6b573d; --bg-6d2628:#6d2628; --bg-6d6355:#6d6355;
-  --bg-785a32-a07:rgba(120,90,50,.07); --bg-7a2a2d:#7a2a2d; --bg-7a2c2e:#7a2c2e; --bg-7a2d2f:#7a2d2f;
-  --bg-7a2d2f-a05:rgba(122,45,47,.05); --bg-7a2d2f-a06:rgba(122,45,47,.06);
+  --bg-2c5b9a-a12:rgba(44,91,154,.12); --bg-2e2040:#2e2040; --bg-2f5d3a:#2f5d3a; --bg-2f6e3a:#2f6e3a;
+  --bg-2f6fb8:#2f6fb8; --bg-2f6fb8-a09:rgba(47,111,184,.09); --bg-2f7d3e:#2f7d3e; --bg-331532:#331532;
+  --bg-333:#333; --bg-362a3b:#362a3b; --bg-37823f:#37823f; --bg-3a1420:#3a1420; --bg-3a1e40:#3a1e40;
+  --bg-3a2c17:#3a2c17; --bg-3a7a4a:#3a7a4a; --bg-3d5a8a-a08:rgba(61,90,138,.08); --bg-47233f:#47233f;
+  --bg-4752c4:#4752c4; --bg-4a2548:#4a2548; --bg-4a3c2a:#4a3c2a; --bg-4a4060:#4a4060; --bg-4a423a:#4a423a;
+  --bg-555:#555; --bg-5865f2:#5865f2; --bg-5a3c8c-a14:rgba(90,60,140,.14); --bg-5a4310:#5a4310;
+  --bg-5b1f21:#5b1f21; --bg-5b1f21-a04:rgba(91,31,33,.04); --bg-5b1f21-a05:rgba(91,31,33,.05);
+  --bg-5b1f21-a06:rgba(91,31,33,.06); --bg-5b1f21-a07:rgba(91,31,33,.07); --bg-5b1f21-a08:rgba(91,31,33,.08);
+  --bg-5b1f21-a09:rgba(91,31,33,.09); --bg-5b1f21-a10:rgba(91,31,33,.1); --bg-5b1f21-a12:rgba(91,31,33,.12);
+  --bg-5b1f21-a15:rgba(91,31,33,.15); --bg-5b1f21-a75:rgba(91,31,33,.75); --bg-5e9c6a:#5e9c6a;
+  --bg-5f4712:#5f4712; --bg-6b1f1f:#6b1f1f; --bg-6b2527:#6b2527; --bg-6b573d:#6b573d; --bg-6d2628:#6d2628;
+  --bg-6d6355:#6d6355; --bg-785a32-a07:rgba(120,90,50,.07); --bg-7a2a2d:#7a2a2d; --bg-7a2c2e:#7a2c2e;
+  --bg-7a2d2f:#7a2d2f; --bg-7a2d2f-a05:rgba(122,45,47,.05); --bg-7a2d2f-a06:rgba(122,45,47,.06);
   --bg-7a2d2f-a08:rgba(122,45,47,.08); --bg-7a2d2f-a09:rgba(122,45,47,.09);
   --bg-7a2d2f-a10:rgba(122,45,47,.1); --bg-7a2d2f-a12:rgba(122,45,47,.12);
   --bg-7a2d2f-a14:rgba(122,45,47,.14); --bg-7a2d2f-a16:rgba(122,45,47,.16); --bg-7a5c18:#7a5c18;
@@ -417,23 +415,23 @@
   --bg-fffdf8-a95:rgba(255,253,248,.95); --fg-000-a50:rgba(0,0,0,.5); --fg-000-a55:rgba(0,0,0,.55);
   --fg-000-a60:rgba(0,0,0,.6); --fg-000-a62:rgba(0,0,0,.62); --fg-000-a68:rgba(0,0,0,.68);
   --fg-000-a72:rgba(0,0,0,.72); --fg-000-a75:rgba(0,0,0,.75); --fg-0f0f0f:#0f0f0f; --fg-1b3c58:#1b3c58;
-  --fg-1c5429:#1c5429; --fg-1d140e:#1d140e; --fg-1f5128:#1f5128; --fg-1f5fa0:#1f5fa0; --fg-222:#222;
-  --fg-234f74:#234f74; --fg-241a12:#241a12; --fg-2a0a3a:#2a0a3a; --fg-2a1608:#2a1608;
-  --fg-2a1a0e-a65:rgba(42,26,14,.65); --fg-2a1a0e-a70:rgba(42,26,14,.7); --fg-2a6e2a:#2a6e2a;
-  --fg-2b1d12:#2b1d12; --fg-2b2116:#2b2116; --fg-2c4a2c:#2c4a2c; --fg-2c5b9a:#2c5b9a; --fg-2e6b2e:#2e6b2e;
-  --fg-2f4f6e:#2f4f6e; --fg-2f6b3a:#2f6b3a; --fg-2f6f3f:#2f6f3f; --fg-2f6fb8:#2f6fb8; --fg-333:#333;
-  --fg-3a2a1a:#3a2a1a; --fg-3c5a2c:#3c5a2c; --fg-3d5a8a:#3d5a8a; --fg-4a2a1c:#4a2a1c; --fg-4a3b2a:#4a3b2a;
-  --fg-4a3f2f:#4a3f2f; --fg-5a3c00:#5a3c00; --fg-5a3c8c:#5a3c8c; --fg-5a4a3a:#5a4a3a; --fg-5b1f21:#5b1f21;
-  --fg-5b1f21-a35:rgba(91,31,33,.35); --fg-5b1f21-a45:rgba(91,31,33,.45); --fg-5b1f21-a50:rgba(91,31,33,.5);
-  --fg-5b1f21-a60:rgba(91,31,33,.6); --fg-5b1f21-a65:rgba(91,31,33,.65); --fg-5b1f21-a70:rgba(91,31,33,.7);
-  --fg-5b1f21-a72:rgba(91,31,33,.72); --fg-5b1f21-a75:rgba(91,31,33,.75); --fg-5b1f21-a80:rgba(91,31,33,.8);
-  --fg-5b4632:#5b4632; --fg-5b4f3d:#5b4f3d; --fg-5f5240:#5f5240; --fg-6a5434:#6a5434; --fg-6b1210:#6b1210;
-  --fg-6b4a17:#6b4a17; --fg-6b5223:#6b5223; --fg-6b5640:#6b5640; --fg-6b5a3e:#6b5a3e; --fg-6b5d49:#6b5d49;
-  --fg-6d5b40:#6d5b40; --fg-726348:#726348; --fg-7a2325:#7a2325; --fg-7a2d2f:#7a2d2f; --fg-7a5c18:#7a5c18;
-  --fg-7a6a4e:#7a6a4e; --fg-7a6a52:#7a6a52; --fg-7a6a55:#7a6a55; --fg-7a6c56:#7a6c56; --fg-7fb2e6:#7fb2e6;
-  --fg-8a2d2d:#8a2d2d; --fg-8a2f2f:#8a2f2f; --fg-8a3526:#8a3526; --fg-8a3a3a:#8a3a3a; --fg-8a3d3d:#8a3d3d;
-  --fg-8a5a00:#8a5a00; --fg-8a5a12:#8a5a12; --fg-8a6310:#8a6310; --fg-8a6a23:#8a6a23; --fg-8a7248:#8a7248;
-  --fg-8a7a5c:#8a7a5c; --fg-8a7a5e:#8a7a5e; --fg-8a7a62:#8a7a62; --fg-8fd08f:#8fd08f; --fg-9a0d12:#9a0d12;
+  --fg-1c5429:#1c5429; --fg-1d140e:#1d140e; --fg-1f5128:#1f5128; --fg-222:#222; --fg-234f74:#234f74;
+  --fg-241a12:#241a12; --fg-2a0a3a:#2a0a3a; --fg-2a1608:#2a1608; --fg-2a1a0e-a65:rgba(42,26,14,.65);
+  --fg-2a1a0e-a70:rgba(42,26,14,.7); --fg-2a6e2a:#2a6e2a; --fg-2b1d12:#2b1d12; --fg-2b2116:#2b2116;
+  --fg-2c4a2c:#2c4a2c; --fg-2c5b9a:#2c5b9a; --fg-2e6b2e:#2e6b2e; --fg-2f4f6e:#2f4f6e; --fg-2f6b3a:#2f6b3a;
+  --fg-2f6f3f:#2f6f3f; --fg-2f6fb8:#2f6fb8; --fg-333:#333; --fg-3a2a1a:#3a2a1a; --fg-3c5a2c:#3c5a2c;
+  --fg-3d5a8a:#3d5a8a; --fg-4a2a1c:#4a2a1c; --fg-4a3b2a:#4a3b2a; --fg-4a3f2f:#4a3f2f; --fg-5a3c00:#5a3c00;
+  --fg-5a3c8c:#5a3c8c; --fg-5a4a3a:#5a4a3a; --fg-5b1f21:#5b1f21; --fg-5b1f21-a35:rgba(91,31,33,.35);
+  --fg-5b1f21-a45:rgba(91,31,33,.45); --fg-5b1f21-a50:rgba(91,31,33,.5); --fg-5b1f21-a60:rgba(91,31,33,.6);
+  --fg-5b1f21-a65:rgba(91,31,33,.65); --fg-5b1f21-a70:rgba(91,31,33,.7); --fg-5b1f21-a72:rgba(91,31,33,.72);
+  --fg-5b1f21-a75:rgba(91,31,33,.75); --fg-5b1f21-a80:rgba(91,31,33,.8); --fg-5b4632:#5b4632;
+  --fg-5b4f3d:#5b4f3d; --fg-5f5240:#5f5240; --fg-6a5434:#6a5434; --fg-6b1210:#6b1210; --fg-6b4a17:#6b4a17;
+  --fg-6b5223:#6b5223; --fg-6b5640:#6b5640; --fg-6b5a3e:#6b5a3e; --fg-6b5d49:#6b5d49; --fg-6d5b40:#6d5b40;
+  --fg-726348:#726348; --fg-7a2325:#7a2325; --fg-7a2d2f:#7a2d2f; --fg-7a5c18:#7a5c18; --fg-7a6a4e:#7a6a4e;
+  --fg-7a6a52:#7a6a52; --fg-7a6a55:#7a6a55; --fg-7a6c56:#7a6c56; --fg-7fb2e6:#7fb2e6; --fg-8a2d2d:#8a2d2d;
+  --fg-8a2f2f:#8a2f2f; --fg-8a3526:#8a3526; --fg-8a3a3a:#8a3a3a; --fg-8a3d3d:#8a3d3d; --fg-8a5a00:#8a5a00;
+  --fg-8a5a12:#8a5a12; --fg-8a6310:#8a6310; --fg-8a6a23:#8a6a23; --fg-8a7248:#8a7248; --fg-8a7a5c:#8a7a5c;
+  --fg-8a7a5e:#8a7a5e; --fg-8a7a62:#8a7a62; --fg-8fd08f:#8fd08f; --fg-9a0d12:#9a0d12;
   --fg-9a0d12-a45:rgba(154,13,18,.45); --fg-9a2c2c:#9a2c2c; --fg-9c8a6a:#9c8a6a; --fg-9fc0f0:#9fc0f0;
   --fg-9fc4ee:#9fc4ee; --fg-9fe0a8:#9fe0a8; --fg-a08b63:#a08b63; --fg-a9cdf3:#a9cdf3; --fg-b07d1a:#b07d1a;
   --fg-b3261e:#b3261e; --fg-b3a184:#b3a184; --fg-b3a68c:#b3a68c; --fg-b7e0b7:#b7e0b7;
@@ -454,9 +452,9 @@
   --fg-ece1c8-a92:rgba(236,225,200,.92); --fg-efe3c6:#efe3c6; --fg-f0a0a0:#f0a0a0; --fg-f0b070:#f0b070;
   --fg-f0d4d4:#f0d4d4; --fg-f0d79a:#f0d79a; --fg-f0e0b8:#f0e0b8; --fg-f0e6cd:#f0e6cd; --fg-f0e8d5:#f0e8d5;
   --fg-f2c46f:#f2c46f; --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd; --fg-f3e9d2:#f3e9d2; --fg-f3ead4:#f3ead4;
-  --fg-f4ead2:#f4ead2; --fg-f6ead2:#f6ead2; --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f7ecd0:#f7ecd0;
-  --fg-ff8c8c-a60:rgba(255,140,140,.6); --fg-ff9d9d:#ff9d9d; --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad;
-  --fg-fff:#fff; --fg-fffdf8:#fffdf8; --sh-b3902f-a55:rgba(179,144,47,.55);
+  --fg-f4ead2:#f4ead2; --fg-f5ecd7:#f5ecd7; --fg-f6ead2:#f6ead2; --fg-f6ebd0-a92:rgba(246,235,208,.92);
+  --fg-f7ecd0:#f7ecd0; --fg-ff8c8c-a60:rgba(255,140,140,.6); --fg-ff9d9d:#ff9d9d; --fg-ffb3a6:#ffb3a6;
+  --fg-ffe9ad:#ffe9ad; --fg-fff:#fff; --fg-fffdf8:#fffdf8; --sh-b3902f-a55:rgba(179,144,47,.55);
   --sh-b3902f-a65:rgba(179,144,47,.65); --sh-b79c6f-a75:rgba(183,156,111,.75);
   --sh-d8b24a-a25:rgba(216,178,74,.25); --sh-f3ead4-a35:rgba(243,234,212,.35);
   --sh-fff-a20:rgba(255,255,255,.2); --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3);
@@ -479,15 +477,14 @@
   --bd-234f74-a40:rgba(124,174,215,.4); --bd-2a6e2a-a30:rgba(69,181,69,.3);
   --bd-2a6e2a-a32:rgba(69,181,69,.32); --bd-2a6e2a-a35:rgba(69,181,69,.35);
   --bd-2a6e2a-a40:rgba(69,181,69,.4); --bd-2a6e2a-a45:rgba(69,181,69,.45); --bd-2a6e2a-a50:rgba(69,181,69,.5);
-  --bd-2c5b9a-a35:rgba(125,165,218,.35); --bd-2c7bd0-a50:rgba(90,153,220,.5); --bd-2f6fb8:#699dd9;
-  --bd-2f6fb8-a35:rgba(105,157,217,.35); --bd-2f6fb8-a40:rgba(105,157,217,.4);
-  --bd-2f6fb8-a45:rgba(105,157,217,.45); --bd-2f7d3e:#42ae56; --bd-3c5a2c:#80b365;
-  --bd-3d5a8a-a45:rgba(139,164,204,.45); --bd-4752c4:#959cdd; --bd-4a1719:#cda5d9;
+  --bd-2c5b9a-a35:rgba(125,165,218,.35); --bd-2f6fb8:#699dd9; --bd-2f6fb8-a35:rgba(105,157,217,.35);
+  --bd-2f6fb8-a40:rgba(105,157,217,.4); --bd-2f6fb8-a45:rgba(105,157,217,.45); --bd-2f7d3e:#42ae56;
+  --bd-3c5a2c:#80b365; --bd-3d5a8a-a45:rgba(139,164,204,.45); --bd-4752c4:#959cdd; --bd-4a1719:#cda5d9;
   --bd-4a1719-a10:rgba(205,165,217,.1); --bd-4a1719-a14:rgba(205,165,217,.14); --bd-4a3550:#bfa9c6;
   --bd-4a6b8a:#819fbc; --bd-5a1515:#c99ed7; --bd-5a3c8c-a40:rgba(180,160,214,.4);
-  --bd-5aaa5a-a50:rgba(83,162,83,.5); --bd-5b1f21:#c69ad4; --bd-5b1f21-a40:rgba(198,154,212,.4);
-  --bd-5b1f21-a50:rgba(198,154,212,.5); --bd-5b4632:#ba87ca; --bd-6b1f1f:#c393d1; --bd-6b4f2a:#b57dc5;
-  --bd-7a2a2d:#bc8acc; --bd-7a2d2f-a22:rgba(188,137,203,.22); --bd-7a2d2f-a25:rgba(188,137,203,.25);
+  --bd-5aaa5a-a50:rgba(83,162,83,.5); --bd-5b1f21:#c69ad4; --bd-5b1f21-a50:rgba(198,154,212,.5);
+  --bd-5b4632:#ba87ca; --bd-6b1f1f:#c393d1; --bd-6b4f2a:#b57dc5; --bd-7a2a2d:#bc8acc;
+  --bd-7a2d2f-a22:rgba(188,137,203,.22); --bd-7a2d2f-a25:rgba(188,137,203,.25);
   --bd-7a2d2f-a30:rgba(188,137,203,.3); --bd-7a2d2f-a35:rgba(188,137,203,.35);
   --bd-7a2d2f-a40:rgba(188,137,203,.4); --bd-7a2d2f-a45:rgba(188,137,203,.45);
   --bd-7a2d2f-a50:rgba(188,137,203,.5); --bd-7a2d2f-a55:rgba(188,137,203,.55);
@@ -496,11 +493,11 @@
   --bd-8a3d3d-a45:rgba(208,149,149,.45); --bd-8a5a12:#d68f26; --bd-8a7457:#a262b5; --bd-8a7a5c:#a05fb4;
   --bd-8c7350-a55:rgba(162,99,182,.55); --bd-8c785a-a60:rgba(160,96,180,.6);
   --bd-8c785a-a65:rgba(160,96,180,.65); --bd-9a0d12:#eb9093; --bd-9a0d12-a25:rgba(235,144,147,.25);
-  --bd-9a0d12-a50:rgba(235,144,147,.5); --bd-9a2c2c-a35:rgba(223,143,143,.35);
-  --bd-9a2c2c-a40:rgba(223,143,143,.4); --bd-9a2c2c-a50:rgba(223,143,143,.5);
-  --bd-9a6e14-a35:rgba(194,141,34,.35); --bd-9a6e14-a40:rgba(194,141,34,.4); --bd-9bcfa9:#418753;
-  --bd-9fc0f0-a40:rgba(88,145,229,.4); --bd-9fc4ee:#267ad8; --bd-9fe0a8-a50:rgba(53,166,69,.5);
-  --bd-a8874a:#aa894b; --bd-a8874a-a40:rgba(170,137,75,.4); --bd-a9c0e0:#4b7bbe; --bd-aac0e6:#4a78ca;
+  --bd-9a2c2c-a35:rgba(223,143,143,.35); --bd-9a2c2c-a40:rgba(223,143,143,.4);
+  --bd-9a2c2c-a50:rgba(223,143,143,.5); --bd-9a6e14-a35:rgba(194,141,34,.35);
+  --bd-9a6e14-a40:rgba(194,141,34,.4); --bd-9bcfa9:#418753; --bd-9fc0f0-a40:rgba(88,145,229,.4);
+  --bd-9fc4ee:#267ad8; --bd-9fe0a8-a50:rgba(53,166,69,.5); --bd-a8874a:#aa894b;
+  --bd-a8874a-a40:rgba(170,137,75,.4); --bd-a9c0e0:#4b7bbe; --bd-aac0e6:#4a78ca;
   --bd-b0801e-a40:rgba(183,134,32,.4); --bd-b09070:#8e4fa2; --bd-b3261e:#e98580; --bd-b38f4a:#a78545;
   --bd-b4a078-a20:rgba(218,179,230,.07); --bd-b4a078-a22:rgba(218,179,230,.077);
   --bd-b4a078-a25:rgba(218,179,230,.088); --bd-b4a078-a30:rgba(218,179,230,.105);
@@ -537,11 +534,11 @@
   --bg-27632f:#1d4822; --bg-2a6e2a-a06:rgba(65,171,65,.06); --bg-2a6e2a-a07:rgba(65,171,65,.07);
   --bg-2a6e2a-a10:rgba(65,171,65,.1); --bg-2a6e2a-a12:rgba(65,171,65,.12);
   --bg-2a6e2a-a16:rgba(65,171,65,.16); --bg-2a6e2a-a22:rgba(65,171,65,.22);
-  --bg-2c5b9a-a12:rgba(107,153,213,.12); --bg-2c7bd0-a10:rgba(91,153,220,.1); --bg-2f5d3a:#24482d;
-  --bg-2f6e3a:#1f4926; --bg-2f6fb8:#1b416c; --bg-2f6fb8-a09:rgba(99,153,215,.09); --bg-2f7d3e:#1b4824;
-  --bg-37823f:#1f4823; --bg-3a1420:#682a72; --bg-3a7a4a:#22472b; --bg-3d5a8a-a08:rgba(124,151,197,.08);
-  --bg-4752c4:#2d368d; --bg-555:#6e2d81; --bg-5865f2:#27319d; --bg-5a3c8c-a14:rgba(163,139,205,.14);
-  --bg-5b1f21:#6d2c76; --bg-5b1f21-a04:rgba(203,148,219,.036); --bg-5b1f21-a05:rgba(203,148,219,.045);
+  --bg-2c5b9a-a12:rgba(107,153,213,.12); --bg-2f5d3a:#24482d; --bg-2f6e3a:#1f4926; --bg-2f6fb8:#1b416c;
+  --bg-2f6fb8-a09:rgba(99,153,215,.09); --bg-2f7d3e:#1b4824; --bg-37823f:#1f4823; --bg-3a1420:#682a72;
+  --bg-3a7a4a:#22472b; --bg-3d5a8a-a08:rgba(124,151,197,.08); --bg-4752c4:#2d368d; --bg-555:#6e2d81;
+  --bg-5865f2:#27319d; --bg-5a3c8c-a14:rgba(163,139,205,.14); --bg-5b1f21:#6d2c76;
+  --bg-5b1f21-a04:rgba(203,148,219,.036); --bg-5b1f21-a05:rgba(203,148,219,.045);
   --bg-5b1f21-a06:rgba(203,148,219,.054); --bg-5b1f21-a07:rgba(203,148,219,.063);
   --bg-5b1f21-a08:rgba(203,148,219,.072); --bg-5b1f21-a09:rgba(203,148,219,.081);
   --bg-5b1f21-a10:rgba(203,148,219,.09); --bg-5b1f21-a12:rgba(203,148,219,.108);
@@ -602,13 +599,13 @@
   --fg-000-a55:rgba(238,233,241,.63); --fg-000-a60:rgba(238,233,241,.68); --fg-000-a62:rgba(238,233,241,.7);
   --fg-000-a68:rgba(238,233,241,.76); --fg-000-a72:rgba(238,233,241,.8); --fg-000-a75:rgba(238,233,241,.83);
   --fg-0f0f0f:#e8e1ec; --fg-1b3c58:#a5c8e7; --fg-1c5429:#62d27c; --fg-1d140e:#e5dbe9; --fg-1f5128:#73d084;
-  --fg-1f5fa0:#82b5ea; --fg-222:#dccfe3; --fg-234f74:#94bfe3; --fg-241a12:#e0d5e6; --fg-2a0a3a:#e9cdf7;
-  --fg-2a1608:#e1d7e6; --fg-2a1a0e-a65:rgba(223,212,229,.73); --fg-2a1a0e-a70:rgba(223,212,229,.78);
-  --fg-2a6e2a:#54c654; --fg-2b1d12:#ded2e4; --fg-2b2116:#dccee2; --fg-2c4a2c:#9c9; --fg-2c5b9a:#91b5e4;
-  --fg-2e6b2e:#64c564; --fg-2f4f6e:#9ebddb; --fg-2f6b3a:#63c475; --fg-2f6f3f:#5bc375; --fg-2f6fb8:#7eade2;
-  --fg-333:#d2bfdb; --fg-3a2a1a:#d6c5de; --fg-3c5a2c:#90c575; --fg-3d5a8a:#9eb4da; --fg-4a2a1c:#d2c0db;
-  --fg-4a3b2a:#ccb7d7; --fg-4a3f2f:#cab4d5; --fg-5a3c00:#ffaf10; --fg-5a3c8c:#c4b2e2; --fg-5a4a3a:#c4aad1;
-  --fg-5b1f21:#e1afe4; --fg-5b1f21-a35:rgba(225,175,228,.43); --fg-5b1f21-a45:rgba(225,175,228,.53);
+  --fg-222:#dccfe3; --fg-234f74:#94bfe3; --fg-241a12:#e0d5e6; --fg-2a0a3a:#e9cdf7; --fg-2a1608:#e1d7e6;
+  --fg-2a1a0e-a65:rgba(223,212,229,.73); --fg-2a1a0e-a70:rgba(223,212,229,.78); --fg-2a6e2a:#54c654;
+  --fg-2b1d12:#ded2e4; --fg-2b2116:#dccee2; --fg-2c4a2c:#9c9; --fg-2c5b9a:#91b5e4; --fg-2e6b2e:#64c564;
+  --fg-2f4f6e:#9ebddb; --fg-2f6b3a:#63c475; --fg-2f6f3f:#5bc375; --fg-2f6fb8:#7eade2; --fg-333:#d2bfdb;
+  --fg-3a2a1a:#d6c5de; --fg-3c5a2c:#90c575; --fg-3d5a8a:#9eb4da; --fg-4a2a1c:#d2c0db; --fg-4a3b2a:#ccb7d7;
+  --fg-4a3f2f:#cab4d5; --fg-5a3c00:#ffaf10; --fg-5a3c8c:#c4b2e2; --fg-5a4a3a:#c4aad1; --fg-5b1f21:#e1afe4;
+  --fg-5b1f21-a35:rgba(225,175,228,.43); --fg-5b1f21-a45:rgba(225,175,228,.53);
   --fg-5b1f21-a50:rgba(225,175,228,.58); --fg-5b1f21-a60:rgba(225,175,228,.68);
   --fg-5b1f21-a65:rgba(225,175,228,.73); --fg-5b1f21-a70:rgba(225,175,228,.78);
   --fg-5b1f21-a72:rgba(225,175,228,.8); --fg-5b1f21-a75:rgba(225,175,228,.83);
@@ -1335,14 +1332,17 @@ h1 .dropcap, h2 .dropcap, h3 .dropcap, h4 .dropcap, td .dropcap, th .dropcap {
    ════════════════════════════════════════════════════════════════ */
 .gen-title {
   font-family: 'Dumbledor2', serif; text-transform: uppercase; font-weight: 700; color: var(--parch-fg);
-  /* Sizing is done in JS (fitCharTitle in render.js): the title is measured and
-     scaled so the single line always fits its width. white-space:nowrap
-     guarantees it never wraps. The font-size below is only a pre-JS fallback. */
+  /* Sizing is done in JS (fitCharTitle in reader.js): the title is measured and
+     scaled so the single line fits its width, and a name too long for one
+     line at a readable size wraps (.gen-title-wrap). The font-size below is
+     only a pre-JS fallback; render.js marks a very long name to wrap from
+     the start so it never pushes the page sideways before the JS runs. */
   white-space: nowrap;
   font-size: clamp(2rem, calc(110cqi / var(--nch, 8)), 9rem);
   letter-spacing: .04em; line-height: .98;
   margin: 2px 0 4px; text-shadow: 0 4px 18px rgba(0,0,0,.7), 0 2px 4px rgba(0,0,0,.5);
 }
+.gen-title.gen-title-wrap { white-space: normal; text-wrap: balance; }
 /* Header-less script titles (script-view) don't run the JS title-fitter, so
    they must wrap on their own instead of overflowing the screen on mobile. */
 .script-title-fallback {
@@ -2166,6 +2166,52 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 /* Until the list arrives, the chip is [hidden] — stated here because a chip
    is a <button> with its own display rules elsewhere. */
 .filter-chip[hidden] { display: none !important; }
+/* One chip per favorite list, drawn into this span once the lists arrive. */
+.fc-favs { display: contents; }
+.fc-favs[hidden] { display: none; }
+/* Renaming a list where it stands: the chip's name becomes a box. */
+.fav-rename {
+  font: inherit; color: inherit; background: var(--bg-fffdf8); border: 1px solid var(--bd-5b1f21);
+  border-radius: 0; padding: 0 3px; margin: -1px 0; min-width: 4em; max-width: 14em;
+}
+/* The button after the list chips (which list a heart saves to) and the
+   lists it opens: a row of its own under the chips. */
+.fav-menu-btn { display: inline-flex; align-items: center; gap: 4px; padding-left: 7px; padding-right: 6px; }
+.fav-menu-btn .tog-ico { width: 1em; height: 1em; }
+.fav-menu-at { overflow-wrap: anywhere; }
+.fav-menu-arrow { transition: transform .15s; }
+.fav-menu-btn.open .fav-menu-arrow { transform: rotate(180deg); }
+.fav-menu {
+  flex-basis: 100%; max-width: 22em; display: flex; flex-direction: column;
+  border: 1px solid var(--bd-5b1f21); background: var(--bg-fffdf8);
+}
+.fav-menu[hidden] { display: none; }
+.fav-menu-head {
+  font-size: .72rem; letter-spacing: .08em; text-transform: uppercase;
+  padding: 6px 10px 4px; opacity: .75;
+}
+.fav-menu-row {
+  display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0;
+  border-bottom: 1px solid var(--bg-5b1f21-a08); border-radius: 0;
+  padding: 7px 10px; cursor: pointer; touch-action: manipulation;
+}
+.fav-menu-row:hover { background: var(--bg-5b1f21-a08); }
+.fav-menu-row.active { background: var(--maroon-bg); color: var(--parch-fg); }
+.fav-menu-name { overflow-wrap: anywhere; }
+.fav-menu-new { display: flex; gap: 6px; padding: 6px; margin: 0; }
+.fav-menu-new .fav-rename { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 3px 6px; }
+/* A double tap on a heart must not zoom the page. */
+.fav-btn, .cq-btn, .filter-chip-fav { touch-action: manipulation; }
+/* The list a heart just moved to, named for a moment above it. */
+.fav-tip {
+  position: fixed; z-index: 60; transform: translate(-50%, -100%);
+  background: var(--bg-5b1f21); color: var(--fg-f5ecd7); border-radius: 0;
+  font-family: 'Roboto', sans-serif; font-size: .8rem; letter-spacing: .03em;
+  padding: 4px 8px; white-space: nowrap; pointer-events: none;
+  transition: opacity .35s;
+}
+.fav-tip.out { opacity: 0; }
 
 /* ── Card quick actions (assets/card-actions.js) ──
    Two small buttons on every card and row a character is drawn as — the
@@ -3277,14 +3323,19 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
   color: var(--evil); letter-spacing: .04em; text-transform: uppercase; margin: 14px 0 6px;
 }
 .sv-subhead.good { color: var(--good-name); }
-.sv-difficulty {
-  display: inline-block; font-family: 'Roboto', sans-serif; font-size: .78rem;
-  font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
-  padding: 1px 9px; border-radius: 999px; border: 1px solid var(--bd-5b1f21-a40);
-  color: var(--maroon); background: var(--bg-5b1f21-a08);
+/* Storyteller / player complexity: five square pips, half for a .5. */
+.sv-cx { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sv-cx-pips { display: inline-flex; gap: 3px; }
+.sv-cx-pip {
+  position: relative; display: block; width: 10px; height: 10px;
+  border: 1px solid var(--maroon-bd); box-sizing: border-box;
 }
-.sv-difficulty-beginner { border-color: var(--bd-2c7bd0-a50); color: var(--fg-1f5fa0); background: var(--bg-2c7bd0-a10); }
-.sv-difficulty-veteran { border-color: var(--bd-9a0d12-a50); color: var(--evil); background: var(--bg-9a0d12-a08); }
+.sv-cx-pip.on { background: var(--maroon-bg); }
+.sv-cx-pip.half::before {
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 50%;
+  background: var(--maroon-bg);
+}
+.sv-cx-n { font-family: 'Roboto', sans-serif; font-weight: 600; font-size: .85rem; color: var(--maroon); }
 
 /* Infobox card in the right column */
 .sv-infobox { margin-bottom: 16px; }
@@ -4099,7 +4150,10 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
 .theme-align-justify .home-panel p { text-align: justify; hyphens: auto; }
 /* Text on the creator page, which is light-on-dark rather than parchment */
 .theme-text :is(.profile-bio, .profile-uname, .profile-joined, .profile-aka, .home-panel p) { color: var(--pg-text); }
-.theme-link :is(.profile-links a, .home-panel a:not(.card):not(.coll-card)) { color: var(--pg-link); }
+.theme-link :is(.profile-links a, .profile-bio a, .home-panel a:not(.card):not(.coll-card):not(.pin-card)) { color: var(--pg-link); }
+/* The creator page's name is the "Accent / your name" colour, even when a
+   quick style also set a heading colour (which would otherwise win). */
+body.theme-accent .home-hero h1.prof-name { color: var(--pg-accent); }
 /* Panels: opacity, corners, border, shadow. color-mix keeps the text solid
    while the box goes see-through; a browser without it keeps the solid
    colour from the rule above. */
@@ -4132,18 +4186,18 @@ button.news-admin-edit:disabled { opacity: .5; cursor: default; }
    section heading, a wiki page's rule). One class per setting, each written
    by render-page.js themeAttrs only when that setting is chosen. Kept after
    the blocks above so a setting here wins over the page-wide one. */
-.tc-bg :is(.char-card, .script-char-row) {
+.tc-bg :is(.char-card, .script-char-row, .pin-card) {
   background: color-mix(in srgb, var(--pg-card-bg, var(--card)) var(--pg-card-alpha, 100%), transparent);
 }
 .tc-text :is(.char-card-ability, .script-char-ability) { color: var(--pg-card-text); }
-.tc-name :is(.char-card-name, .script-char-name) { color: var(--pg-card-name); }
-.tc-accent :is(.char-card-type, .char-card-type.good, .char-card-link) { color: var(--pg-card-accent); }
-.tc-font :is(.char-card-name, .script-char-name) { font-family: var(--pg-card-font); }
-.tc-border :is(.char-card, .script-char-row, .script-char-row + .script-char-row) {
+.tc-name :is(.char-card-name, .script-char-name, .pin-name) { color: var(--pg-card-name); }
+.tc-accent :is(.char-card-type, .char-card-type.good, .char-card-link, .pin-kind) { color: var(--pg-card-accent); }
+.tc-font :is(.char-card-name, .script-char-name, .pin-name) { font-family: var(--pg-card-font); }
+.tc-border :is(.char-card, .script-char-row, .script-char-row + .script-char-row, .pin-card) {
   border: var(--pg-card-bw) solid var(--pg-card-border, var(--parch-frame));
 }
-.tc-radius :is(.char-card, .script-char-row) { border-radius: var(--pg-card-radius); }
-.tc-shadow :is(.char-card, .script-char-row) { box-shadow: var(--pg-card-shadow); }
+.tc-radius :is(.char-card, .script-char-row, .pin-card) { border-radius: var(--pg-card-radius); }
+.tc-shadow :is(.char-card, .script-char-row, .pin-card) { box-shadow: var(--pg-card-shadow); }
 /* A script's roster is a list until it is given a box look; then each row
    is a box of its own and needs room around it. */
 .tc-box .script-char-row { padding: 8px 10px; margin-bottom: 6px; }
@@ -6261,3 +6315,8 @@ input.rt-num:disabled { opacity: .5; }
    into every page, did not change; a browser without it keeps the parchment
    badge. Cached for a year: a changed picture takes a new name. */
 :root[data-theme="dark"] .topbar-badge { content: url('ccc-night-v1.webp'); }
+
+/* Complexity pips: the same light purple as the number beside them. */
+:root[data-theme="dark"] .sv-cx-pip { border-color: #dcb4ee; }
+:root[data-theme="dark"] .sv-cx-pip.on,
+:root[data-theme="dark"] .sv-cx-pip.half::before { background: #dcb4ee; }

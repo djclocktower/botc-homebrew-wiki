@@ -142,22 +142,23 @@ Classification depends on mode:
 Stamps the silhouette around a circle to grow the ring, then blurs for edge softness.
 
 **Stage D — texture fields (`grainSheet` + `textureField` + `adjustField`)**
-Each texture PNG is first grown once, by `grainSheet`, into a 2× mosaic that repeats with no symmetry: a 2×2 mirrored block (seamless, so the mosaic wraps like a torus) with random crops of the source stamped over it, wrapped at the edges. That mosaic is then tiled — plainly, no flipping — over a W×W canvas under a DOMMatrix transform (`texScale`, `texRotation`, `texOffsetX/Y`), **centred** on the canvas. `adjustField` then applies per-pixel saturation / brightness / vibrance / vertical-gradient grading. One field per texture means border/body/details line up like crops of one sheet — this is the core fidelity trick; don't replace it with per-region tiling.
+Each texture PNG is first grown once, by `grainSheet`, into a 2× sheet that wraps like a torus and shows no symmetry. It is built in two layers: the broad shading (a heavy blur of the texture) laid out mirrored and turned down to half strength outside the middle, and the grain (texture minus shading) as a mosaic of unflipped crops of the source, combined with variance-preserving blending (`sum(w·g) / sqrt(sum(w²))`) so overlaps keep their contrast. The middle of the sheet is the untouched original, blended into the mosaic the same way. That sheet is then tiled — plainly, no flipping — over a W×W canvas under a DOMMatrix transform (`texScale`, `texRotation`, `texOffsetX/Y`), **centred** on the canvas. `adjustField` then applies per-pixel saturation / brightness / vibrance / vertical-gradient grading. One field per texture means border/body/details line up like crops of one sheet — this is the core fidelity trick; don't replace it with per-region tiling.
 
 Three things here are load-bearing, and the first two were the mirroring bug:
 
 - **The field is centred, not laid out from the centre.** It used to translate to `W/2` and draw the tile from there, which put the texture's top-left *corner* at the middle of the icon — so four mirrored tiles met exactly on both centre lines of every icon rendered. On anything with a large unbroken area that read as a kaleidoscope.
 - **Tiles are never mirrored.** Mirroring joins seamlessly but the eye finds the axes instantly. The mosaic wraps, so plain tiles join just as well with nothing to see. The old look survives as an opt-in, `texTile` ("Original tiled texture" under Texture placement): the plain sheet, mirror-tiled from the centre.
 - **The crop size is a fraction of the SOURCE texture, not of the grown sheet.** Off the sheet it lands at ~90% of the source, so every crop is the whole texture over again and the mosaic decorrelates nothing.
+- **Only the grain is shuffled, never the shading, and crops are never alpha-blended.** The version before stamped whole crops with soft round rims over each other. Most sheets run light to dark across, so every crop brought the brightness of where it was cut from and the stamps showed as overlapping discs; and averaging two crops in a rim halved the grain's contrast. On a large area (a mug, a shield) that read as muddy and jumbled.
 
-`grainSheet` is seeded and cached per image (a `WeakMap`), so a texture always grows the same mosaic and the live preview and the export cannot disagree. Building it is a few ms against a ~750 ms pipeline.
+`grainSheet` is seeded and cached per image (a `WeakMap`), so a texture always grows the same mosaic and the live preview and the export cannot disagree. Building it takes a few hundred ms per texture, once, against a ~750 ms pipeline.
 
 **Stage E — composite (in draw order)**
 1. Drop shadow: silhouette (union ∪ border) filled black, blurred, offset.
 2. `borderFill`: border ring clipped from pure white (official style) or the cream field.
 3. Optional `whiteUnderlay`: white-texture layer under the whole silhouette (the "Krita method" — soft edges always have white behind them).
 4. `colorFill`: colour field clipped to the colour mask, with `shade` multiplied in (re-clipped afterwards — multiply makes the canvas opaque), then **hatching** multiplied in (dashed ink lines from `buildHatch`, clipped to bucket regions or the whole body).
-5. `whiteFill`: raw (ungraded) white field clipped to the white-detail mask.
+5. `whiteFill`: graded white field clipped to the white-detail mask.
 6. **Traveller split divider** (if active): a clean white vertical line spanning the sticker.
 
 **Stage F — finish**

@@ -1231,7 +1231,7 @@
      the team saves anything, the page's own HTML is what shows. The DEFAULT
      texts are that HTML in marks, so the editor opens on what is there. */
   var DEFAULT_INTRO = G.intro, DEFAULT_SYNOPSIS = G.synopsis, DEFAULT_OVERVIEW = G.overview;
-  // What the page's own HTML says, put back when the team clears a piece.
+  // What the page's own HTML says, for each piece the team has not changed.
   var ORIGINAL = { intro: document.querySelector('.sg-by').innerHTML, synopsis: $('sg-synopsis').innerHTML, overview: $('sg-overview').innerHTML };
   var PAGE_BASE = G.id + '/page';
 
@@ -1239,14 +1239,21 @@
     if (!window.CreatorSymbols) return;
     var by = document.querySelector('.sg-by'), old = by.querySelector('.creator-mark');
     if (old) old.remove();
+    if (!by.textContent.trim()) return;      // the team took the line away
     var m = window.CreatorSymbols.markHTMLFor(ARTISTS);
     if (m) by.insertAdjacentHTML('beforeend', ' ' + m);
   }
   function drawPageText(page) {
     var W = window.WikiRender;
-    document.querySelector('.sg-by').innerHTML = page && page.intro && W ? W.inlineFormat(page.intro) : ORIGINAL.intro;
-    $('sg-synopsis').innerHTML = page && page.synopsis && W ? W.renderBody(page.synopsis) : ORIGINAL.synopsis;
-    $('sg-overview').innerHTML = page && page.overview && W ? W.renderBody(page.overview) : ORIGINAL.overview;
+    // A piece the team never changed is not stored, and the page's own HTML
+    // stands. One stored empty was emptied on purpose, and shows nothing.
+    function piece(k, draw) {
+      if (!page || page[k] == null || (page[k] && !W)) return ORIGINAL[k];
+      return page[k] ? draw(page[k]) : '';
+    }
+    document.querySelector('.sg-by').innerHTML = piece('intro', function (t) { return W.inlineFormat(t); });
+    $('sg-synopsis').innerHTML = piece('synopsis', function (t) { return W.renderBody(t); });
+    $('sg-overview').innerHTML = piece('overview', function (t) { return W.renderBody(t); });
     drawHeroMark();
     drawCredits(page);
   }
@@ -1360,9 +1367,9 @@
         '<div class="sg-actions"><button type="button" class="sg-btn sg-btn-green" id="sg-pe-save">Save the page</button>' +
         '<button type="button" class="sg-btn sg-btn-quiet" id="sg-pe-reset">Put back the original</button></div>' +
         '<p class="sg-msg" id="sg-pe-msg"></p>';
-      $('sg-pe-synopsis').value = page.synopsis || DEFAULT_SYNOPSIS;
-      $('sg-pe-intro').value = page.intro || DEFAULT_INTRO;
-      $('sg-pe-overview').value = page.overview || DEFAULT_OVERVIEW;
+      $('sg-pe-synopsis').value = page.synopsis != null ? page.synopsis : DEFAULT_SYNOPSIS;
+      $('sg-pe-intro').value = page.intro != null ? page.intro : DEFAULT_INTRO;
+      $('sg-pe-overview').value = page.overview != null ? page.overview : DEFAULT_OVERVIEW;
       $('sg-pe-credits').value = page.credits || '';
       PE_TEXT.forEach(function (id) { $(id).addEventListener('input', pePreview); });
       window.ThemeEditor.wire({
@@ -1402,10 +1409,11 @@
       });
       $('sg-pe-save').addEventListener('click', function () {
         var btn = this, d = peDraft();
-        // Unchanged from the original: nothing to store, the HTML says it.
-        if (d.intro === DEFAULT_INTRO) d.intro = '';
-        if (d.synopsis === DEFAULT_SYNOPSIS) d.synopsis = '';
-        if (d.overview === DEFAULT_OVERVIEW) d.overview = '';
+        // Unchanged from the original: not sent, so not stored, and the HTML
+        // says it. An emptied box IS sent, as '': that piece shows nothing.
+        if (d.intro === DEFAULT_INTRO) delete d.intro;
+        if (d.synopsis === DEFAULT_SYNOPSIS) delete d.synopsis;
+        if (d.overview === DEFAULT_OVERVIEW) delete d.overview;
         btn.disabled = true;
         api({ action: 'page', page: d }).then(function (r) {
           gallery.page = r.page;

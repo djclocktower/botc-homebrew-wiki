@@ -197,12 +197,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       <p class="sub">Shown on the published wiki page and in the exported JSON.</p>
       <div class="sb-fld">
         <label for="sb-name">Script name <span class="req">*</span></label>
-        <input type="text" id="sb-name" placeholder="e.g. Phantasmal Flames">
+        <input type="text" id="sb-name" maxlength="120" placeholder="e.g. Phantasmal Flames">
       </div>
       <p class="pub-url" id="pub-url" style="display:none"></p>
       <div class="sb-fld">
         <label for="sb-author">Author <span class="req">*</span> <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(several? separate them with commas)</span></label>
-        <input type="text" id="sb-author" placeholder="Your name">
+        <input type="text" id="sb-author" maxlength="80" placeholder="Your name">
           <label class="credit-unlink" for="sb-credit-unlinked"><input type="checkbox" id="sb-credit-unlinked"> This credit isn’t mine</label>
           <span class="credit-unlink-hint">Tick this if you’re publishing someone else’s script. Their name gets its own creator page instead of linking to yours, and you can still edit this page.</span>
       </div>
@@ -210,18 +210,43 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label for="sb-tagline">Tagline <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional: one line shown under the title)</span></label>
         <input type="text" id="sb-tagline" maxlength="140" placeholder="e.g. Nothing is as it seems in Ravenswood Bluff.">
       </div>
+      <div class="sb-fld">
+        <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
+        <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
+      </div>
       <div class="sb-fld-row">
         <div class="sb-fld">
-          <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
+          <label for="sb-st-complexity">Storyteller complexity <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
+          <select id="sb-st-complexity">
+            <option value="">— not set —</option>
+            <option value="0">0</option>
+            <option value="0.5">0.5</option>
+            <option value="1">1</option>
+            <option value="1.5">1.5</option>
+            <option value="2">2</option>
+            <option value="2.5">2.5</option>
+            <option value="3">3</option>
+            <option value="3.5">3.5</option>
+            <option value="4">4</option>
+            <option value="4.5">4.5</option>
+            <option value="5">5</option>
+          </select>
         </div>
         <div class="sb-fld">
-          <label for="sb-difficulty">Difficulty <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
-          <select id="sb-difficulty">
+          <label for="sb-player-complexity">Player complexity <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
+          <select id="sb-player-complexity">
             <option value="">— not set —</option>
-            <option value="beginner">Beginner</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="veteran">Veteran</option>
+            <option value="0">0</option>
+            <option value="0.5">0.5</option>
+            <option value="1">1</option>
+            <option value="1.5">1.5</option>
+            <option value="2">2</option>
+            <option value="2.5">2.5</option>
+            <option value="3">3</option>
+            <option value="3.5">3.5</option>
+            <option value="4">4</option>
+            <option value="4.5">4.5</option>
+            <option value="5">5</option>
           </select>
         </div>
       </div>
@@ -250,20 +275,20 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       <div class="sb-details-body">
         <div class="sb-fld">
           <label for="sb-synopsis">Synopsis <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(flavor intro; a blank line starts a new paragraph)</span></label>
-          <textarea id="sb-synopsis" rows="4" maxlength="4000" placeholder="Clouds roll in over Ravenswood Bluff…"></textarea>
+          <textarea id="sb-synopsis" rows="4" placeholder="Clouds roll in over Ravenswood Bluff…"></textarea>
         </div>
         <div class="sb-fld">
           <label for="sb-gameplay">Gameplay overview</label>
-          <textarea id="sb-gameplay" rows="4" maxlength="4000" placeholder="What makes this script tick? What should the Storyteller expect?"></textarea>
+          <textarea id="sb-gameplay" rows="4" placeholder="What makes this script tick? What should the Storyteller expect?"></textarea>
         </div>
         <div class="sb-fld-row">
           <div class="sb-fld">
             <label for="sb-strat-good">Playing Good</label>
-            <textarea id="sb-strat-good" rows="3" maxlength="2000" placeholder="Tips for the good team."></textarea>
+            <textarea id="sb-strat-good" rows="3" placeholder="Tips for the good team."></textarea>
           </div>
           <div class="sb-fld">
             <label for="sb-strat-evil">Playing Evil</label>
-            <textarea id="sb-strat-evil" rows="3" maxlength="2000" placeholder="Tips for the evil team."></textarea>
+            <textarea id="sb-strat-evil" rows="3" placeholder="Tips for the evil team."></textarea>
           </div>
         </div>
       </div>
@@ -489,7 +514,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     var STORAGE_KEY = session.key('botc_script');
     var META_KEY = session.key('botc_script_meta');
     var TEAMS = [['townsfolk','Townsfolk'],['outsider','Outsider'],['minion','Minion'],['demon','Demon'],['traveller','Traveller'],['fabled','Fabled'],['loric','Loric'],['other','Other']];
-    var bySlug = {};
+    var bySlug = Object.create(null);
     var EDIT_SLUG = null;          // set when editing an existing (published or draft) script
     var currentStatus = null;      // 'draft' | 'published' | null (brand-new, unsaved)
     var headerDataURL = null;      // set when a new header file is chosen
@@ -506,10 +531,26 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     function $(id){ return document.getElementById(id); }
     function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    function getScript(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch(e){ return []; } }
-    function setScript(a){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(a)); } catch(e){} }
-    function getMeta(){ try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch(e){ return {}; } }
-    function setMeta(m){ try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch(e){} }
+    // A script that cannot be saved from here (somebody else's, or one that
+    // failed to load) is held in memory: the browser keeps ONE script, and
+    // looking at a stranger's used to replace the reader's own.
+    var mem = null;
+    function getScript(){ if (mem) return mem.script.slice(); try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch(e){ return []; } }
+    function setScript(a){ if (mem) { mem.script = a.slice(); return; } try { localStorage.setItem(STORAGE_KEY, JSON.stringify(a)); } catch(e){} }
+    function getMeta(){ if (mem) return JSON.parse(mem.meta); try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch(e){ return {}; } }
+    function setMeta(m){ if (mem) { mem.meta = JSON.stringify(m); return; } try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch(e){} }
+    /* A short fingerprint of the script being edited, kept in its meta when
+       it is loaded or saved. When it still matches, everything here is on the
+       wiki already and opening another script loses nothing. */
+    function workSig(){
+      var m = getMeta(), h = 0;
+      ['updatedAt', 'editSlug', 'customUrl', 'savedSig'].forEach(function(k){ delete m[k]; });
+      var s = JSON.stringify([getScript(), Object.keys(m).sort().map(function(k){ return [k, m[k]]; })]);
+      for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+      return s.length + ':' + h;
+    }
+    function markSaved(){ var s = workSig(), m = getMeta(); m.savedSig = s; setMeta(m); }
+    function unsavedWork(){ return getScript().length > 0 && getMeta().savedSig !== workSig(); }
 
     function slugify(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
     function pubStatus(cls, html){ var el = $('sb-publish-status'); el.className = cls; el.innerHTML = html; }
@@ -857,7 +898,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     // ── Details form: persist to meta as the user types ──
     var TEXT_FIELDS = {
       'sb-name': 'name', 'sb-author': 'author', 'sb-desc': 'description',
-      'sb-tagline': 'tagline', 'sb-version': 'version', 'sb-difficulty': 'difficulty',
+      'sb-tagline': 'tagline', 'sb-version': 'version',
+      'sb-st-complexity': 'stComplexity', 'sb-player-complexity': 'playerComplexity',
       'sb-synopsis': 'synopsis', 'sb-gameplay': 'gameplay',
       'sb-strat-good': 'strategyGood', 'sb-strat-evil': 'strategyEvil'
     };
@@ -929,7 +971,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           header: headerDataURL || (removeHeader ? '' : (existingHeader || '')),
           logo: logoDataURL || (removeLogo ? '' : (existingLogo || '')),
           tagline: $('sb-tagline').value.trim(), version: $('sb-version').value.trim(),
-          difficulty: $('sb-difficulty').value,
+          stComplexity: $('sb-st-complexity').value, playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(), gameplay: $('sb-gameplay').value.trim(),
           strategyGood: $('sb-strat-good').value.trim(), strategyEvil: $('sb-strat-evil').value.trim(),
           nightOrder: gatherNightOrder(), jinxEdits: getJinxEdits(), bootlegger: gatherBoot(),
@@ -960,7 +1002,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (m.description) $('sb-desc').value = m.description;
       if (m.tagline)     $('sb-tagline').value = m.tagline;
       if (m.version)     $('sb-version').value = m.version;
-      if (m.difficulty)  $('sb-difficulty').value = m.difficulty;
+      if (m.stComplexity != null && m.stComplexity !== '') $('sb-st-complexity').value = String(m.stComplexity);
+      if (m.playerComplexity != null && m.playerComplexity !== '') $('sb-player-complexity').value = String(m.playerComplexity);
       if (m.synopsis)    $('sb-synopsis').value = m.synopsis;
       if (m.gameplay)    $('sb-gameplay').value = m.gameplay;
       if (m.strategyGood) $('sb-strat-good').value = m.strategyGood;
@@ -1034,7 +1077,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       var m = getMeta();
       document.title = 'Edit ' + (m.name || 'Script') + ' — BOTC HomeBrew Wiki';
       var u = $('pub-url');
-      if (u){ u.style.display = ''; u.innerHTML = 'Page URL (fixed once created): <code>' + esc(SITE_ROOT + 's/' + slug) + '</code>'; }
+      if (u){ u.style.display = ''; u.innerHTML = 'Page URL (change it under Custom URL): <code>' + esc(SITE_ROOT + 's/' + slug) + '</code>'; }
       $('sb-delete').style.display = '';
       loadPages(slug);
       updateButtons();
@@ -1110,14 +1153,15 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         .then(function(r){ return r.json(); })
         .catch(function(){ return null; })
         .then(function(j){
-          // If the check itself fails, carry on and let the save decide: the
-          // Worker never lets anyone write over a page that isn't theirs.
-          if (!j || j.error || !j.taken) return base;
+          // A failed check stops the save: guessing the plain address would
+          // write over a page of your own that already lives there.
+          if (!j || j.error) throw new Error((j && j.error) || 'Could not check the page address. Check your connection and try again.');
+          if (!j.taken) return base;
           // Taken — INCLUDING by a script of your own. This is the "publish a
           // new script" flow (an edit has EDIT_SLUG, set by ?s= or by the
           // previous save), so landing on a page that already exists would
           // replace it rather than update it.
-          return j.suggestion || base;
+          return j.suggestion;
         });
     }
 
@@ -1143,6 +1187,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
       $('sb-publish').disabled = true;
       $('sb-draft').disabled = true;
+      var sentSig = workSig();
       var verb = isDraft ? 'Saving draft' : 'Publishing';
 
       // The URL has to be settled before the first upload: the image slots are
@@ -1179,7 +1224,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           characters: chars.slice(), status: saveStatus,
           tagline: $('sb-tagline').value.trim(),
           version: $('sb-version').value.trim(),
-          difficulty: $('sb-difficulty').value,
+          stComplexity: $('sb-st-complexity').value,
+          playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(),
           gameplay: $('sb-gameplay').value.trim(),
           strategyGood: $('sb-strat-good').value.trim(),
@@ -1217,6 +1263,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           return saved;
         });
       }).then(function(saved){
+        var typedOn = workSig() !== sentSig;   // changed while the save was out
         if (headerDataURL){ existingHeader = 'scripts/' + slug + '.png'; headerDataURL = null; }
         if (logoDataURL){ existingLogo = 'scripts/' + slug + '-logo.png'; logoDataURL = null; }
         if (bgDataURL){
@@ -1239,6 +1286,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           var mu = getMeta(); mu.customUrl = saved.customUrl || ''; setMeta(mu);
           cuField.set(saved.customUrl || '');
         }
+        if (!typedOn) markSaved();
         var url = SITE_ROOT + 's/' + encodeURIComponent((saved && saved.customUrl) || slug);
         // The name was already spoken for, so this page took the next free
         // address. Say so: silently landing somewhere else would read as the
@@ -1436,16 +1484,28 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     // owner) via /api/page — the same endpoint the character editor uses. ──
     function loadForEdit(slug){
       return fetch('/api/page?type=script&slug=' + encodeURIComponent(slug), { credentials: 'same-origin' })
-        .then(function(r){ if (!r.ok) throw new Error('not found'); return r.json(); })
+        .then(function(r){ return r.json().then(function(j){ if (!r.ok || !j.data) throw new Error(j.error || ''); return j; }); })
         .then(function(res){
-          var entry = res.data; if (!entry) return;
+          var entry = res.data;
+          var mode = res.editMode || (res.canEdit === false ? '' : 'owner');
+          if (!mode || mode === 'suggest') {
+            mem = { script: [], meta: '{}' };
+          } else if (getMeta().editSlug !== slug && unsavedWork() &&
+              !confirm('Open "' + (entry.name || slug) + '"?\n\nIt replaces ' +
+                (getMeta().name ? '"' + getMeta().name + '"' : 'the script') + ' in your Script Builder, which has changes you have not saved to the wiki.')) {
+            history.replaceState(null, '', location.pathname);
+            openLocal();
+            return;
+          }
           currentStatus = res.status || 'published';
           draftedNotice(entry);
           setScript((entry.characters || []).slice());
           var m = {
             name: entry.name||'', author: entry.author||'', description: entry.description||'',
             header: entry.header||'', logo: entry.logo||'', editSlug: slug,
-            tagline: entry.tagline||'', version: entry.version||'', difficulty: entry.difficulty||'',
+            tagline: entry.tagline||'', version: entry.version||'',
+            stComplexity: entry.stComplexity != null ? String(entry.stComplexity) : '',
+            playerComplexity: entry.playerComplexity != null ? String(entry.playerComplexity) : '',
             synopsis: entry.synopsis||'', gameplay: entry.gameplay||'',
             strategyGood: entry.strategyGood||'', strategyEvil: entry.strategyEvil||'',
             customBoxes: entry.customBoxes || [],
@@ -1470,6 +1530,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           if (!m.jinxEdits) delete m.jinxEdits;
           if (!m.exportIds) delete m.exportIds;
           setMeta(m);
+          markSaved();
           primeFields(m);
           setEditMode(slug);
           /* What this account may do to this script, decided by the Worker.
@@ -1478,11 +1539,40 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
              stay with the creator. Anything else is read-only here, including
              'suggest': this page has no way to send one, so offering Publish
              would only produce a 403. */
-          applyEditMode(res.editMode || (res.canEdit === false ? '' : 'owner'),
-                        res.isOwner !== false);
+          applyEditMode(mode, res.isOwner !== false);
           if (window.updateScriptBadge) window.updateScriptBadge();
         })
-        .catch(function(){ /* not found / not yours -> fall through to normal publish view */ });
+        .catch(function(err){
+          // Nothing loaded, so nothing may be saved: this used to fall
+          // through to the script in the browser, as if that were the page.
+          mem = { script: [], meta: '{}' };
+          $('sb-publish').disabled = true;
+          $('sb-draft').disabled = true;
+          pubStatus('err', esc((err instanceof TypeError || !err.message) ? 'Could not open that script.' : err.message) +
+            ' <a href="' + esc(location.pathname + location.search) + '">Try again</a>');
+        });
+    }
+
+    // The script in this browser: what the page opens on without ?s=.
+    function openLocal(){
+      var m = getMeta();
+      primeFields(m);
+      renderSummary();
+      if (!m.editSlug){ updateButtons(); return; }
+      setEditMode(m.editSlug);
+      // Sync the draft/published pill from the server without touching the
+      // roster/details the user may have edited locally since publishing.
+      fetch('/api/page?type=script&slug=' + encodeURIComponent(m.editSlug), { credentials: 'same-origin' })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(res){
+          if (res){
+            currentStatus = res.status || 'published';
+            applyEditMode(res.editMode || (res.canEdit === false ? '' : 'owner'),
+                          res.isOwner !== false);
+            updateButtons();
+          }
+        })
+        .catch(function(){});
     }
 
     // ── Official characters ('off-' roster slugs) ──
@@ -1511,31 +1601,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         (list || []).forEach(function(c){ bySlug[c.slug] = c; });
         setTimeout(live.refresh, 300);
         var slug = new URLSearchParams(location.search).get('s');
-        if (slug){
-          loadForEdit(slug).then(renderSummary);
-        } else {
-          var m = getMeta();
-          primeFields(m);
-          renderSummary();
-          if (m.editSlug){
-            setEditMode(m.editSlug);
-            // Sync the draft/published pill from the server without touching the
-            // roster/details the user may have edited locally since publishing.
-            fetch('/api/page?type=script&slug=' + encodeURIComponent(m.editSlug), { credentials: 'same-origin' })
-              .then(function(r){ return r.ok ? r.json() : null; })
-              .then(function(res){
-                if (res){
-                  currentStatus = res.status || 'published';
-                  applyEditMode(res.editMode || (res.canEdit === false ? '' : 'owner'),
-                                res.isOwner !== false);
-                  updateButtons();
-                }
-              })
-              .catch(function(){});
-          } else {
-            updateButtons();
-          }
-        }
+        if (slug) loadForEdit(slug).then(renderSummary);
+        else openLocal();
       })
       .catch(function(){
         $('pub-summary-body').innerHTML = '<p class="pub-empty">Could not load characters. <a href="script">Back to the Script Builder →</a></p>';

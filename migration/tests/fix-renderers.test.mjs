@@ -165,7 +165,7 @@ test('the export: traveller art positions, the quote, and jinx ids', () => {
     { name: 'Gardener', text: 'c' }
   ] });
   assert.deepEqual(s.jinxes.map(j => j.id),
-    [Render.buildSchema(warden).id, 'kept_as_written', Render.buildSchema(gardener).id]);
+    ['warden2', 'keptaswritten', 'gardener']);
   Render.setWikiChars(null);
 });
 
@@ -237,8 +237,8 @@ test('the Night Order box carries dusk, minion info, demon info and dawn', () =>
 });
 
 test('a script export writes a jinx with another homebrew character under that character\'s exported id', () => {
-  // A Bloodstar import stores `{name}_{set}`; the Esper itself exports as
-  // under its own exported id, and the official app pairs the two by id.
+  // A Bloodstar import stores `{name}_{set}`; the Esper itself exports
+  // as `esper`, and the official app pairs the two by id.
   const esper = { slug: 'esper', name: 'Esper', team: 'minion', ability: 'x',
     page: 'c/the-bootlegger-s-anthology/esper' };
   const vis = { slug: 'visionary-tba', name: 'Visionary', team: 'minion', ability: 'y',
@@ -248,7 +248,7 @@ test('a script export writes a jinx with another homebrew character under that c
   const out = JSON.parse(PageRender.buildPageExport('S', '', '', [esper, vis], {}));
   const e = out.find(x => x.name === 'Esper');
   const v = out.find(x => x.name === 'Visionary');
-  assert.deepEqual(v.jinxes.map(j => j.id), [e.id, 'elsewhere_not_here']);
+  assert.deepEqual(v.jinxes.map(j => j.id), [e.id, 'elsewherenothere']);
 });
 
 test('a kept JSON (customJson) replaces the built one on script and collection pages, and stays off the feeds', async t => {
@@ -339,27 +339,31 @@ test('a script or collection author line links each credited name on its own', (
   }
 });
 
-test('export ids distinguish same-owner names across reordering and night sequences', () => {
-  const a = { slug: 'warden-one', name: 'Warden', creator: 'Alex', ability: 'one', firstNight: 10 };
-  const b = { ...a, slug: 'warden-two', ability: 'two', firstNight: 11 };
-  const sc = { name: 'New Name', editSlug: 'prior-name', nightOrder: { first: [b.slug, a.slug] } };
+test('export ids fit the official schema, stay put, and follow the owner\'s setting', () => {
+  const a = { slug: 'warden', name: 'Warden', creator: 'Alex, Sam', page: 'c/odyssey/warden', ability: 'one', firstNight: 10 };
+  const b = { ...a, slug: 'warden-odyssey', ability: 'two', firstNight: 11, jinxes: [{ slug: 'warden', name: 'Warden', text: 't' }] };
+  const imp = { name: 'Imp', official: true, slug: 'off-imp' };
+  assert.equal(Render.exportId(a), 'warden');
+  assert.equal(Render.exportId({ ...b, name: 'Renamed', creator: 'Somebody Else' }), 'wardenodyssey');
+  assert.equal(Render.exportId({ slug: 'untitled-ab12', name: 'Warden' }), 'wardenab12');
+  assert.equal(Render.exportId({ ...a, creator: 'odyssey' }, { mode: 'full' }), 'wardenodyssey', 'a set named after its creator is said once');
+  assert.equal(Render.exportId({ ...a, jsonId: 'Warden_HBL' }, { mode: 'name' }), 'wardenhbl');
+  assert.equal(Render.exportId(imp, { prefix: 'my', suffix: 'x' }), 'imp');
+  const wild = [a, b, imp, { ...a, slug: 'imp', name: 'Imp' }, { ...a, slug: 'w1', name: 'W'.repeat(100) }, { ...a, slug: 'w2', name: 'W'.repeat(100) },
+    { slug: '太一', name: '太一' }, { slug: '山海', name: '山海', jinxes: [{ id: 'Not_Here-at all', text: 'u' }] }];
   PageRender.setNightMeta([{ id: 'dawn', firstNight: 100 }]);
   try {
-    const build = rows => JSON.parse(PageRender.buildPageExport(sc.name, '', '', rows, sc));
-    const [meta, first, second] = build([a, b]);
-    assert.notEqual(first.id, second.id);
-    assert.match(first.id, /prior_name/);
-    assert.equal(build([b, a])[2].id, first.id);
-    assert.deepEqual(meta.firstNight, [second.id, first.id, 'dawn']);
-    const long = [a, b].map(c => ({ ...c, name: 'W'.repeat(100) }));
-    const ids = build(long).slice(1).map(c => c.id);
-    assert.ok(ids.every(id => id.length <= 90));
-    assert.notEqual(ids[0], ids[1]);
-    const imp = { name: 'Imp', official: true, slug: 'off-imp' };
-    const opts = { mode: 'name', prefix: '_my', suffix: '-test' };
-    assert.equal(Render.exportId(a, opts), 'my_warden_test');
-    assert.equal(Render.exportId(imp, opts), 'imp');
-    const reserved = Render.rosterIds([imp, { ...a, name: 'Imp' }], { mode: 'name' });
-    assert.equal(new Set(reserved.values()).size, 2);
+    for (const mode of ['', 'creator', 'set', 'full', 'name']) for (const affix of [{}, { prefix: 'My Own-', suffix: '_v2' }]) {
+      const sc = { slug: 'a-very-long-script-name-that-goes-on-and-on', exportIds: { mode, ...affix }, nightOrder: { first: [b.slug, a.slug] } };
+      const build = rows => JSON.parse(PageRender.buildPageExport('S', '', '', rows, sc));
+      const [meta, ...out] = build(wild);
+      const ids = out.map(c => c.id || c);
+      assert.equal(new Set(ids).size, ids.length, mode + ids);
+      for (const id of ids.concat(out.flatMap(c => (c.jinxes || []).map(j => j.id)))) assert.match(id, /^[a-z0-9]{1,50}$/);
+      assert.equal(out[1].jinxes[0].id, ids[0]);
+      assert.deepEqual(meta.firstNight.slice(0, 2), [ids[1], ids[0]]);
+      const moved = build([...wild].reverse());
+      assert.deepEqual(moved.slice(1).map(c => c.id || c).reverse(), ids, 'moving a character changes no id');
+    }
   } finally { PageRender.setNightMeta(null); }
 });

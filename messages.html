@@ -324,17 +324,22 @@
     function $(id){ return document.getElementById(id); }
     function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
+    var NOREACH = 'Could not reach the wiki. Check your connection and try again.';
     function postJSON(path, body) {
       return fetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(body || {})
-      }).then(function(r){ return r.json().then(function(d){ return { ok: r.ok, body: d }; }); });
+      }).then(function(r){ return r.json().then(function(d){ return { ok: r.ok, body: d || {} }; }); })
+        // Every caller reads the answer to give its button back, so a dropped
+        // connection is an answer too: it used to leave the button dead.
+        .catch(function(){ return { ok: false, body: { error: NOREACH } }; });
     }
     function getJSON(path) {
       return fetch(path, { credentials: 'same-origin' })
-        .then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); });
+        .then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); })
+        .catch(function(){ return { status: 0, body: { error: NOREACH } }; });
     }
     function setInline(id, cls, text) {
       var el = $(id); el.className = 'inline-msg ' + (cls || ''); el.textContent = text || '';
@@ -418,6 +423,11 @@
         if (res.status === 401) { $('gate').style.display = 'block'; $('msgs').style.display = 'none'; return null; }
         $('gate').style.display = 'none';
         $('msgs').style.display = 'grid';
+        // Unreachable: keep the list as it is, and say so on a first load.
+        if (res.status !== 200) {
+          if (!$('convo-list').children.length) setInline('new-msg', 'err', (res.body && res.body.error) || NOREACH);
+          return {};
+        }
         renderList(res.body || {});
         return res.body;
       });
@@ -494,16 +504,37 @@
       scrollToBottom();
     }
 
+    /* What is typed but not sent, per conversation. There is one box for all
+       of them, so a half-written message used to follow you into the next
+       conversation and go to the wrong person. */
+    var unsent = Object.create(null);
+    var openSeq = 0;   // only the last conversation asked for is opened
+    function fitCompose(){
+      var c = $('compose');
+      c.style.height = '';
+      if (c.value) c.style.height = Math.min(c.scrollHeight, 140) + 'px';
+    }
+    function stashCompose(){
+      if (current) unsent[current.toLowerCase()] = $('compose').value;
+    }
     function openThread(username, keepScroll){
       var wasNearBottom = nearBottom();
+      var seq = ++openSeq;
       return getJSON('/api/messages/thread?with=' + encodeURIComponent(username)).then(function(res){
         if (res.status !== 200) {
-          setInline('new-msg', 'err', (res.body && res.body.error) || 'Could not open that conversation.');
+          if (seq === openSeq) setInline('new-msg', 'err', (res.body && res.body.error) || 'Could not open that conversation.');
           return null;
         }
-        var switching = current !== username;
+        if (seq !== openSeq) return null;
+        var switching = !current || current.toLowerCase() !== username.toLowerCase();
+        if (switching) {
+          stashCompose();
+          $('compose').value = unsent[username.toLowerCase()] || '';
+          setInline('send-msg', '', '');
+        }
         current = username;
         renderThread(res.body);
+        if (switching) fitCompose();
         if (keepScroll && !switching && !wasNearBottom) { /* leave scroll alone next frame */ }
         try { history.replaceState(null, '', 'messages?to=' + encodeURIComponent(username)); } catch(e){}
         bustMeCache();
@@ -512,6 +543,8 @@
     }
 
     function closeThread(){
+      stashCompose();
+      openSeq++;
       current = null; currentPartner = null;
       $('msgs').classList.remove('thread-open');
       $('thread').style.display = 'none';
@@ -527,7 +560,10 @@
       if (ub) {
         ub.disabled = true;
         postJSON('/api/messages/block', { user: ub.getAttribute('data-unblock'), blocked: false })
-          .then(function(){ loadList(); if (current) openThread(current, true); });
+          .then(function(res){
+            if (!res.ok) { ub.disabled = false; setInline('new-msg', 'err', res.body.error || 'Something went wrong.'); return; }
+            loadList(); if (current) openThread(current, true);
+          });
       }
     });
 
@@ -544,23 +580,33 @@
     $('new-start').addEventListener('click', startConversation);
     $('new-to').addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); startConversation(); } });
 
+    var sending = false;   // Enter does not go through the button
     function send(){
-      if (!current) return;
+      if (!current || sending) return;
       var body = $('compose').value.trim();
       if (!body) return;
+      var to = current;
       var btn = $('send-btn');
+      sending = true;
       btn.disabled = true;
       setInline('send-msg', '', '');
-      postJSON('/api/messages/send', { to: current, body: body }).then(function(res){
+      postJSON('/api/messages/send', { to: to, body: body }).then(function(res){
+        sending = false;
         btn.disabled = false;
+        var here = current === to;
         if (res.ok && res.body.ok) {
           // newestId is NOT moved to the sent id: it stands for the newest
           // message the thread was last drawn from the server with. Moving it
           // here hid anything that arrived between that draw and this send —
           // the poll saw its own sent id as "nothing new", while the server
           // had already marked the incoming message read.
-          $('compose').value = '';
-          $('compose').style.height = '';
+          if (!here) {
+            if ((unsent[to.toLowerCase()] || '').trim() === body) delete unsent[to.toLowerCase()];
+            loadList();
+            return;
+          }
+          // Whatever was typed while it was going out stays.
+          if ($('compose').value.trim() === body) { $('compose').value = ''; fitCompose(); }
           // Show it immediately, then let the next poll true things up.
           var box = $('thread-msgs');
           var emptyNote = box.querySelector('.empty-note');
@@ -569,7 +615,7 @@
           scrollToBottom();
           loadList();
         } else {
-          setInline('send-msg', 'err', res.body.error || 'Could not send. Try again.');
+          setInline('send-msg', 'err', (here ? '' : 'To @' + to + ': ') + (res.body.error || 'Could not send. Try again.'));
         }
       });
     }
@@ -578,18 +624,16 @@
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
     });
     // grow the textarea with its content (up to the CSS max-height)
-    $('compose').addEventListener('input', function(){
-      this.style.height = '';
-      this.style.height = Math.min(this.scrollHeight, 140) + 'px';
-    });
+    $('compose').addEventListener('input', fitCompose);
 
     $('load-older').addEventListener('click', function(){
       if (!current || !oldestId) return;
-      var btn = this; btn.disabled = true;
-      getJSON('/api/messages/thread?with=' + encodeURIComponent(current) + '&before=' + oldestId)
+      var btn = this, who = current, from = oldestId; btn.disabled = true;
+      getJSON('/api/messages/thread?with=' + encodeURIComponent(who) + '&before=' + from)
         .then(function(res){
           btn.disabled = false;
-          if (res.status !== 200) return;
+          if (current !== who || oldestId !== from) return;
+          if (res.status !== 200) { setInline('send-msg', 'err', (res.body && res.body.error) || 'Could not load older messages.'); return; }
           var msgs = (res.body && res.body.messages) || [];
           hasMore = !!(res.body && res.body.hasMore);
           $('load-older').style.display = hasMore ? 'inline-block' : 'none';
@@ -645,11 +689,13 @@
       if (current) {
         // Re-fetch the newest page, but only re-render when something new
         // arrived — otherwise reading back through history stays undisturbed.
+        var who = current;
         var pinned = nearBottom();
         var sc = $('thread-scroll');
         var keep = sc.scrollTop;
-        getJSON('/api/messages/thread?with=' + encodeURIComponent(current)).then(function(res){
-          if (res.status !== 200 || !current) return;
+        getJSON('/api/messages/thread?with=' + encodeURIComponent(who)).then(function(res){
+          // Another conversation may have been opened while this was out.
+          if (res.status !== 200 || current !== who) return;
           var msgs = (res.body && res.body.messages) || [];
           var latest = msgs.length ? msgs[msgs.length - 1].id : 0;
           if (latest === newestId) return; // nothing new

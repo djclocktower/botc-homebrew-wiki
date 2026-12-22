@@ -169,6 +169,7 @@ export async function serveListPage(h, env, ctx, request, url) {
     // Without the official cards this would not be the browser's first
     // screen, and it would adopt the wrong cards.
     if (!officials.length) return null;
+    const degraded = [gridBody, collBody, scriptBody].some(h.isDegradedFeed);
     const html = renderListPage(kind, tpl, {
       chars: parseOnce(gridBody),
       collections: collBody ? JSON.parse(collBody) : [],
@@ -176,7 +177,7 @@ export async function serveListPage(h, env, ctx, request, url) {
       officials
     }, query);
     if (!html) return null;
-    h.edgeCachePut(ctx, key, html, h.cacheControl, 'text/html; charset=utf-8');
+    if (!degraded) h.edgeCachePut(ctx, key, html, h.cacheControl, 'text/html; charset=utf-8');
     return h.htmlPage(html);
   } catch (e) {
     // The static page is always a correct answer; never fail the request here.

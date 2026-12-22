@@ -115,8 +115,8 @@
  *                                NOT the URL — see CHARACTER ADDRESSES below.
  *                                returns {taken, mine, suggestion} so an editor
  *                                can pick a free URL before uploading art
- *   POST /api/character       -> create/update a character; {renameFrom} moves
- *                                a page to a new URL and 301s the old one
+ *   POST /api/character       -> create/update a character. A new name moves
+ *                                its address and 301s the old one
  *   POST /api/collection      -> create/update a collection
  *   POST /api/script          -> create/update a script
  *   POST /api/publish         -> flip a page between draft and published
@@ -216,11 +216,18 @@
  *                                `characterSlugs` — the saved characters PLUS
  *                                every character on a saved script or
  *                                collection, which is what the Favorites
- *                                filter on the browse pages admits
- *   POST /api/favorite        -> {type, slug, on}: save or unsave one page.
- *                                Published pages only, capped per account,
- *                                and not a content write (no feed changes,
- *                                nothing logged — a bookmark is not an edit)
+ *                                filter on the browse pages admits. Also
+ *                                `lists` (Favorites first, id 0, then the
+ *                                reader's own), `where` (which list a page is
+ *                                on, when not Favorites) and, expanded,
+ *                                `characterLists` (characterSlugs per list)
+ *   POST /api/favorite        -> {type, slug, on, list?}: save or unsave one
+ *                                page; `list` moves it onto that list.
+ *                                Published pages only, and not a content
+ *                                write (no feed changes, nothing logged — a
+ *                                bookmark is not an edit)
+ *   POST /api/favorite-lists  -> {action: create|rename|delete, id, name}:
+ *                                a reader's own lists (Favorites is fixed)
  *   GET  /api/my-scripts      -> the Script Builder's My Scripts for this account
  *   POST /api/my-scripts      -> {put:[{id, chars, meta, updated, base}], remove:[id]}:
  *                                save or delete saved scripts (50 per account);
@@ -318,8 +325,6 @@
  *                                pages are soft-deleted so they can be
  *                                restored. {dryRun:true} first. Pages that
  *                                only share a NAME are reported, never touched.
- *   POST /api/admin/cleanup-odyssey -> ONE-TIME: em dashes + gendered pronouns
- *                                      in the Odyssey almanacs. Remove after use.
  *   POST /api/admin/nest-urls -> give every character a nested /c/{set}/{character}
  *                                address ({dryRun:true} to preview; re-runnable)
  *   POST /api/lock            -> lock/unlock the wiki
@@ -406,16 +411,6 @@ import OfficialRoles from '../assets/official-roles.js';
 let _bloodstarModule = null;
 function loadBloodstar() {
   return _bloodstarModule || (_bloodstarModule = import('./bloodstar.js'));
-}
-// One-time text cleanup for the Odyssey almanacs, driving
-// POST /api/admin/cleanup-odyssey (the "Clean up Odyssey text" dashboard card).
-// Lives in migration/ (in .assetsignore) so it is never served as a static file.
-// Loaded on first use, like Bloodstar above: one admin route needs it.
-// Delete this loader, the route and the card once the cleanup has been run.
-let _odysseyCleanupModule = null;
-function loadOdysseyCleanup() {
-  return _odysseyCleanupModule || (_odysseyCleanupModule =
-    import('../migration/odyssey-cleanup.js').then(m => m.default || m));
 }
 import { homeData } from './home-data.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
@@ -589,8 +584,8 @@ async function stampMediaWidth(env, source, width) {
   if (!table || !(width > 0)) return;
   try {
     const { results } = await env.DB.prepare(
-      `SELECT slug, data FROM ${table} WHERE status IS NOT 'deleted' AND data LIKE ? LIMIT 20`
-    ).bind('%"' + source + '"%').all();
+      `SELECT slug, data FROM ${table} WHERE status IS NOT 'deleted' AND instr(data, ?) > 0 LIMIT 20`
+    ).bind('"' + source + '"').all();
     let changed = 0;
     for (const row of results || []) {
       let d; try { d = JSON.parse(row.data); } catch { continue; }
@@ -1192,6 +1187,32 @@ async function upsertBackupRow(env, type, hit, status) {
   }
 }
 
+/* The address half of a restored row. The backup writes the data; the address
+   columns are the live site's, and somebody else may have taken the address
+   since. A character is filed again like any save, and a custom URL is put
+   back only while it is still free: otherwise it comes off the page, which
+   answers at its own slug. */
+async function restoredAddress(env, type, slug) {
+  try {
+    if (type === 'character') {
+      const row = await env.DB.prepare('SELECT slug, name, owner_id, url_slug, data FROM characters WHERE slug=?').bind(slug).first();
+      if (row) await refreshCharAddress(env, row.slug, parseData(row), row.owner_id, row);
+      return;
+    }
+    const table = CUSTOM_URL_TABLES[type];
+    if (!table) return;
+    const row = await env.DB.prepare(`SELECT slug, owner_id, data FROM ${table} WHERE slug=?`).bind(slug).first();
+    const want = row ? normCustomUrl(parseData(row).customUrl) : '';
+    if (!want) return;
+    if (await addressTaken(env, type, want, row.slug, row.owner_id)) {
+      await env.DB.prepare(`UPDATE ${table} SET data=json_remove(data,'$.customUrl') WHERE slug=? AND json_valid(data)`)
+        .bind(row.slug).run();
+      return;
+    }
+    await commitCustomUrl(env, type, row.slug, { from: want, to: want });
+  } catch (e) { console.error('restored page kept its own address:', type, slug, (e && e.message) || e); }
+}
+
 // Which of a backup's lists each page type lives in.
 const ACCOUNT_BACKUP_TYPES = ['character', 'script', 'collection', 'wikipage'];
 const ACCOUNT_BACKUP_FIELD = { character: 'characters', script: 'scripts', collection: 'collections', wikipage: 'pages' };
@@ -1242,7 +1263,8 @@ async function accountBackup(env, u, keepPages) {
     pageRevisions: keepPages ? [] : await rows(`SELECT * FROM revisions WHERE ${onPages}`, u.id),
     creatorMarks: await rows('SELECT * FROM creator_marks WHERE user_id=?', u.id),
     favorites: await rows('SELECT * FROM favorites WHERE user_id=?', u.id),
-    myScripts: await rows('SELECT * FROM script_library WHERE user_id=?', u.id)
+    myScripts: await rows('SELECT * FROM script_library WHERE user_id=?', u.id),
+    favLists: await rows('SELECT * FROM fav_lists WHERE user_id=?', u.id).catch(() => [])
   };
   const pages = data.characters.length + data.scripts.length + data.collections.length + data.pages.length;
   const key = ACCOUNT_BACKUP_PREFIX + u.id + '-' + Date.now() + '.json';
@@ -1634,6 +1656,7 @@ const WRITE_LIMITS = {
    the browser, and a second copy of these rules there would be a second copy
    to keep in step.
    Returns a Response to refuse with, or null when the upload may go ahead. */
+const PAGE_SLOT_SUFFIX_RE = /^(header|bg|logo|st\d{1,2}|\d{1,3}-[a-z0-9]{6,12})$/;
 async function uploadSlotDenied(env, sess, key) {
   if (key.startsWith('media/')) {
     key = mediaSource(key);
@@ -1666,18 +1689,36 @@ async function uploadSlotDenied(env, sess, key) {
   if (key.startsWith('pages/')) {
     await ensurePagesTable(env);
     const base = key.slice(6).replace(/\.[a-z0-9]+$/i, '');
-    // Longest matching slug wins: "my-page-header.png" belongs to the
-    // page "my-page", not to a page that happens to be called "my".
-    const row = await env.DB.prepare(
-      "SELECT slug, owner_id, parent_type, parent_slug FROM pages WHERE slug=? OR ? LIKE slug || '-%' ORDER BY length(slug) DESC"
-    ).bind(base, base).first().catch(() => null);
-    // ...or an approved editor of its script/collection (wikiPageAccess).
-    const wikiOk = row && (canEditRow(sess, row) || !!(await wikiPageAccess(env, sess, row,
-      await wikiParentRow(env, row.parent_type, row.parent_slug).catch(() => null))));
-    if (wikiOk) ownedSlot = true;
-    if (row && !wikiOk) {
+    // Every page this key could belong to: "my-page-header.png" is the banner
+    // of "my-page", and a page may also be called "my-page-header". No page's
+    // yes may speak for another page's picture (see slotVerdict), so all of
+    // them are asked, and only a unanimous yes skips the catch-all. A page
+    // counts when what follows its slug is a name the editor gives an image;
+    // if none does (an older key), the longest slug answers.
+    // substr, not LIKE: D1 refuses a LIKE pattern over 50 bytes, and one long
+    // slug in the table made this query fail for everybody.
+    let rows;
+    try {
+      rows = (await env.DB.prepare(
+        `SELECT slug, owner_id, parent_type, parent_slug, status FROM pages
+          WHERE slug=?1 OR substr(?1, 1, length(slug) + 1) = slug || '-'
+          ORDER BY length(slug) DESC`
+      ).bind(base).all()).results || [];
+    } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
+    const claims = rows.filter(r => PAGE_SLOT_SUFFIX_RE.test(base.slice(r.slug.length + 1)));
+    // A page of exactly this name claims nothing here, but its owner must not
+    // be able to use it to answer for the page the picture belongs to.
+    rows = claims.length ? claims : rows.slice(0, 1);
+    let yes = 0;
+    for (const row of rows) {
+      // ...or an approved editor of its script/collection (wikiPageAccess).
+      if (canEditRow(sess, row) || !!(await wikiPageAccess(env, sess, row,
+        await wikiParentRow(env, row.parent_type, row.parent_slug).catch(() => null)))) yes++;
+    }
+    if (rows.length && !yes) {
       return jsonResponse({ error: 'That image slot belongs to a page owned by another account.' }, { status: 403 });
     }
+    if (rows.length && yes === rows.length) ownedSlot = true;
   }
   // Character art follows art/{slug}.png, with the second and third icons
   // (a traveller's good and evil tokens) at art/{slug}-alt.png and
@@ -2224,6 +2265,30 @@ const FEED_CHANGING_ACTIONS = new Set([
   'clean-refs'
 ]);
 
+// A Discord login brings the picture along. It replaces an earlier Discord
+// one, whose address stops working when the person changes their picture
+// there, and never one uploaded here.
+const DISCORD_AVATAR_SQL =
+  "CASE WHEN avatar_url IS NULL OR avatar_url LIKE 'https://cdn.discordapp.com/%' THEN ? ELSE avatar_url END";
+
+// Many characters' data at once, for the admin sweeps. Batched: one statement
+// per request to D1 ran out of the Worker's request allowance part way through
+// a big account, with the caches never told. Returns how many did not go in.
+async function writeCharacterData(env, pages) {
+  let failed = 0;
+  for (let i = 0; i < pages.length; i += 50) {
+    const chunk = pages.slice(i, i + 50);
+    try {
+      await env.DB.batch(chunk.map(p => env.DB.prepare("UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?")
+        .bind(JSON.stringify(p.data), p.slug)));
+    } catch (e) {
+      failed += chunk.length;
+      console.error('[sweep] a batch of characters was not written:', (e && e.message) || e);
+    }
+  }
+  return failed;
+}
+
 // ---- activity log helper ----
 async function logActivity(env, sess, action, entityType, slug, name) {
   // Bulk actions arrive as 'bulk-publish', 'bulk-delete', ...
@@ -2306,6 +2371,7 @@ const FIELD_LABELS = {
   // scripts + collections
   displayName: 'name', author: 'author', description: 'description',
   tagline: 'tagline', version: 'version', difficulty: 'difficulty',
+  stComplexity: 'Storyteller complexity', playerComplexity: 'player complexity',
   synopsis: 'synopsis', gameplay: 'gameplay', strategyGood: 'good strategy',
   strategyEvil: 'evil strategy', characters: 'roster', logo: 'logo',
   header: 'header image', theme: 'appearance', match: 'membership rules',
@@ -2441,25 +2507,51 @@ const SUGGEST_NOTE_MAX = 600;
 // either on the way in). Nothing is stored on the page itself and nothing
 // public reads the table: who saved what is that reader's business.
 // See "Favorites" in CLAUDE.md.
+/* A reader's own lists beside Favorites. A favorites row says which list it
+   is on (`list_id`, 0 = Favorites, the list everyone has and nobody can
+   rename or delete), so a page is on ONE list at a time: the heart's double
+   click moves it along. The lists themselves are `fav_lists` rows, in the
+   order they were made. */
 let _favoritesReady = false;
 async function ensureFavoritesTable(env) {
   if (_favoritesReady) return;
-  if (await schemaHas(env, { tables: { favorites: [] }, indexes: ['idx_favorites_page'] })) { _favoritesReady = true; return; }
+  if (await schemaHas(env, { tables: { favorites: ['list_id'], fav_lists: [] }, indexes: ['idx_favorites_page'] })) {
+    _favoritesReady = true; return;
+  }
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS favorites (
        user_id     INTEGER NOT NULL,
        entity_type TEXT NOT NULL,
        slug        TEXT NOT NULL,
        ts          TEXT NOT NULL DEFAULT (datetime('now')),
+       list_id     INTEGER NOT NULL DEFAULT 0,
        PRIMARY KEY (user_id, entity_type, slug)
      )`
   ).run();
   await env.DB.prepare(
     'CREATE INDEX IF NOT EXISTS idx_favorites_page ON favorites(entity_type, slug)'
   ).run();
+  // A table made before lists existed has no column: add it (fails harmlessly
+  // when another isolate got there first).
+  await env.DB.prepare('ALTER TABLE favorites ADD COLUMN list_id INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS fav_lists (
+       id      INTEGER PRIMARY KEY AUTOINCREMENT,
+       user_id INTEGER NOT NULL,
+       name    TEXT NOT NULL,
+       ts      TEXT NOT NULL DEFAULT (datetime('now'))
+     )`
+  ).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_fav_lists_user ON fav_lists(user_id)').run();
   _favoritesReady = true;
 }
 const FAVORITE_TYPES = ['character', 'script', 'collection'];
+const FAV_LIST_DEFAULT = 'Favorites';
+const FAV_LISTS_MAX = 10;        // lists of a reader's own, beside Favorites
+const FAV_LIST_NAME_MAX = 40;
+function favListName(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, FAV_LIST_NAME_MAX);
+}
 
 /* ---- My Scripts on the account (the Script Builder's saved scripts) ----
    One row per (account, script). `data` is {chars, meta} exactly as the
@@ -2977,14 +3069,29 @@ async function favoriteTarget(env, type, key, origin) {
    Every row is listed, or a bookmark nobody can see could never be removed. */
 async function favoritesPayload(env, userId, expand, origin) {
   await ensureFavoritesTable(env);
-  const { results } = await env.DB.prepare(
-    'SELECT entity_type, slug, ts FROM favorites WHERE user_id=? ORDER BY ts DESC'
-  ).bind(userId).all().catch(() => ({ results: [] }));
-  const rows = results || [];
+  const [{ results }, own] = await Promise.all([
+    env.DB.prepare(
+      'SELECT entity_type, slug, ts, list_id FROM favorites WHERE user_id=? ORDER BY ts DESC'
+    ).bind(userId).all().catch(() => ({ results: [] })),
+    env.DB.prepare('SELECT id, name FROM fav_lists WHERE user_id=? ORDER BY id')
+      .bind(userId).all().catch(() => ({ results: [] }))
+  ]);
+  const favLists = [{ id: 0, name: FAV_LIST_DEFAULT }, ...((own.results) || []).map(r => ({ id: r.id, name: r.name }))];
+  const known = new Set(favLists.map(l => l.id));
+  // A row whose list was deleted underneath it reads as Favorites.
+  const rows = (results || []).map(r => ({ ...r, list_id: known.has(Number(r.list_id)) ? Number(r.list_id) : 0 }));
+  // The type arrays are everything saved, on any list: that is what fills a
+  // heart. `where` says which list, for the pages on a list of the reader's
+  // own (Favorites is everything not in it).
   const lists = { characters: [], scripts: [], collections: [] };
   const listOf = { character: 'characters', script: 'scripts', collection: 'collections' };
-  for (const r of rows) if (listOf[r.entity_type]) lists[listOf[r.entity_type]].push(r.slug);
-  const out = { ...lists, total: rows.length };
+  const where = { character: {}, script: {}, collection: {} };
+  for (const r of rows) {
+    if (!listOf[r.entity_type]) continue;
+    lists[listOf[r.entity_type]].push(r.slug);
+    if (r.list_id) where[r.entity_type][r.slug] = r.list_id;
+  }
+  const out = { ...lists, total: rows.length, lists: favLists, where };
 
   // A flat 90 per IN (...) chunk, like everything else here that binds
   // nothing beside the chunk (see D1_MAX_BINDS).
@@ -3006,7 +3113,15 @@ async function favoritesPayload(env, userId, expand, origin) {
     ? await fetchRows("SELECT slug, display_name AS name, status, data FROM collections WHERE slug IN (%IN%)", lists.collections)
     : [];
   out.collectionIds = colls.filter(r => r.status !== 'deleted').map(r => { const d = parseData(r); return d.id || r.slug; });
+  // The button on a collection page knows the kebab id, so `where` answers to
+  // that too.
+  for (const r of colls) {
+    const id = parseData(r).id;
+    if (id && id !== r.slug && where.collection[r.slug]) where.collection[id] = where.collection[r.slug];
+  }
   if (!expand) return out;
+  const listAt = {};
+  for (const r of rows) listAt[r.entity_type + ':' + r.slug] = r.list_id;
 
   const savedAt = {};
   for (const r of rows) savedAt[r.entity_type + ':' + r.slug] = r.ts;
@@ -3022,6 +3137,9 @@ async function favoritesPayload(env, userId, expand, origin) {
   const charMap = bySlug(chars), scriptMap = bySlug(scripts), collMap = bySlug(colls);
 
   const via = new Set();
+  // The same, list by list: one Favorites-style chip per list.
+  const viaList = {};
+  const addVia = (listId, slugs) => { const set = viaList[listId] || (viaList[listId] = new Set()); slugs.forEach(s => set.add(s)); };
   const cache = {};
   const items = { characters: [], scripts: [], collections: [] };
   // A deleted page (or one gone from the table) is listed so it can be
@@ -3047,25 +3165,35 @@ async function favoritesPayload(env, userId, expand, origin) {
     const r = scriptMap[slug]; if (gone('scripts', 'script', slug, r)) continue;
     const roster = await rosterCharacterSlugs(env, 'script', r, cache);
     if (r.status === 'published') {
-      roster.forEach(s => via.add(s));
-      // The roster above is this wiki's pages; the script's official
-      // characters are listed on All Characters too, so they count here.
-      (parseData(r).characters || []).forEach(s => { if (officialBySlug.has(s)) via.add(s); });
+      // The roster is this wiki's pages; the script's official characters
+      // are listed on All Characters too, so they count here.
+      const all = [...roster, ...(parseData(r).characters || []).filter(s => officialBySlug.has(s))];
+      all.forEach(s => via.add(s));
+      addVia(listAt['script:' + slug] || 0, all);
     }
     items.scripts.push({ slug, key: slug, name: r.name || slug, status: r.status, count: roster.length,
-      savedAt: savedAt['script:' + slug] });
+      savedAt: savedAt['script:' + slug], list: listAt['script:' + slug] || 0 });
   }
   for (const slug of lists.collections) {
     const r = collMap[slug]; if (gone('collections', 'collection', slug, r)) continue;
     const d = parseData(r);
     const roster = await rosterCharacterSlugs(env, 'collection', r, cache);
-    if (r.status === 'published') roster.forEach(s => via.add(s));
+    if (r.status === 'published') { roster.forEach(s => via.add(s)); addVia(listAt['collection:' + slug] || 0, roster); }
     items.collections.push({ slug, key: d.id || slug, name: r.name || d.displayName || slug, status: r.status,
-      count: roster.length, savedAt: savedAt['collection:' + slug] });
+      count: roster.length, savedAt: savedAt['collection:' + slug], list: listAt['collection:' + slug] || 0 });
   }
-  const direct = items.characters.filter(c => c.status === 'published').map(c => c.slug);
+  for (const c of items.characters) c.list = listAt['character:' + c.slug] || 0;
+  const direct = items.characters.filter(c => c.status === 'published');
   out.items = items;
-  out.characterSlugs = [...new Set([...direct, ...via])];
+  // Every list's characters: its saved ones plus the rosters of its saved
+  // scripts and collections. characterSlugs (Favorites, the old chip) stays.
+  out.characterLists = {};
+  for (const l of favLists) {
+    out.characterLists[l.id] = [...new Set([
+      ...direct.filter(c => c.list === l.id).map(c => c.slug), ...(viaList[l.id] || [])
+    ])];
+  }
+  out.characterSlugs = out.characterLists[0];
   return out;
 }
 
@@ -3883,13 +4011,66 @@ async function loadCharLinks(env) {
 
 // Custom side boxes — the {title, content} widget shared by character,
 // script, collection, wiki and news pages. Text only; the renderer escapes it.
-const BOX_MAX = 24;
+const BOX_MAX = 24, BOX_TITLE_MAX = 120, BOX_TEXT_MAX = 4000;
 function sanitizeBoxes(boxes) {
   if (!Array.isArray(boxes)) return [];
   return boxes.slice(0, BOX_MAX).map(b => ({
-    title: String((b && b.title) || '').slice(0, 120),
-    content: String((b && b.content) || '').slice(0, 4000)
+    title: String((b && b.title) || '').slice(0, BOX_TITLE_MAX),
+    content: String((b && b.content) || '').slice(0, BOX_TEXT_MAX)
   })).filter(b => b.title.trim() || b.content.trim());
+}
+
+/* A posted body, or null when it is not JSON. Half of a character that takes
+   two code units is not text: it breaks every link built from it, so it is
+   swapped for the replacement mark on the way in. */
+async function readPost(request) {
+  try {
+    const text = await request.text();
+    return /\\u[dD][89a-fA-F]/.test(text)
+      ? JSON.parse(text, (k, v) => typeof v === 'string' ? v.toWellFormed() : v)
+      : JSON.parse(text);
+  } catch { return null; }
+}
+const BAD_POST = 'That save did not arrive in one piece. Try again.';
+
+/* A character's fields in the shapes everything downstream reads them in: a
+   line of text is a string, a list is a list of strings. They were stored as
+   posted, and one page with a number or an object where its tags should be
+   was enough to break every list it appears in. Text is never cut. */
+const CHARACTER_TEXT = ['creator', 'tags', 'appearsIn', 'quote', 'flavor', 'lede', 'iconBy', 'iconByLabel', 'translatedBy',
+  'pronunciation', 'respelling', 'ipa', 'edition', 'firstNightReminder', 'otherNightReminder', 'art', 'artAlt', 'imageAlt',
+  'artAlt2', 'imageAlt2', 'token', 'tokenImage', 'jsonId', 'customJson', 'jinxDisplay', 'typeName', 'exportTeam'];
+const CHARACTER_LISTS = ['summaryBullets', 'howToRun', 'callout', 'examples', 'tips', 'bluffing', 'fighting', 'reminders', 'remindersGlobal'];
+function characterShape(d) {
+  const scalar = v => typeof v === 'number' || typeof v === 'boolean';
+  const list = v => v.filter(x => typeof x === 'string' || scalar(x)).map(String);
+  for (const k of CHARACTER_TEXT) {
+    const v = d[k];
+    if (v == null || typeof v === 'string') continue;
+    if (scalar(v)) d[k] = String(v);
+    else if (k === 'tags' && Array.isArray(v)) d[k] = list(v).join(', ');
+    else if (k === 'customJson') d[k] = JSON.stringify(v);
+    else delete d[k];
+  }
+  for (const k of CHARACTER_LISTS) {
+    const v = d[k];
+    if (v == null || (k === 'callout' && typeof v === 'string')) continue;
+    if (Array.isArray(v)) d[k] = list(v);
+    else if (typeof v === 'string' && v.trim()) d[k] = [v];
+    else delete d[k];
+  }
+  if (Array.isArray(d.image)) d.image = d.image.filter(x => typeof x === 'string');
+  else if (d.image != null && typeof d.image !== 'string') delete d.image;
+  for (const k of ['firstNight', 'otherNight']) {
+    if (d[k] != null && d[k] !== '' && !isFinite(Number(typeof d[k] === 'object' ? NaN : d[k]))) delete d[k];
+  }
+  if (d.customBoxes != null) {
+    d.customBoxes = (Array.isArray(d.customBoxes) ? d.customBoxes : []).filter(b => b && typeof b === 'object')
+      .map(b => ({ title: b.title == null ? '' : String(b.title), content: b.content == null ? '' : String(b.content) }));
+    if (!d.customBoxes.length) delete d.customBoxes;
+  }
+  if (d.special != null && !Array.isArray(d.special)) delete d.special;
+  return d;
 }
 
 // Jinxes on a character. Everything else a user can post arrives sanitized;
@@ -3926,6 +4107,7 @@ function pinSuggestedFields(type, d, stored) {
     if (stored[k] !== undefined) d[k] = stored[k]; else delete d[k];
   }
   if (type === 'character') {
+    characterShape(d);
     d.jinxes = sanitizeJinxes(d.jinxes);
     if (!d.jinxes.length) delete d.jinxes;
     d.related = sanitizeRelated(d.related);
@@ -4031,20 +4213,35 @@ function sanitizeInfobox(info) {
   return out;
 }
 
+// Messages both people have deleted leave the table, except while a report on
+// the two of them is open: the admins still have to be able to read what was
+// reported. Closing the report runs this again.
+async function purgeDeletedDms(env, a, b) {
+  await env.DB.prepare(
+    `DELETE FROM dms WHERE sender_deleted=1 AND recipient_deleted=1
+       AND ((sender_id=?1 AND recipient_id=?2) OR (sender_id=?2 AND recipient_id=?1))
+       AND NOT EXISTS (SELECT 1 FROM dm_reports WHERE status='open'
+         AND ((reporter_id=?1 AND reported_id=?2) OR (reporter_id=?2 AND reported_id=?1)))`
+  ).bind(a, b).run();
+}
+
 // Pages a parent script/collection carries. Drafts are only ever included
 // for someone allowed to see them (the owner, or an admin).
+// A failed read answers an empty list marked `failed`, so a page drawn without
+// its Pages section stays out of the shared cache.
 async function listWikiPages(env, parentType, parentSlug, opts = {}) {
   // No ensurePagesTable(): a read. With no pages table nothing has been
   // written yet, which the catch below already reads as "no pages".
   const where = opts.includeDrafts
     ? "status IN ('published','draft')"
     : "status='published'";
+  let failed = false;
   const { results } = await env.DB.prepare(
     `SELECT slug, title, status, author, data, updated_at FROM pages
      WHERE parent_type=? AND parent_slug=? AND ${where}
      ORDER BY status='draft', created_at`
-  ).bind(parentType, parentSlug).all().catch(() => ({ results: [] }));
-  return (results || []).map(r => {
+  ).bind(parentType, parentSlug).all().catch(e => { failed = !isMissingSchema(e); return { results: [] }; });
+  const out = (results || []).map(r => {
     const d = parseData(r);
     return {
       slug: r.slug, title: r.title, status: r.status,
@@ -4053,6 +4250,8 @@ async function listWikiPages(env, parentType, parentSlug, opts = {}) {
       updatedAt: r.updated_at
     };
   });
+  if (failed) out.failed = true;
+  return out;
 }
 
 // Find the page a comment is aimed at and work out who may moderate it.
@@ -4381,7 +4580,7 @@ const CREDIT_DISOWNED_COUNT = `SUM(CASE WHEN ${CREDIT_UNLINKED_SQL} THEN 1 ELSE 
    per-name fix above looked broken for half an hour after it went live.
    Bump this whenever the rule changes and the old answers die with the
    deploy. */
-const CREDIT_RULE_V = 4;
+const CREDIT_RULE_V = 5;
 
 /* Which names a tick gives up. On a credit naming one person it is that name.
    On a credit naming several ("Luis S, TheDarkArtist") the tick cannot say
@@ -4436,6 +4635,36 @@ function creditSpelling(name, ...rowSets) {
   return '';
 }
 
+/* Proof by ownership for one name, from rows already read: {owner_id, c (the
+   credit), dis (ticked)} per published page, characters and scripts apart.
+   The account owning the most pages credited to the name wins, ties on the
+   lowest id; one disown takes an account out of the running (disownTally);
+   characters win over scripts. resolveCreatorAccount and creatorNamesFor both
+   decide through this, so a profile can never claim a name that /author?a=
+   sends to somebody else. Returns the owner id or null. */
+function creditOwner(key, charRows, scriptRows) {
+  const dis = disownTally();
+  for (const r of [...(charRows || []), ...(scriptRows || [])]) {
+    dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
+  }
+  const pick = rows => {
+    // The segment match is creditHas(), which SQL cannot do for an accented
+    // name (see creditProbe); the query only narrowed.
+    const by = new Map();
+    for (const r of rows || []) {
+      if (!creditHas(r.c, [key])) continue;
+      by.set(r.owner_id, (by.get(r.owner_id) || 0) + 1);
+    }
+    let best = null, bestN = 0;
+    for (const [ownerId, n] of by) {
+      if (dis.has(ownerId, key)) continue;
+      if (best === null || n > bestN || (n === bestN && ownerId < best)) { best = ownerId; bestN = n; }
+    }
+    return best;
+  };
+  return pick(charRows) ?? pick(scriptRows);
+}
+
 // A creator name -> the user row that owns it, or null when nobody does.
 async function resolveCreatorAccount(env, name) {
   const key = normCreator(name);
@@ -4463,18 +4692,6 @@ async function resolveCreatorAccount(env, name) {
   // has to reach a decision the characters would otherwise settle on their
   // own; the whole answer is behind cachedCreatorAccount either way.
   try {
-    // Per row, then tallied here: the segment match is creditHas(), which SQL
-    // cannot do for an accented name (see creditProbe).
-    const tally = rows => {
-      const by = new Map();
-      for (const r of rows || []) {
-        if (!creditHas(r.c, [key])) continue;
-        const o = by.get(r.owner_id) || { owner_id: r.owner_id, n: 0 };
-        o.n++;
-        by.set(r.owner_id, o);
-      }
-      return [...by.values()];
-    };
     const [chars, scripts] = await Promise.all([
       env.DB.prepare(
         `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
@@ -4485,22 +4702,7 @@ async function resolveCreatorAccount(env, name) {
           WHERE owner_id IS NOT NULL AND status='published' AND ${creditProbeSQL('author')}`
       ).bind(creditProbe(key)).all()
     ]);
-    const charRows = tally(chars.results), scriptRows = tally(scripts.results);
-    // One disown anywhere takes the account out of the running for this name.
-    const dis = disownTally();
-    for (const r of [...(chars.results || []), ...(scripts.results || [])]) {
-      dis.add(r.owner_id, r.c, Number(r.dis), !Number(r.dis));
-    }
-    const pick = rows => {
-      let best = null;
-      for (const r of rows) {
-        if (dis.has(r.owner_id, key)) continue;
-        if (!best || r.n > best.n || (r.n === best.n && r.owner_id < best.owner_id)) best = r;
-      }
-      return best ? best.owner_id : null;
-    };
-    // Characters still win over scripts, exactly as they did before.
-    const ownerId = pick(charRows) || pick(scriptRows);
+    const ownerId = creditOwner(key, chars.results, scripts.results);
     if (!ownerId) return null;
     return await env.DB.prepare(
       'SELECT id, username, display_name, bio, avatar_url, created_at FROM users WHERE id=?'
@@ -4556,11 +4758,40 @@ async function creatorNamesFor(env, userId, username) {
     // A disown beats any number of pages that did not tick it.
     for (const n of seen) if (dis.has(userId, n)) { disowned.add(n); names.delete(n); }
   } catch { /* leave whatever we got */ }
+  let aliasRows = [];
   try {
-    const { results } = await env.DB.prepare(
+    aliasRows = (await env.DB.prepare(
       `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
-    ).all();
-    for (const r of results || []) {
+    ).all()).results || [];
+  } catch { /* no aliases set */ }
+  /* Being credited on a page is not owning the name. "Gobinator, Questionably"
+     on one of Gobinator's pages made Gobinator's profile claim "questionably"
+     and gather all of Questionably's pages onto it, while /author?a= sent the
+     name to Questionably. Keep a proven name only when the ownership rule
+     picks THIS account for it; an aliased name is settled by the alias below. */
+  try {
+    const aliased = new Set(aliasRows.map(r => String(r.key).slice('creator_alias:'.length)));
+    const check = [...names].filter(n => !aliased.has(n));
+    for (let i = 0; i < check.length; i += 90) {
+      const part = check.slice(i, i + 90);
+      const probes = part.map(creditProbe);
+      const [chars, scripts] = await Promise.all([
+        env.DB.prepare(
+          `SELECT owner_id, creator AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM characters
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('creator', part.length)}`
+        ).bind(...probes).all(),
+        env.DB.prepare(
+          `SELECT owner_id, author AS c, ${CREDIT_UNLINKED_SQL} AS dis FROM scripts
+            WHERE owner_id IS NOT NULL AND status='published' AND ${creditAnyProbeSQL('author', part.length)}`
+        ).bind(...probes).all()
+      ]);
+      for (const n of part) {
+        if (creditOwner(n, chars.results, scripts.results) !== Number(userId)) names.delete(n);
+      }
+    }
+  } catch { /* leave the proven names as they are */ }
+  try {
+    for (const r of aliasRows) {
       const n = String(r.key).slice('creator_alias:'.length);
       if (!n) continue;
       // The alias is the last word on a name, in both directions: it grants the
@@ -4807,7 +5038,7 @@ async function notifyEditorsAdded(env, opts) {
    like curataCollections above. */
 let _sharedParentCache = null;
 async function sharedParentPages(env) {
-  const version = await contentVersion(env);
+  const version = await contentVersion(env, ['collection', 'script']);
   if (_sharedParentCache && _sharedParentCache.version === version) return _sharedParentCache.rows;
   const rows = [];
   try {
@@ -5509,8 +5740,8 @@ async function applyRollback(env, type, row, d) {
     ).bind(d.displayName || row.name || row.slug, JSON.stringify(d), row.slug).run();
   } else if (type === 'wikipage') {
     await env.DB.prepare(
-      `UPDATE pages SET title=?, data=?, updated_at=datetime('now') WHERE slug=?`
-    ).bind(d.title || row.name || row.slug, JSON.stringify(d), row.slug).run();
+      `UPDATE pages SET title=?, author=?, data=?, updated_at=datetime('now') WHERE slug=?`
+    ).bind(d.title || row.name || row.slug, d.author || null, JSON.stringify(d), row.slug).run();
   } else {
     await env.DB.prepare(
       `UPDATE scripts SET name=?, author=?, data=?, updated_at=datetime('now') WHERE slug=?`
@@ -5636,16 +5867,33 @@ async function refreshCharAddress(env, slug, d, ownerId, existing) {
   // logged) a rename nobody made. The previous name decides whether a
   // numbered address may be kept (characterAddress).
   const prevAddress = existing && existing.url_slug ? String(existing.url_slug) : '';
-  try {
-    const address = await characterAddress(env, slug, d, ownerId, prevAddress,
-      existing ? existing.name : undefined);
-    const changed = await setCharAddress(env, slug, address);
-    // A page that had an address and now has a different one has moved,
-    // and the editor says so. A page getting its first one has not.
-    return { address, movedFrom: changed && prevAddress && prevAddress !== address ? prevAddress : null };
-  } catch {
-    return { address: charAddress(existing) || slug, movedFrom: null };
+  // Twice: a read that failed, or two saves racing for one address (the
+  // unique index refuses the second), usually settles on the next go.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const address = await characterAddress(env, slug, d, ownerId, prevAddress,
+        existing ? existing.name : undefined);
+      const changed = await setCharAddress(env, slug, address);
+      // A page that had an address and now has a different one has moved,
+      // and the editor says so. A page getting its first one has not.
+      return { address, movedFrom: changed && prevAddress && prevAddress !== address ? prevAddress : null };
+    } catch (e) { console.error('[address]', slug, 'attempt', attempt, (e && e.message) || e); }
   }
+  return { address: charAddress(existing) || slug, movedFrom: null };
+}
+/* Published pages still without an address: refreshCharAddress() failed on
+   the save that should have given them one. The nightly cron gives it. */
+async function fillMissingAddresses(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT slug, name, owner_id, data, url_slug FROM characters WHERE url_slug IS NULL AND status='published' LIMIT 50"
+  ).all();
+  let filled = 0;
+  for (const row of results || []) {
+    const { address } = await refreshCharAddress(env, row.slug, parseData(row), row.owner_id, row);
+    if (address.includes('/')) filled++;
+  }
+  if (filled) await bumpContentVersion(env, 'character');
+  return filled;
 }
 
 // match[] / include[] / exclude[] / order[] on a collection, capped and
@@ -5845,6 +6093,12 @@ function editConflict(existing, body) {
   }, { status: 409 });
 }
 
+// The stamp a save left on its row: what the editor's next save is based on.
+async function savedAt(env, table, slug) {
+  const row = await env.DB.prepare(`SELECT updated_at FROM ${table} WHERE slug=?`).bind(slug).first().catch(() => null);
+  return row ? row.updated_at : null;
+}
+
 function checkEditConflict(existing, body) {
   const res = editConflict(existing, body);
   if (body && typeof body === 'object') delete body.baseUpdatedAt;
@@ -5889,6 +6143,29 @@ async function ensureRedirectsTable(env) {
 // reclaim.
 const LIVE_REDIRECT_SQL =
   "EXISTS (SELECT 1 FROM characters c WHERE (c.slug=r.to_slug OR c.url_slug=r.to_slug) AND c.status<>'deleted')";
+
+// Where the page a redirect points at lives now: its current address, read
+// beside the redirect so redirectParks() can compare the two sets.
+const REDIRECT_LIVE_AT_SQL =
+  "(SELECT c.url_slug FROM characters c WHERE (c.slug=r.to_slug OR c.url_slug=r.to_slug) AND c.status<>'deleted' LIMIT 1)";
+
+// Does a live redirect still hold its old address? Only while its page is
+// still filed under the SAME set. An address is a set and a name, and once
+// the page has moved to another set the old one says something no longer
+// true of it: the next page that really is that set's character of that name
+// has the better claim. It was built because the Wendigo Economics Sheriff
+// spent a day filed under brewulation-and-boilers in August 2026, and the
+// redirect it left parked brewulation-and-boilers/sheriff for good, so the
+// collection's own Sheriff, made in December, was pushed to sheriff-2 while
+// the unnumbered address opened somebody else's page. A rename inside one
+// set (Anthropologist to Cryptographer and back) still parks, as before.
+// setCharAddress() replaces the redirect once the address is claimed.
+function redirectParks(from, liveAt) {
+  const set = a => { const s = String(a || ''); const i = s.lastIndexOf('/'); return i < 0 ? '' : s.slice(0, i); };
+  const fromSet = set(from), nowSet = set(liveAt);
+  if (!fromSet || !nowSet) return true;
+  return fromSet === nowSet;
+}
 
 // Read side: never creates the table (a wiki that has never renamed anything
 // has none), never throws — a missing redirect is just a 404 like before.
@@ -6061,37 +6338,6 @@ function pageAddressKey(d, fallback) {
   return c || fallback;
 }
 
-// Move one R2 object. Returns false when there was nothing there (art that
-// still lives in the committed assets/art/ folder, for instance).
-async function moveR2Object(env, fromKey, toKey) {
-  if (!env.ART) return false;
-  const obj = await env.ART.get(fromKey).catch(() => null);
-  if (!obj) return false;
-  const body = await obj.arrayBuffer();
-  await env.ART.put(toKey, body, {
-    httpMetadata: obj.httpMetadata,
-    customMetadata: obj.customMetadata
-  });
-  await env.ART.delete(fromKey).catch(() => { /* the copy is what matters */ });
-  return true;
-}
-
-// Rewrite art paths that carry the old slug: 'art/old.png',
-// 'art/old-alt.png', 'art/old-alt2.png', 'art/old-token.png' and the absolute
-// image URLs built from them. Anchored on the character's own slug so
-// 'art/oldest.png' is never touched.
-function retargetArtPaths(obj, from, to) {
-  const re = new RegExp('art/' + from + '(?=[-.])', 'g');
-  for (const k of ['art', 'image', 'artAlt', 'imageAlt', 'artAlt2', 'imageAlt2', 'token', 'tokenImage']) {
-    if (typeof obj[k] === 'string') obj[k] = obj[k].replace(re, 'art/' + to);
-  }
-  // The Alternate Almanac's own icon.
-  const alm = obj.almanacAlt;
-  if (alm && typeof alm === 'object') {
-    for (const k of ['art', 'image']) if (typeof alm[k] === 'string') alm[k] = alm[k].replace(re, 'art/' + to);
-  }
-}
-
 // ===================== CHARACTER ADDRESSES =====================
 //
 // A character has an IDENTITY and an ADDRESS, and they are two different
@@ -6103,10 +6349,8 @@ function retargetArtPaths(obj, from, to) {
 // Everything that points AT a character points at the identity — comments,
 // page_views, revisions, activity_log, script rosters, collection
 // include/exclude, profile pins, the art objects in R2. So renaming a page is
-// an address change and nothing else, which is why renameCharacter() below is
-// a few lines instead of the twelve-target migration it used to be, and why a
-// new feature can store a character reference without registering itself
-// anywhere.
+// an address change and nothing else (setCharAddress), and a new feature can
+// store a character reference without registering itself anywhere.
 //
 // The two namespaces cannot collide, because an address always carries a slash
 // and an identity never does. /c/{one-segment} is therefore always an identity
@@ -6167,7 +6411,7 @@ function charAddress(row) {
 // Cached on content_version like the collection maps beside it.
 let _scriptRosterCache = null;
 async function scriptRosterMap(env) {
-  const version = await contentVersion(env);
+  const version = await contentVersion(env, ['script']);
   if (_scriptRosterCache && _scriptRosterCache.version === version) return _scriptRosterCache.map;
   const map = new Map();
   try {
@@ -6185,7 +6429,11 @@ async function scriptRosterMap(env) {
         if (typeof s === 'string' && !s.startsWith('off-') && !map.has(s)) map.set(s, q);
       }
     }
-  } catch { /* no scripts, or no status column yet */ }
+  } catch (e) {
+    // A failed read is not "no scripts": filed on it, every character that
+    // only a roster places would move to its author's address.
+    if (!isMissingSchema(e)) throw e;
+  }
   _scriptRosterCache = { version, map };
   return map;
 }
@@ -6294,15 +6542,13 @@ async function qualifierFrom(src, entry, ownerId) {
           if (q) return { q, kind: 'listed' };
         }
       }
-    } catch { /* fall through to the script rosters */ }
+    } catch (e) { if (!isMissingSchema(e)) throw e; }
     // Then a script that lists it. The Blood on the TARDIS cast is the case
     // this catches: thirty characters with no "Appears in" of their own that
     // plainly belong to one script, and would otherwise be filed under the
     // account that happens to own them.
-    try {
-      const q = (await src.roster()).get(String(entry.slug));
-      if (q) return { q, kind: 'listed' };
-    } catch { /* fall through to the author */ }
+    const q = (await src.roster()).get(String(entry.slug));
+    if (q) return { q, kind: 'listed' };
   }
   // A credit can name several people ("Taiyi (太一), Saki"); the first is the
   // one the address is filed under, same as everywhere else on the wiki.
@@ -6320,6 +6566,13 @@ async function qualifierFrom(src, entry, ownerId) {
   return { q: CHAR_ADDR_FALLBACK, kind: 'fallback' };
 }
 
+/* "Is `col` this stem with -something after it": the range from 'stem-' up to
+   the next character, 'stem.'. Not LIKE: D1 refuses a pattern over 50 bytes,
+   and long names are ordinary here. It also uses the column's index. */
+const SLUG_CHECK_FAILED = 'Could not check that name just now. Try again in a moment.';
+const NUMBERED_SQL = col => `(${col}>=? AND ${col}<?)`;
+const numberedRange = stem => [stem + '-', stem + '.'];
+
 // The first free address under `qualifier`. Two characters with the same name
 // in the same set get `.../carpenter` and `.../carpenter-2` — there is nothing
 // left to tell them apart by, and it is 60 pages across the whole wiki.
@@ -6329,26 +6582,30 @@ async function freeCharAddress(env, qualifier, base, exceptUid) {
   const name = kebab(base) || 'character';
   const first = q + '/' + name;
   const taken = new Set();
-  try {
-    const { results } = await env.DB.prepare(
-      'SELECT url_slug FROM characters WHERE slug<>? AND (url_slug=? OR url_slug LIKE ?)'
-    ).bind(String(exceptUid || ''), first, first + '-%').all();
-    for (const r of results || []) if (r.url_slug) taken.add(String(r.url_slug));
-  } catch { /* column not there yet: nothing is taken */ }
+  // A deleted page holds nothing (setCharAddress takes the address off its
+  // row). A read that fails THROWS: read as "nothing is taken", it handed out
+  // addresses that were.
+  const { results: held } = await env.DB.prepare(
+    `SELECT url_slug FROM characters WHERE slug<>? AND status IS NOT 'deleted'
+        AND (url_slug=? OR ${NUMBERED_SQL('url_slug')})`
+  ).bind(String(exceptUid || ''), first, ...numberedRange(first)).all();
+  for (const r of held || []) if (r.url_slug) taken.add(String(r.url_slug));
   try {
     // Only a redirect whose page still exists parks its address — see
     // LIVE_REDIRECT_SQL for the one pointing at a deleted page.
     const { results } = await env.DB.prepare(
-      `SELECT r.from_slug, r.to_slug FROM redirects r
-        WHERE r.entity_type='character' AND (r.from_slug=? OR r.from_slug LIKE ?) AND ${LIVE_REDIRECT_SQL}`
-    ).bind(first, first + '-%').all();
+      `SELECT r.from_slug, r.to_slug, ${REDIRECT_LIVE_AT_SQL} AS live_at FROM redirects r
+        WHERE r.entity_type='character' AND (r.from_slug=? OR ${NUMBERED_SQL('r.from_slug')}) AND ${LIVE_REDIRECT_SQL}`
+    ).bind(first, ...numberedRange(first)).all();
     for (const r of results || []) {
       // An address this same page used to live at is not in the way: moving
       // back onto it just undoes the redirect.
       if (exceptUid && String(r.to_slug) === String(exceptUid)) continue;
+      // Nor is one left in this set by a page that has since moved to another.
+      if (!redirectParks(r.from_slug, r.live_at)) continue;
       if (r.from_slug) taken.add(String(r.from_slug));
     }
-  } catch { /* nothing has ever moved */ }
+  } catch (e) { if (!isMissingSchema(e)) throw e; /* nothing has ever moved */ }
   if (!taken.has(first)) return first;
   for (let i = 2; i < 500; i++) {
     const candidate = first + '-' + i;
@@ -6395,6 +6652,10 @@ async function setCharAddress(env, uid, address) {
     .bind(uid).first().catch(() => null);
   const from = prev && prev.url_slug ? String(prev.url_slug) : '';
   if (from === address) return false;
+  // The column is unique, deleted rows included. One that is restored later
+  // gets a fresh address (/api/admin/restore).
+  await env.DB.prepare("UPDATE characters SET url_slug=NULL WHERE url_slug=? AND slug<>? AND status='deleted'")
+    .bind(address, uid).run();
   await env.DB.prepare('UPDATE characters SET url_slug=? WHERE slug=?')
     .bind(address, uid).run();
   if (from) {
@@ -6452,163 +6713,6 @@ async function resolveCharacterPath(env, key) {
   return { row, canonical: charAddress(row) };
 }
 
-// Move a character from one slug to another, taking everything that points at
-// it along: comments, view counts, revisions, the activity log, admin page
-// protection, its art in R2, and the slug lists inside scripts, collections
-// and profile pins. Callers must have checked ownership and that `to` is free.
-// Reports whether the art actually moved — art that is not in R2 (the
-// bulk-imported pages point at committed files) keeps its old path.
-//
-// NOTE: identities do not move any more — an ordinary rename is an address
-// change (setCharAddress) and never comes through here. This is kept for the
-// one case that still moves a primary key: an admin deliberately re-keying a
-// row. Everything it does is still correct, it is simply no longer on the
-// path a creator's rename takes.
-async function renameCharacter(env, from, to) {
-  let artMoved = false;
-  await env.DB.prepare('UPDATE characters SET slug=? WHERE slug=?').bind(to, from).run();
-
-  // Per-page satellite tables. Each is optional (created on first use), and a
-  // missing one must not strand a rename that already moved the page.
-  const moves = [
-    ['UPDATE comments SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE OR REPLACE page_views SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE revisions SET slug=? WHERE entity_type=? AND slug=?', ['character']],
-    ['UPDATE activity_log SET entity_slug=? WHERE entity_type=? AND entity_slug=?', ['character']],
-    // Readers' bookmarks are keyed on the identity, which is exactly what is
-    // moving here. OR REPLACE: an account that had somehow saved both keys
-    // keeps one row rather than tripping the primary key.
-    ['UPDATE OR REPLACE favorites SET slug=? WHERE entity_type=? AND slug=?', ['character']]
-  ];
-  for (const [sql, extra] of moves) {
-    try { await env.DB.prepare(sql).bind(to, ...extra, from).run(); }
-    catch { /* table not created yet, or column absent on an old row set */ }
-  }
-  // Admin page protection follows the page.
-  try {
-    await env.DB.prepare('UPDATE OR REPLACE settings SET key=? WHERE key=?')
-      .bind(protectKey('character', to), protectKey('character', from)).run();
-  } catch { /* not protected */ }
-
-  // Art: move the R2 objects so /assets/art/{new}.png resolves, then point
-  // the stored paths at them. Art that is not in R2 (committed files) stays
-  // where it is and keeps its old path.
-  const d = await env.DB.prepare('SELECT data FROM characters WHERE slug=?').bind(to).first().catch(() => null);
-  let entry = d ? parseData(d) : null;
-  if (entry) {
-    // The editors always write .png, but an imported page may carry another
-    // extension, so try what the row actually points at as well.
-    const keys = new Set(['art/' + from + '.png',
-      'art/' + from + '-alt.png', 'art/' + from + '-alt2.png', 'art/' + from + '-token.png',
-      'art/' + from + '-alm.png']);
-    /* Any suffixed art file, not just the two the editors write.
-       retargetArtPaths below rewrites 'art/{from}' before ANY '-' or '.',
-       so a stored path this loop failed to move was rewritten to a file
-       that had not moved: a legacy row pointing at 'art/vampire-good.png'
-       came out of a rename pointing at 'art/{new}-good.png', which does
-       not exist. Move whatever the row actually names. */
-    const alm = entry.almanacAlt && typeof entry.almanacAlt === 'object' ? entry.almanacAlt : {};
-    for (const k of ['art', 'artAlt', 'artAlt2', 'token', 'alm']) {
-      const raw = k === 'alm' ? alm.art : entry[k];
-      const v = typeof raw === 'string'
-        ? raw.replace(/^\/+/, '').replace(/^assets\//, '') : '';
-      if (v.startsWith('art/' + from + '.') || v.startsWith('art/' + from + '-')) keys.add(v);
-    }
-    for (const key of keys) {
-      if (await moveR2Object(env, key, key.replace('art/' + from, 'art/' + to))) artMoved = true;
-    }
-    entry.slug = to;
-    entry.page = 'c/' + to + '.html';
-    if (artMoved) retargetArtPaths(entry, from, to);
-    await env.DB.prepare('UPDATE characters SET data=? WHERE slug=?')
-      .bind(JSON.stringify(entry), to).run();
-  }
-
-  // Scripts list their roster by slug; collections keep manual include/exclude
-  // slug lists. Rewrite the ones that named this page, or it silently drops
-  // out of every script it was on.
-  await rewriteSlugRefs(env, from, to);
-  await rewriteProfilePins(env, from, to);
-
-  // Remember the old address. Renaming A->B->C leaves both A and B pointing
-  // at C rather than a chain, and a slug that is now a live page again can no
-  // longer be a redirect.
-  await ensureRedirectsTable(env);
-  await env.DB.prepare(
-    `INSERT INTO redirects (entity_type, from_slug, to_slug) VALUES ('character',?,?)
-     ON CONFLICT(entity_type, from_slug) DO UPDATE SET to_slug=excluded.to_slug`
-  ).bind(from, to).run();
-  await env.DB.prepare(
-    "UPDATE redirects SET to_slug=? WHERE entity_type='character' AND to_slug=?"
-  ).bind(to, from).run();
-  await env.DB.prepare(
-    "DELETE FROM redirects WHERE entity_type='character' AND from_slug=?"
-  ).bind(to).run();
-  return { artMoved };
-}
-
-// Rewrite a character slug wherever another page stores it as a reference.
-async function rewriteSlugRefs(env, from, to) {
-  const swap = list => {
-    if (!Array.isArray(list)) return { list, changed: false };
-    let changed = false;
-    const out = list.map(x => {
-      if (String(x) !== from) return x;
-      changed = true;
-      return to;
-    });
-    return { list: out, changed };
-  };
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT slug, data FROM scripts WHERE data LIKE ?"
-    ).bind('%"' + from + '"%').all();
-    for (const row of results || []) {
-      const d = parseData(row);
-      const r = swap(d.characters);
-      if (!r.changed) continue;
-      d.characters = r.list;
-      await env.DB.prepare('UPDATE scripts SET data=? WHERE slug=?')
-        .bind(JSON.stringify(d), row.slug).run();
-    }
-  } catch { /* leave scripts alone rather than fail the rename */ }
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT slug, data FROM collections WHERE data LIKE ?"
-    ).bind('%"' + from + '"%').all();
-    for (const row of results || []) {
-      const d = parseData(row);
-      let changed = false;
-      for (const k of ['include', 'exclude']) {
-        const r = swap(d[k]);
-        if (r.changed) { d[k] = r.list; changed = true; }
-      }
-      if (!changed) continue;
-      await env.DB.prepare('UPDATE collections SET data=? WHERE slug=?')
-        .bind(JSON.stringify(d), row.slug).run();
-    }
-  } catch { /* same */ }
-}
-
-// Pinned pages on a creator profile are {type, slug} pairs.
-async function rewriteProfilePins(env, from, to) {
-  try {
-    const { results } = await env.DB.prepare(
-      'SELECT id, profile_json FROM users WHERE profile_json LIKE ?'
-    ).bind('%"' + from + '"%').all();
-    for (const u of results || []) {
-      const extra = parseProfileExtra(u);
-      let changed = false;
-      for (const p of extra.pinned) {
-        if (p && p.type === 'character' && p.slug === from) { p.slug = to; changed = true; }
-      }
-      if (!changed) continue;
-      await env.DB.prepare('UPDATE users SET profile_json=? WHERE id=?')
-        .bind(packProfileExtra(extra), u.id).run();
-    }
-  } catch { /* pins are cosmetic; never fail a rename over them */ }
-}
-
 // ---- Curata inheritance ----
 // A Curata collection lends the status to every character in it: awarding
 // it to "Ravenswood Chronicle" marks all of Ravenswood's characters too, so
@@ -6631,6 +6735,11 @@ async function rewriteProfilePins(env, from, to) {
 // "Appears in" lookup was already reading that body. Concurrent callers share
 // one read; a failure answers null and is not memoised, so the next request
 // retries.
+// How a feed built while the collections could not be read is told apart: it
+// starts with a space (still valid JSON), so the mark travels with the text
+// and whatever is built from it knows not to keep it.
+const DEGRADED_FEED = ' ';
+const isDegradedFeed = body => typeof body === 'string' && body[0] === DEGRADED_FEED;
 let _pubCollMemo = null;   // { version, promise }
 function publishedCollectionData(env, version) {
   if (_pubCollMemo && _pubCollMemo.version === version) return _pubCollMemo.promise;
@@ -6779,7 +6888,7 @@ function parseData(row) {
 }
 
 // ---- shared validation for script/collection page fields ----
-// Caps text lengths, whitelists difficulty, constrains image paths to the
+// Caps text lengths, drops the retired difficulty, constrains image paths to the
 // scripts/ and collections/ R2 areas, and runs the theme through the shared
 // sanitizer (hex colors, preset fonts, own -bg image slot only).
 const PAGE_FIELD_CAPS = {
@@ -6831,12 +6940,69 @@ function sanitizeJinxEdits(o) {
   return (out.off || out.add) ? out : null;
 }
 
+/* Text over its limit is refused, with the field named. The sanitizers below
+   cut it to fit, which lost the end of somebody's writing with nothing to say
+   so (and left half a JSON file). They still cut, for the paths with nobody
+   there to ask: a rollback, an approved suggestion. `fields` is a list of
+   [field, what to call it, value, limit]; the answer is a 400 or null. */
+function overLimit(fields) {
+  for (const [field, label, v, max] of fields) {
+    const n = v == null ? 0 : String(v).length;
+    if (n > max) {
+      return jsonResponse({
+        error: 'The ' + label + ' is ' + n.toLocaleString('en-US') + ' characters long and can hold ' +
+          max.toLocaleString('en-US') + '. Nothing was saved. Shorten it and save again.',
+        field, max
+      }, { status: 400 });
+    }
+  }
+  return null;
+}
+const FIELD_CALLED = {
+  displayName: 'name', strategyGood: 'good strategy', strategyEvil: 'evil strategy', customJson: 'custom JSON', body: 'page text'
+};
+const capFields = (o, caps) => Object.keys(caps).map(k => [k, FIELD_CALLED[k] || k, o[k], caps[k]]);
+function boxFields(key, boxes) {
+  if (!Array.isArray(boxes)) return [];
+  return boxes.flatMap(b => {
+    const title = String((b && b.title) || '');
+    return [[key, 'title of a box', title, BOX_TITLE_MAX],
+            [key, title.trim() ? 'box "' + title.trim().slice(0, 40) + '"' : 'untitled box', b && b.content, BOX_TEXT_MAX]];
+  });
+}
+function infoFields(info) {
+  if (!info || typeof info !== 'object') return [];
+  return [['infobox', 'fact box title', info.title, 80]].concat((Array.isArray(info.rows) ? info.rows : []).flatMap(r =>
+    [['infobox', 'label of a fact box row', r && r.label, 60], ['infobox', 'text of a fact box row', r && r.value, 300]]));
+}
+function tooManyBoxes(boxes) {
+  return Array.isArray(boxes) && boxes.length > BOX_MAX
+    ? jsonResponse({ error: 'A page can have ' + BOX_MAX + ' boxes, and this one has ' + boxes.length + '. Nothing was saved.', field: 'boxes', max: BOX_MAX }, { status: 400 })
+    : null;
+}
+// A script's or collection's save, before sanitizePageFields sees it.
+function pageOverLimit(o) {
+  return overLimit([
+    ...capFields(o, PAGE_FIELD_CAPS),
+    ['customJson', 'custom JSON', o.customJson == null ? '' : String(o.customJson).trim(), PAGE_JSON_MAX],
+    ...boxFields('customBoxes', o.customBoxes),
+    ...(Array.isArray(o.bootlegger) ? o.bootlegger.map(r => ['bootlegger', 'longest bootlegger rule', String(r).trim(), 300]) : []),
+    ...(o.jinxEdits && Array.isArray(o.jinxEdits.add) ? o.jinxEdits.add.map(j => ['jinxEdits', 'longest jinx', j && j.text, 300]) : [])
+  ]) || tooManyBoxes(o.customBoxes);
+}
+
 function sanitizePageFields(o, themeBase) {
   for (const k of Object.keys(PAGE_FIELD_CAPS)) {
     if (o[k] != null) o[k] = String(o[k]).slice(0, PAGE_FIELD_CAPS[k]);
   }
-  if (o.difficulty != null && !['', 'beginner', 'intermediate', 'veteran'].includes(o.difficulty)) {
-    o.difficulty = '';
+  // Difficulty was replaced by the two complexity ratings below: a save
+  // drops it (old values stay in the page history).
+  delete o.difficulty;
+  // Storyteller / player complexity: 0 to 5 in halves, or no key at all.
+  for (const k of ['stComplexity', 'playerComplexity']) {
+    if (!(k in o)) continue;
+    const n = PageRender.complexityValue(o[k]);
+    if (n === null) delete o[k]; else o[k] = n;
   }
   for (const k of ['header', 'logo']) {
     if (o[k] != null && !(typeof o[k] === 'string' && (o[k] === '' || PAGE_IMG_RE.test(o[k])))) {
@@ -6865,22 +7031,15 @@ function sanitizePageFields(o, themeBase) {
 }
 
 // ---- how this script/collection writes the ids in its JSON export ----
-// The official schema's `id` is what every tool pairs characters by, and this
-// wiki has 166 names more than one page answers to, so an export qualifies
-// them: {name}_{creator}_{set} (Render.exportId). This is the owner's say over
-// that — the shape, plus their own text wrapped around it — stored on the
-// page's `data` and read by buildPageExport.
-//
-// The DEFAULT is stored as nothing: an object equal to the default is dropped
-// so a page nobody has touched keeps following the site's rule instead of
-// freezing today's answer into the row, exactly as `logoSize` does.
+// Render.exportId is the rule; this is the owner's say over it. The default is
+// stored as nothing, so an untouched page keeps following the site.
 function sanitizeExportIds(o) {
   if (!o || typeof o !== 'object') return null;
   const modes = Render.EXPORT_ID_MODES.map(m => m.key);
-  const mode = modes.includes(o.mode) ? o.mode : 'full';
+  const mode = modes.includes(o.mode) ? o.mode : 'short';
   const affix = Render.exportAffix;
   const out = { mode, prefix: affix(o.prefix), suffix: affix(o.suffix) };
-  if (out.mode === 'full' && !out.prefix && !out.suffix) return null;
+  if (out.mode === 'short' && !out.prefix && !out.suffix) return null;
   if (!out.prefix) delete out.prefix;
   if (!out.suffix) delete out.suffix;
   return out;
@@ -7087,29 +7246,6 @@ const CARD_DROP_FIELDS = new Set([
   'almanacAlt', 'iconByLabel'
 ]);
 
-// ---- owner_id -> username ----
-// The account that uploaded a page, which is the first half of the id its
-// characters export under (Render.exportId). It is a handful of hundreds of
-// rows against 1,600 characters, so it is one query memoised per isolate
-// against the content version — the same shape as curataCollections() — not a
-// join, and never a query per page.
-//
-// It is deliberately NOT the answer to "whose creator page is this": that is
-// resolveCreatorAccount(), which weighs published pages and admin aliases.
-// This is the plain owner column, because an id has to be stable and cheap.
-let _ownerNameCache = null;
-async function ownerNames(env) {
-  const version = await contentVersion(env);
-  if (_ownerNameCache && _ownerNameCache.version === version) return _ownerNameCache.map;
-  const map = {};
-  try {
-    const { results } = await env.DB.prepare('SELECT id, username FROM users').all();
-    for (const r of results || []) if (r && r.username) map[String(r.id)] = String(r.username);
-  } catch { /* no accounts table yet: every id falls back to the credit */ }
-  _ownerNameCache = { version, map };
-  return map;
-}
-
 // ---- the GRID feed: only what a card needs ----
 // `?fields=grid` is the third tier, for the pages that only ever DRAW
 // characters — All Characters, the team and tag pages, /favorites, the Script
@@ -7208,12 +7344,7 @@ async function buildPublicJSON(env, table, opts = {}) {
   // this one line is most of the frontend's share of nesting.
   // Scripts and collections read their PK too: a legacy blob without a
   // `slug` is stamped with it below, or the browse feed had no key for it.
-  const cols = (chars ? 'data, status, slug, url_slug, owner_id' : 'data, status, slug') + ', updated_at';
-  // The uploading account's handle, for the exported id. Half the wiki has no
-  // owner at all, and those rows fall back to the credit string inside
-  // Render.exportId — which for a bulk import is the only name they have.
-  // Started beside the row read: it is one memoised query.
-  const ownersRead = chars ? ownerNames(env).catch(() => ({})) : null;
+  const cols = (chars ? 'data, status, slug, url_slug' : 'data, status, slug') + ', updated_at';
   // Fail closed: a transient database error must not retry without the
   // published-only filter and expose drafts in a public, cached response.
   // The url_slug column is added (and the same query retried) only when the
@@ -7232,7 +7363,6 @@ async function buildPublicJSON(env, table, opts = {}) {
   const { results } = rowsRead;
   const type = table === 'characters' ? 'character'
     : table === 'collections' ? 'collection' : 'script';
-  const owners = ownersRead ? await ownersRead : {};
   const out = [];
   for (const r of results) {
     // One row whose blob is not valid JSON used to throw out of here and take
@@ -7256,10 +7386,6 @@ async function buildPublicJSON(env, table, opts = {}) {
     // reader's info box and onto its editing page — but the feed is a public
     // API, so dropping a field from it is a separate decision.
     delete d.editors;
-    if (chars) {
-      const who = r.owner_id == null ? '' : owners[String(r.owner_id)];
-      if (who) d.ownerName = who; else delete d.ownerName;
-    }
     // A script's or collection's kept JSON can be 100 KB, and only its own
     // page (read from the row) and /api/page-json show it.
     if (!chars) delete d.customJson;
@@ -7304,6 +7430,12 @@ async function buildPublicJSON(env, table, opts = {}) {
   // Characters pick up Curata from any Curata collection they belong to,
   // and an "Appears in" from any collection that lists them by hand.
   if (table === 'characters') {
+    // Read here first, twice if it has to be: the two passes below take a
+    // failed read as "no collections", and a feed built on that has lost
+    // every lent Curata mark. The caller is told, and does not keep it.
+    const collVersion = await contentVersion(env, ['collection']);
+    if (!(await publishedCollectionData(env, collVersion)) &&
+        !(await publishedCollectionData(env, collVersion)) && opts.flags) opts.flags.degraded = true;
     await applyCollectionCurata(env, out);
     await applyCollectionAppearsIn(env, out);
   }
@@ -7895,7 +8027,9 @@ async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
   const pending = (async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
-      body = JSON.stringify(await buildPublicJSON(env, table, { fields }));
+      const flags = {};
+      body = JSON.stringify(await buildPublicJSON(env, table, { fields, flags }));
+      if (flags.degraded) return DEGRADED_FEED + body;
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     _feedBodyCache.set(memoKey, { version, body });
@@ -7983,12 +8117,14 @@ const SUMMARIES = {
   // A collection with no characters yet is skipped, as on the homepage.
   'recent': {
     deps: ['character', 'collection', 'script'],
-    async build(env, ctx) {
-      const [chars, colls, scripts] = (await Promise.all([
+    async build(env, ctx, flags) {
+      const bodies = await Promise.all([
         cachedFeedBody(env, ctx, 'characters', 'grid'),
         cachedFeedBody(env, ctx, 'collections', 'browse'),
         cachedFeedBody(env, ctx, 'scripts', 'browse')
-      ])).map(b => JSON.parse(b));
+      ]);
+      if (bodies.some(isDegradedFeed)) flags.degraded = true;
+      const [chars, colls, scripts] = bodies.map(b => JSON.parse(b));
       const coll = collectionTiles(chars, colls).collections.pop(), sc = scripts[scripts.length - 1];
       return {
         characters: chars.slice(-RECENT_PAGE_CHARACTERS).reverse().map(recentCardHTML).join(''),
@@ -8022,7 +8158,9 @@ async function cachedSummary(env, ctx, request, name) {
     _summaryPending.set(key, (async () => {
       let body = await edgeCacheGet(key);
       if (body === null) {
-        body = JSON.stringify(await spec.build(env, ctx));
+        const flags = {};
+        body = JSON.stringify(await spec.build(env, ctx, flags));
+        if (flags.degraded) return body;
         edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
       }
       _summaryCache.set(name, { version, body });
@@ -8293,7 +8431,8 @@ async function cachedHome(env, ctx, request) {
         cachedFeedBody(env, ctx, 'collections', 'browse'),
         cachedFeedBody(env, ctx, 'scripts', 'browse')
       ]);
-      body = JSON.stringify(homeData(...bodies.map(JSON.parse), day));
+      body = JSON.stringify(homeData(...bodies.map(b => JSON.parse(b)), day));
+      if (bodies.some(isDegradedFeed)) return { body, degraded: true };
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     return _homeCache = { key, body, etag };
@@ -8347,9 +8486,9 @@ async function cachedHomePage(env, ctx, origin, version, day) {
     let html = await edgeCacheGet(key);
     if (html !== null) return (_homePageCache = { key, html }).html;
     const [home, [news, articles], template] = await Promise.all([
-      cachedHome(env, ctx).then(h => JSON.parse(h.body)), homeCards(env, ctx), homeTemplate(env, origin)]);
-    html = renderHomePage(template, home, { day, newsHTML: news.html, articlesHTML: articles.html });
-    if (!news.failed && !articles.failed) {
+      cachedHome(env, ctx), homeCards(env, ctx), homeTemplate(env, origin)]);
+    html = renderHomePage(template, JSON.parse(home.body), { day, newsHTML: news.html, articlesHTML: articles.html });
+    if (!home.degraded && !news.failed && !articles.failed) {
       edgeCachePut(ctx, key, html, INTERNAL_CACHE_CONTROL, 'text/html; charset=utf-8');
       _homePageCache = { key, html };
     }
@@ -9182,31 +9321,54 @@ async function loadJinxRows(env) {
 // declares with it, pointed back the other way. A mirrored entry carries
 // `mirrored` so the renderer can say which page stores (and so owns) it.
 // A pair both sides declare is shown once, and the character's own entry wins.
-function mergeMirroredJinxes(d, slug, jx) {
+function mergeMirroredJinxes(d, slug, jx, officialNames) {
   const own = Array.isArray(d.jinxes) ? d.jinxes.filter(j => j && (j.name || j.id || j.slug)) : [];
   const inbound = (jx.bySlug && jx.bySlug[slug]) || [];
   if (!inbound.length) return own;
 
   // What this page already points at, so a mutual jinx is not listed twice.
+  // Resolved the way the index resolves it: an imported jinx names the other
+  // page by a longer id than its slug or its name.
   const claimed = new Set();
   for (const j of own) {
-    const k = (j.slug && Render.normJinxId(j.slug)) ||
-      Render.normJinxId(j.id || Render.slugId(j.name || ''));
-    if (k) claimed.add(k);
+    const { target } = jinxEdgeTarget(j, d, jx.chars || {}, officialNames);
+    if (target) claimed.add(target.slug);
   }
 
   const out = own.slice();
   for (const e of inbound) {
     const other = jx.rows[e.from];
     if (!other) continue;
-    if (claimed.has(Render.normJinxId(other.slug)) ||
-        claimed.has(Render.normJinxId(other.name))) continue;
+    if (claimed.has(other.slug)) continue;
     out.push({
       slug: other.slug, name: other.name, align: e.align, text: e.text,
       mirrored: true, mirroredFrom: { slug: other.slug, name: other.name, page: other.page || '' }
     });
   }
   return out;
+}
+
+/* Which page a stored jinx entry on `host` points at, against the index's key
+   map: {key, target}, where target is null for an official character and for a
+   name nothing here answers to. The one lookup for building the index, for
+   spotting a pair both pages declare, and for finding the entry an edit is
+   about. The keys an entry names its target by, most specific first: the id
+   as written, then the name qualified by a set the host is filed under, then
+   the bare name (Render.jinxLookupKeys). An explicit slug from the picker
+   skips all of it. */
+function jinxEdgeTarget(j, host, byKey, officialNames) {
+  const picked = Render.normJinxId(j.slug || '');
+  if (picked && byKey[picked]) return { key: picked, target: byKey[picked] };
+  // An official character beats any page here that shares its name or id
+  // (resolveJinxTarget step 2): the edge points at no wiki page.
+  const official = Render.jinxOfficialId(j, officialNames);
+  if (official) return { key: official, target: null };
+  for (const k of Render.jinxLookupKeys(j, host)) {
+    if (byKey[k]) return { key: k, target: byKey[k] };
+  }
+  // Nothing on the wiki answers to it (a draft, a typo): what it was
+  // pointing at is still recorded.
+  return { key: Render.normJinxId(j.id || Render.slugId(j.name || '')), target: null };
 }
 
 // Pure, so it can be reasoned about (and tested) without a database.
@@ -9225,11 +9387,8 @@ function buildJinxIndex(chars, officialNames) {
     // versioned (immutable, edge-cached) thumbnail rather than a bare URL.
     v: c.v || '',
     creator: c.creator || '',
-    // Both halves of the id this character exports under (Render.exportId):
-    // a jinx has to name its target by the id that target actually writes.
-    ownerName: c.ownerName || '',
     // The id its own export carries, so a jinx naming it exports the same
-    // one (Render.jinxExportId). Only imports have one.
+    // one (Render.schemaJinxId). Only imports have one.
     ...(c.jsonId ? { jsonId: String(c.jsonId) } : {}),
     // The address. `slug` stays the identity, which is what edges and
     // the mirroring are keyed on; this is only ever used to build a link.
@@ -9243,25 +9402,7 @@ function buildJinxIndex(chars, officialNames) {
     if (!c || !c.slug || !Array.isArray(c.jinxes)) continue;
     for (const j of c.jinxes) {
       if (!j || !(j.name || j.id || j.slug)) continue;
-      // The keys this entry names its target by, most specific first: the id
-      // as written, then the name qualified by a set THIS character is filed
-      // under, then the bare name (Render.jinxLookupKeys). An explicit slug
-      // from the picker skips all of it.
-      const picked = Render.normJinxId(j.slug || '');
-      let key = picked && byKey[picked] ? picked : '';
-      // An official character beats any page here that shares its name or
-      // id (resolveJinxTarget step 2): the edge points at no wiki page.
-      const official = key ? '' : Render.jinxOfficialId(j, officialNames);
-      if (official) key = official;
-      else if (!key) {
-        for (const k of Render.jinxLookupKeys(j, c)) {
-          if (byKey[k]) { key = k; break; }
-        }
-      }
-      // Nothing on the wiki answers to it (an official character, a draft, a
-      // typo): the edge still records what it was pointing at.
-      if (!key) key = Render.normJinxId(j.id || Render.slugId(j.name || ''));
-      const target = official ? null : byKey[key];
+      const { key, target } = jinxEdgeTarget(j, c, byKey, officialNames);
       // A page jinxed with itself is a data slip, not a relationship.
       if (target && target.slug === c.slug) continue;
       const text = j.text || j.reason || '';
@@ -9307,7 +9448,11 @@ let _cardCharsCache = null;
 async function cachedCardChars(env, ctx) {
   const version = await contentVersion(env, FEED_DEPS.characters);
   if (_cardCharsCache && _cardCharsCache.version === version) return _cardCharsCache.rows;
-  const rows = JSON.parse(await cachedFeedBody(env, ctx, 'characters', 'card'));
+  const body = await cachedFeedBody(env, ctx, 'characters', 'card');
+  const rows = JSON.parse(body);
+  // `incomplete` is what charsBySlug says for the same thing: a page drawn
+  // from these is served and not kept.
+  if (isDegradedFeed(body)) { rows.incomplete = true; return rows; }
   _cardCharsCache = { version, rows };
   return rows;
 }
@@ -9383,15 +9528,12 @@ async function charsBySlug(env, slugs) {
   const wanted = [...new Set((slugs || []).map(String).filter(Boolean))];
   if (!wanted.length) return [];
   const curata = curataCollections(env).catch(() => []);
-  // The uploading account's handle, for the ids this roster exports under
-  // (Render.exportId). One memoised query, beside the roster read.
-  const ownersRead = ownerNames(env).catch(() => ({}));
   const chunks = [];
   for (let i = 0; i < wanted.length; i += 90) chunks.push(wanted.slice(i, i + 90));
   const readChunk = async chunk => {
     const marks = chunk.map(() => '?').join(',');
     const run = () => env.DB.prepare(
-      `SELECT data, status, slug, url_slug, owner_id, updated_at FROM characters
+      `SELECT data, status, slug, url_slug, updated_at FROM characters
         WHERE status='published' AND slug IN (${marks})`
     ).bind(...chunk).all();
     try {
@@ -9412,7 +9554,7 @@ async function charsBySlug(env, slugs) {
   };
   let incomplete = false;
   const out = [];
-  const [read, owners] = await Promise.all([Promise.all(chunks.map(readChunk)), ownersRead]);
+  const read = await Promise.all(chunks.map(readChunk));
   for (const results of read) {
     for (const r of results) {
       try {
@@ -9421,10 +9563,6 @@ async function charsBySlug(env, slugs) {
         d.page = 'c/' + charAddress(r);
         const v = rowVersion(r.updated_at);
         if (v) d.v = v; else delete d.v;
-        // The uploading account's handle, for the ids this roster exports
-        // under (Render.exportId). Derived from owner_id, never stored.
-        const who = r.owner_id == null ? '' : owners[String(r.owner_id)];
-        if (who) d.ownerName = who; else delete d.ownerName;
         // Classify.isCurata, as in buildPublicJSON: a creator's opt-out
         // drops the row's own flag, and the curataOptOut it still carries
         // stops applyCollectionCurata lending the mark back below.
@@ -9782,7 +9920,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   if (official) chars = chars.concat(official.filter(c => (d.characters || []).includes(c.slug)));
   // Anything that could only be half-loaded marks the page degraded: still
   // served, never put in the shared SSR cache (see DEGRADED_HEADER).
-  const degraded = !!roster.incomplete || !links || !Object.keys(officialNames).length ||
+  const degraded = !!roster.incomplete || !!wikiPages.failed || !links || !Object.keys(officialNames).length ||
     !!(needOfficial && (!official || !official.length || official.incomplete)) ||
     !setMarkRegistry(marks);
 
@@ -10228,8 +10366,8 @@ async function artRowStamp(env, key, prefer) {
       rows.find(r => p.updatedAt && r.updated_at === p.updatedAt) || rows[0];
     if (bySlug) return bySlug;
     return await env.DB.prepare(
-      `SELECT slug, updated_at FROM characters WHERE status IS NOT 'deleted' AND data LIKE ? LIMIT 1`
-    ).bind('%"' + key + '"%').first() || null;
+      `SELECT slug, updated_at FROM characters WHERE status IS NOT 'deleted' AND instr(data, ?) > 0 LIMIT 1`
+    ).bind('"' + key + '"').first() || null;
   } catch { return null; }
 }
 
@@ -10257,7 +10395,7 @@ async function touchArtRow(env, key) {
     let r = await env.DB.prepare(`UPDATE characters SET updated_at=datetime('now') WHERE slug IN (${slugs.map(() => '?').join(',')}) AND status IS NOT 'deleted'`).bind(...slugs).run();
     let n = (r && r.meta && r.meta.changes) || 0;
     if (!n) {
-      r = await env.DB.prepare(`UPDATE characters SET updated_at=datetime('now') WHERE status IS NOT 'deleted' AND data LIKE ?`).bind('%"' + key + '"%').run();
+      r = await env.DB.prepare(`UPDATE characters SET updated_at=datetime('now') WHERE status IS NOT 'deleted' AND instr(data, ?) > 0`).bind('"' + key + '"').run();
       n = (r && r.meta && r.meta.changes) || 0;
     }
     if (n) await bumpContentVersion(env, 'character');
@@ -10332,15 +10470,18 @@ function safeDecode(s) {
   try { return decodeURIComponent(s); } catch { return ''; }
 }
 
+// `once.again()` runs the read afresh, for ssrRoute's check before storing.
 function onceAsync(fn) {
   let p = null;
-  return () => {
+  const once = () => {
     if (!p) {
       p = (async () => fn())();
       p.catch(() => {});
     }
     return p;
   };
+  once.again = async () => fn();
+  return once;
 }
 
 /* ---- Server-Timing (diagnostics) ----
@@ -10410,9 +10551,9 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
   const headers = new Headers(request.headers);
   headers.delete('Cookie'); headers.delete('Authorization');
   const publicRequest = new Request(request, { headers });
-  let cacheReq = null;
+  let cacheReq = null, early = false;
   try {
-    if (prefetch && !contentVersionFresh()) prefetch();
+    if (prefetch && !contentVersionFresh()) { early = true; prefetch(); }
     const version = await contentVersion(env, SSR_DEPS[url.pathname.split('/')[1]]);
     cacheReq = new Request('https://ssr.internal' + url.pathname + '?v=' + encodeURIComponent(version) +
       '&o=' + encodeURIComponent(url.origin) + '&r=' + SSR_RENDER_V, { method: 'GET' });
@@ -10433,7 +10574,17 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
   if (cacheReq && publicPage && !res.headers.has('Set-Cookie') && !res.headers.has(DEGRADED_HEADER)) {
     try {
       const storedHeaders = new Headers(res.headers); storedHeaders.set('Cache-Control', SSR_EDGE_CACHE_CONTROL);
-      const put = caches.default.put(cacheReq, new Response(res.clone().body, { status: 200, headers: storedHeaders })).catch(() => {});
+      const copy = new Response(res.clone().body, { status: 200, headers: storedHeaders });
+      const put = (async () => {
+        // A row read beside the version can be older than it: a save landing
+        // between the two would store the old page under the new version for
+        // a week. Read it again and keep the page only if nothing moved.
+        if (early) {
+          const [was, now] = await Promise.all([prefetch(), prefetch.again()]);
+          if (JSON.stringify(was) !== JSON.stringify(now)) { copy.body?.cancel().catch(() => {}); return; }
+        }
+        await caches.default.put(cacheReq, copy);
+      })().catch(() => {});
       if (ctx) ctx.waitUntil(put);
     } catch { /* cache storage never blocks the response */ }
   }
@@ -10443,7 +10594,7 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
 // edge cache as the SSR pages, and the same no-store HTML response.
 const LIST_HELPERS = {
-  contentVersion, cachedFeedBody, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
+  contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
   htmlPage: html => htmlPage(html), cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
 };
 
@@ -10466,6 +10617,20 @@ const app = {
     // writes already have the same gate in the POST block.)
     if (path.startsWith('/api/admin/') && method !== 'POST' && !(await adminSession(env, request))) {
       return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+    }
+
+    // HEAD is GET with the body left off. Every page route below asks for GET,
+    // so a link checker sending HEAD was told a live page did not exist. It
+    // counts no view (bumpView skips a prefetch). /assets/ and /krita/ answer
+    // HEAD themselves, and the API is left alone: some of its GETs act.
+    if (method === 'HEAD' && !path.startsWith('/api/') && !path.startsWith('/assets/') && !isKritaPath(path)) {
+      const headers = new Headers(request.headers);
+      headers.set('Purpose', 'prefetch');
+      const res = await app.fetch(new Request(request.url, { method: 'GET', headers, redirect: 'manual' }), env, ctx);
+      // Not awaited: a body that is also on its way into the cache only
+      // finishes cancelling once that copy has been read.
+      if (res.body) res.body.cancel().catch(() => {});
+      return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
     }
 
     // ---------- DATA ENDPOINTS (replace static JSON files) ----------
@@ -10507,6 +10672,9 @@ const app = {
       // automatically rather than needing an explicit purge (cachedFeedBody
       // owns both layers; the stored copy carries the long INTERNAL ttl).
       const body = await cachedFeedBody(env, ctx, table, fields, version);
+      if (isDegradedFeed(body)) {
+        return withServerTiming(env, new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } }));
+      }
       return withServerTiming(env, new Response(body, {
         headers: {
           ...JSON_HEADERS,
@@ -10552,6 +10720,7 @@ const app = {
 
     if (method === 'GET' && path === '/api/home') {
       const home = await cachedHome(env, ctx, request);
+      if (home.degraded) return withServerTiming(env, new Response(home.body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } }));
       const headers = { ...JSON_HEADERS, ETag: home.etag, 'Cache-Control': FEED_CACHE_CONTROL };
       return withServerTiming(env, request.headers.get('If-None-Match') === home.etag
         ? new Response(null, { status: 304, headers })
@@ -10727,7 +10896,7 @@ const app = {
         ? onceAsync(() => env.DB.prepare('SELECT * FROM news WHERE slug=?').bind(newsSlug).first().catch(() => null))
         : null;
       return ssrRoute(env, ctx, request, url, async (request) => {
-        let slug = decodeURIComponent(path.slice(6));
+        let slug = safeDecode(path.slice(6));
         if (slug.endsWith('.html')) {
           slug = slug.slice(0, -5);
           return new Response(null, {
@@ -10926,7 +11095,7 @@ const app = {
         ? onceAsync(() => env.DB.prepare('SELECT * FROM pages WHERE slug=?').bind(pageSlug).first().catch(() => null))
         : null;
       return ssrRoute(env, ctx, request, url, async (request) => {
-        let slug = decodeURIComponent(path.slice(3));
+        let slug = safeDecode(path.slice(3));
         if (slug.endsWith('.html')) {
           slug = slug.slice(0, -5);
           return new Response(null, {
@@ -11117,7 +11286,7 @@ const app = {
       const loadChar = /^[a-z0-9-]+(\/[a-z0-9-]+)?$/i.test(charKey)
         ? onceAsync(() => resolveCharacterPath(env, charKey)) : null;
       return ssrRoute(env, ctx, request, url, async (request) => {
-        let slug = decodeURIComponent(path.slice(3));
+        let slug = safeDecode(path.slice(3));
         // clean URLs: the .html form permanently redirects to the extensionless one
         if (slug.endsWith('.html')) {
           slug = slug.slice(0, -5);
@@ -11179,21 +11348,15 @@ const app = {
             // memoised, so those passes need no read of their own). A failure
             // in the "Appears in" lookup keeps the client fallback.
             const ownLinks = wantsCharLinks(row.data);
-            const [setHref, icons, names, jx, ownLinkMap, , , marks, owners] = await Promise.all([
+            const [setHref, icons, names, jx, ownLinkMap, , , marks] = await Promise.all([
               appearsInHref(env, ctx, d.appearsIn).catch(() => undefined),
               officialIconMap(env, url.origin), officialNameMap(env, url.origin),
               jinxIndex(env, ctx, url.origin).catch(() => null),
               ownLinks ? cachedCharLinkMap(env, ctx) : null,
               curataCollections(env).catch(() => null),
               includeCollections(env).catch(() => null),
-              cachedMarkRegistry(env, ctx).catch(() => null),
-              row.owner_id != null ? ownerNames(env).catch(() => ({})) : null
+              cachedMarkRegistry(env, ctx).catch(() => null)
             ]);
-            // The uploading account's handle, for the id in this page's JSON
-            // box (Render.exportId). Derived from owner_id on every read, never
-            // stored — see ownerNames().
-            delete d.ownerName;
-            if (owners && owners[String(row.owner_id)]) d.ownerName = owners[String(row.owner_id)];
             // Same Curata inheritance the JSON feeds get, so the star on the
             // page agrees with the star in the grid it was clicked from.
             if (!d.curata) await applyCollectionCurata(env, [d]);
@@ -11211,7 +11374,7 @@ const app = {
             // Views are counted against the IDENTITY, so a page's history
             // survives every rename it ever has.
             if (!isDraft) ctx.waitUntil(bumpView(env, request, 'character', String(row.slug)));
-            if (jx) d.jinxes = mergeMirroredJinxes(d, String(row.slug), jx);
+            if (jx) d.jinxes = mergeMirroredJinxes(d, String(row.slug), jx, names);
             // A jinx another page declares is drawn here too, and its rule text
             // can carry a [[link]] this page's own text did not.
             // When the page's own text asked for the map, its answer stands —
@@ -11221,7 +11384,10 @@ const app = {
             // A registry that failed to load still renders (plain names, no
             // mirrored jinxes), but that page must not enter the shared cache.
             // `links` is null only when a map was needed and could not be read.
-            let degraded = !links || !jx || !Object.keys(names).length || !Object.keys(icons).length;
+            // So does one whose collections could not be read: it is missing
+            // its lent Curata mark and its "Appears in" line.
+            let degraded = !links || !jx || !Object.keys(names).length || !Object.keys(icons).length ||
+              !(await publishedCollectionData(env, await contentVersion(env, ['collection'])));
             // No suspension between shared registry assignment and rendering.
             if (!setMarkRegistry(marks)) degraded = true;
             Render.setOfficialIconUrls(icons);
@@ -11250,7 +11416,7 @@ const app = {
       const loadScript = /^[a-z0-9-]+$/i.test(scriptSlug)
         ? onceAsync(() => contentPageRow(env, 'script', scriptSlug)) : null;
       return ssrRoute(env, ctx, request, url, async (request) => {
-        let slug = decodeURIComponent(path.slice(3));
+        let slug = safeDecode(path.slice(3));
         if (slug.endsWith('.html')) {
           slug = slug.slice(0, -5);
           return new Response(null, {
@@ -11271,7 +11437,7 @@ const app = {
       const loadColl = collKey && !collKey.endsWith('.html')
         ? onceAsync(() => contentPageRow(env, 'collection', collKey)) : null;
       return ssrRoute(env, ctx, request, url, async (request) => {
-        let key = decodeURIComponent(path.slice('/collection/'.length));
+        let key = safeDecode(path.slice('/collection/'.length));
         if (key.endsWith('.html')) {
           key = key.slice(0, -5);
           return new Response(null, {
@@ -11367,11 +11533,7 @@ const app = {
           row = await env.DB.prepare(
             "SELECT slug, url_slug FROM characters WHERE status='published' ORDER BY RANDOM() LIMIT 1"
           ).first();
-        } catch {
-          row = await env.DB.prepare(
-            'SELECT slug FROM characters ORDER BY RANDOM() LIMIT 1'
-          ).first();
-        }
+        } catch { /* the list below, rather than a pick that could be a draft */ }
         if (row) row.page = 'c/' + charAddress(row);
       }
       const dest = row ? '/' + String(row.page || ('c/' + row.slug)).replace(/^\//, '') : '/all-characters';
@@ -11520,14 +11682,26 @@ const app = {
       // SQL only narrows (owner, or a credit that might name one of these);
       // keep() is the actual rule, because the name match has to be made in
       // JS to be right for an accented credit (see creditProbe).
-      function whereFor(nameCol) {
-        const clauses = [];
-        if (u) clauses.push('owner_id=?');
-        if (names.length) clauses.push(creditAnyProbeSQL(nameCol, names.length));
-        if (!clauses.length) return null;
-        return { sql: `(${clauses.join(' OR ')}) AND status IN ${statusIn}`,
-                 binds: [...(u ? [u.id] : []), ...names.map(creditProbe)] };
+      // Several queries when there are a great many names: D1 takes at most
+      // 100 bound values in one.
+      function wheresFor(nameCol) {
+        const out = [], probes = [...new Set(names.map(creditProbe))];
+        for (let i = 0; i === 0 || i < probes.length; i += 80) {
+          const some = probes.slice(i, i + 80), mine = i === 0 && u;
+          const clauses = [];
+          if (mine) clauses.push('owner_id=?');
+          if (some.length) clauses.push(creditAnyProbeSQL(nameCol, some.length));
+          if (clauses.length) {
+            out.push({ sql: `(${clauses.join(' OR ')}) AND status IN ${statusIn}`, binds: [...(mine ? [u.id] : []), ...some] });
+          }
+        }
+        return out;
       }
+      const newestFirst = lists => {
+        const seen = new Map();
+        for (const r of lists.flat()) if (!seen.has(r.slug)) seen.set(r.slug, r);
+        return [...seen.values()].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+      };
       function keep(r) {
         if (u && Number(r.owner_id) === Number(u.id) && !Number(r.dis) &&
             !creditHas(r.c, disowned)) return true;
@@ -11548,14 +11722,13 @@ const app = {
       // put the creator's drafts on their public page for half an hour.
       let degraded = false;
       async function pagesFrom(table, nameCol) {
-        const w = whereFor(nameCol);
-        if (!w) return [];
         try {
-          const { results } = await env.DB.prepare(
-            `SELECT slug, data, status, owner_id, ${nameCol} AS c, ${CREDIT_UNLINKED_SQL} AS dis
+          if (table === 'characters') await ensureUrlSlugColumn(env);
+          const lists = await Promise.all(wheresFor(nameCol).map(async w => (await env.DB.prepare(
+            `SELECT slug, data, status, owner_id, updated_at, ${table === 'characters' ? 'url_slug, ' : ''}${nameCol} AS c, ${CREDIT_UNLINKED_SQL} AS dis
                FROM ${table} WHERE ${w.sql} ORDER BY updated_at DESC`
-          ).bind(...w.binds).all();
-          return (results || []).filter(r => keep(r) && draftOk(r));
+          ).bind(...w.binds).all()).results || []));
+          return (lists.length > 1 ? newestFirst(lists) : lists.flat()).filter(r => keep(r) && draftOk(r));
         } catch { degraded = true; return []; }
       }
 
@@ -11568,7 +11741,7 @@ const app = {
       let collRows = [];
       try {
         const { results } = await env.DB.prepare(
-          `SELECT slug, data, status, owner_id FROM collections WHERE status IN ${statusIn}`
+          `SELECT slug, data, status, owner_id, updated_at FROM collections WHERE status IN ${statusIn}`
         ).all();
         collRows = (results || []).filter(r => {
           if (!draftOk(r)) return false;
@@ -11594,8 +11767,14 @@ const app = {
         const o = {
           slug, name: d.name || d.displayName || slug,
           status,
-          page: typeof d.page === 'string' ? d.page.replace(/\.html$/, '') : undefined
+          // The address from its own column, as in the feeds: the `page` in
+          // the data is whatever an editor wrote there years ago.
+          page: type === 'character' ? 'c/' + charAddress(row)
+            : typeof d.page === 'string' ? d.page.replace(/\.html$/, '') : undefined
         };
+        // The row's version, so its pictures are the long-cached ones.
+        const v = rowVersion(row.updated_at);
+        if (v) o.v = v;
         if (type === 'character') {
           o.team = d.team || '';
           o.ability = d.ability || '';
@@ -11674,18 +11853,14 @@ const app = {
       let pages = [];
       try {
         await ensurePagesTable(env);
-        const where = [];
-        const binds = [];
-        if (u) { where.push('owner_id=?'); binds.push(u.id); }
-        if (names.length) { where.push(creditAnyProbeSQL('author', names.length)); binds.push(...names.map(creditProbe)); }
-        if (where.length) {
-          const { results } = await env.DB.prepare(
-            `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
-             WHERE (${where.join(' OR ')}) AND status='published'
-             ORDER BY updated_at DESC`
-          ).bind(...binds).all();
+        const lists = await Promise.all(wheresFor('author').map(async w => (await env.DB.prepare(
+          `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
+           WHERE ${w.sql} AND status='published'
+           ORDER BY updated_at DESC`
+        ).bind(...w.binds).all()).results || []));
+        if (lists.length) {
           const admins = await adminUserIds(env);
-          for (const r of results || []) {
+          for (const r of newestFirst(lists)) {
             if (pages.length >= 200) break;
             // Owned by this account, or credited to one of its names — and an
             // article credited by somebody else's hand is not proof of that
@@ -11824,7 +11999,12 @@ const app = {
       // already keyed by contentVersion, so the response can be too.
       // `i2`: the node icons moved to thumbnails — a browser holding the old
       // body under the old tag must not be told it is still current.
-      const etag = `W/"jinxes-v${await contentVersion(env)}-i2"`;
+      // BUILD_ID: the official names, icons and jinxes come from files a
+      // deploy can change. A map drawn without them is served, not kept.
+      if (!officialIds.size || !Object.keys(officialNames).length) {
+        return new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } });
+      }
+      const etag = `W/"jinxes-v${await contentVersion(env)}-i2-${BUILD_ID}"`;
       if ((request.headers.get('If-None-Match') || '') === etag) {
         return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL } });
       }
@@ -12149,7 +12329,10 @@ const app = {
       let unreadMessages = 0;
       const [unread, prefs] = await Promise.all([
         env.DB.prepare(
-          'SELECT COUNT(*) AS n FROM dms WHERE recipient_id=? AND read_at IS NULL AND recipient_deleted=0'
+          // A message from an account that is gone has no conversation to
+          // open, so counting it left a flag nobody could clear.
+          `SELECT COUNT(*) AS n FROM dms WHERE recipient_id=? AND read_at IS NULL AND recipient_deleted=0
+             AND sender_id IN (SELECT id FROM users)`
         ).bind(sess.userId).first().catch(() => null),
         env.DB.prepare('SELECT profile_json FROM users WHERE id=?').bind(sess.userId).first().catch(() => null)
       ]);
@@ -12406,17 +12589,21 @@ const app = {
       } else {
         try {
           const { results } = await env.DB.prepare(
-            `SELECT slug FROM ${t.table} WHERE slug=? OR slug LIKE ?`
-          ).bind(stem, stem + '-%').all();
+            `SELECT slug FROM ${t.table} WHERE slug=? OR ${NUMBERED_SQL('slug')}`
+          ).bind(stem, ...numberedRange(stem)).all();
           used = new Set((results || []).map(r => String(r.slug)));
-        } catch { used = new Set(); }
+        } catch { return jsonResponse({ error: SLUG_CHECK_FAILED }, { status: 503 }); }
         if (CUSTOM_URL_TABLES[type]) {
           try {
             const { results } = await env.DB.prepare(
-              `SELECT custom_url FROM ${t.table} WHERE custom_url=? OR custom_url LIKE ?`
-            ).bind(stem, stem + '-%').all();
+              `SELECT custom_url FROM ${t.table} WHERE custom_url=? OR ${NUMBERED_SQL('custom_url')}`
+            ).bind(stem, ...numberedRange(stem)).all();
             for (const r of results || []) used.add(String(r.custom_url));
-          } catch { /* nobody has a custom URL yet */ }
+          } catch (e) {
+            // Nobody has a custom URL yet, or the read failed: only the first
+            // means "nothing is taken".
+            if (!isMissingSchema(e)) return jsonResponse({ error: SLUG_CHECK_FAILED }, { status: 503 });
+          }
         }
       }
       if (type === 'character') {
@@ -12424,17 +12611,21 @@ const app = {
         // (identityParked), so the ladder never offers one the save refuses.
         try {
           const { results } = await env.DB.prepare(
-            "SELECT url_slug FROM characters WHERE (url_slug=? OR url_slug LIKE ?) AND status<>'deleted'"
-          ).bind(stem, stem + '-%').all();
+            `SELECT url_slug FROM characters WHERE (url_slug=? OR ${NUMBERED_SQL('url_slug')}) AND status<>'deleted'`
+          ).bind(stem, ...numberedRange(stem)).all();
           for (const r of results || []) used.add(String(r.url_slug));
-        } catch { /* no address column yet */ }
+        } catch (e) {
+          if (!isMissingSchema(e)) return jsonResponse({ error: SLUG_CHECK_FAILED }, { status: 503 });
+        }
       }
       try {
         const { results } = await env.DB.prepare(
-          'SELECT from_slug FROM redirects WHERE entity_type=? AND (from_slug=? OR from_slug LIKE ?)'
-        ).bind(type, stem, stem + '-%').all();
+          `SELECT from_slug FROM redirects WHERE entity_type=? AND (from_slug=? OR ${NUMBERED_SQL('from_slug')})`
+        ).bind(type, stem, ...numberedRange(stem)).all();
         for (const r of results || []) used.add(String(r.from_slug));
-      } catch { /* nothing has ever been renamed */ }
+      } catch (e) {
+        if (!isMissingSchema(e)) return jsonResponse({ error: SLUG_CHECK_FAILED }, { status: 503 });
+      }
       used.add(base);
       for (const s of avoid) used.add(s);
       // Disambiguation ladder, in order:
@@ -12814,7 +13005,7 @@ const app = {
           return redirectResponse(url.origin + '/account?error=' + encodeURIComponent('That Discord account is already linked to a different wiki account.'));
         }
         await env.DB.prepare(
-          `UPDATE users SET discord_id=?, discord_username=?, avatar_url=COALESCE(avatar_url, ?) WHERE id=?`
+          `UPDATE users SET discord_id=?, discord_username=?, avatar_url=${DISCORD_AVATAR_SQL} WHERE id=?`
         ).bind(discordId, du.username || discordName, avatarUrl, linkUserId).run();
         return redirectResponse(url.origin + '/account?linked=1');
       }
@@ -12824,7 +13015,7 @@ const app = {
       if (byDiscord) {
         if (byDiscord.banned) return loginErrorRedirect(url.origin, 'This account has been suspended.');
         await env.DB.prepare(
-          `UPDATE users SET discord_username=?, avatar_url=COALESCE(avatar_url, ?), last_login=datetime('now') WHERE id=?`
+          `UPDATE users SET discord_username=?, avatar_url=${DISCORD_AVATAR_SQL}, last_login=datetime('now') WHERE id=?`
         ).bind(du.username || discordName, avatarUrl, byDiscord.id).run();
         const t = await createSession(env, byDiscord.id, !!byDiscord.is_admin);
         if (!t) return loginErrorRedirect(url.origin, SESSION_DOWN_MSG);
@@ -12848,7 +13039,7 @@ const app = {
             return loginErrorRedirect(url.origin, 'The wiki account with your Discord email is already linked to a different Discord account. Log in with that Discord or your password; you can change the linked Discord from your account page.');
           }
           await env.DB.prepare(
-            `UPDATE users SET discord_id=?, discord_username=?, avatar_url=COALESCE(avatar_url, ?), last_login=datetime('now') WHERE id=?`
+            `UPDATE users SET discord_id=?, discord_username=?, avatar_url=${DISCORD_AVATAR_SQL}, last_login=datetime('now') WHERE id=?`
           ).bind(discordId, du.username || discordName, avatarUrl, byEmail.id).run();
           const t = await createSession(env, byEmail.id, !!byEmail.is_admin);
           // The Discord link is saved either way, so a retry logs straight in.
@@ -13160,16 +13351,7 @@ const app = {
       // act on it.
       if (!owns) delete pageData.editors;
       if (!editable) delete pageData._draftNote;
-      /* The uploading account's handle and the page's address, so the
-         editor's live preview writes the id the published page will
-         (Render.exportId reads both). Derived on read, never stored — the
-         save handler strips whatever a client sends back. */
       if (type === 'character') {
-        delete pageData.ownerName;
-        if (row.owner_id != null) {
-          const who = (await ownerNames(env).catch(() => ({})))[String(row.owner_id)];
-          if (who) pageData.ownerName = who;
-        }
         // The address off the ROW, never the stored `page` — same rule as
         // buildPublicJSON: what an editor wrote there years ago is not where
         // the page lives now, and the address is what says which set the id
@@ -14879,6 +15061,7 @@ const app = {
           await run("UPDATE comments SET status='removed' WHERE user_id=? AND status='visible'", id);
         }
         await run('DELETE FROM favorites WHERE user_id=?', id);
+        await run('DELETE FROM fav_lists WHERE user_id=?', id).catch(() => {});
         await run('DELETE FROM script_library WHERE user_id=?', id);
         // The logos and backgrounds uploaded for those scripts go with them.
         try {
@@ -15612,9 +15795,15 @@ const app = {
           if (b.page) {
             const p = b.page, out = {};
             // Above the title, the line under it, and smaller type under that.
-            for (const [k, max] of [['synopsis', 4000], ['intro', 600], ['overview', 8000], ['credits', 8000]]) {
-              const v = String(p[k] || '').trim().slice(0, max);
-              if (v) out[k] = v;
+            // Left out, a piece shows the gallery's original text; sent empty,
+            // it shows nothing. Credits have no original, so empty is absent.
+            const TEXT = [['synopsis', 4000], ['intro', 600], ['overview', 8000], ['credits', 8000]];
+            const long = overLimit(TEXT.map(([k, max]) => [k, k, p[k], max]));
+            if (long) return long;
+            for (const [k] of TEXT) {
+              if (typeof p[k] !== 'string') continue;
+              const v = p[k].trim();
+              if (v || k !== 'credits') out[k] = v;
             }
             const theme = PageRender.sanitizeTheme(p.theme, galleryPageBase(g));
             if (theme) out.theme = theme;
@@ -16127,13 +16316,15 @@ const app = {
         // `let`, not `const`: the tags-only branch below replaces the posted
         // page with the stored one, and esbuild refuses a const reassignment
         // at build time (which is what failed the Cloudflare deploy).
-        let c = await request.json();
-        if (!c || typeof c !== 'object' || !c.slug || !c.team)
+        let c = await readPost(request);
+        if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
+        if (typeof c !== 'object' || !c.slug || !c.team)
           return jsonResponse({ error: 'Missing required fields' }, { status: 400 });
         // What "Suggest tags" offered before this save (tag-suggest.js). Never
         // stored on the page: recorded beside it once the save has gone through.
         const tagLog = c._tagSuggest;
         delete c._tagSuggest;
+        characterShape(c);
         /* A DRAFT may be saved with no name, no ability and no icon: somebody
            half-way through an idea should be able to put it away and come back
            to it. Publishing still needs all three (Classify.missingForPublish
@@ -16297,6 +16488,16 @@ const app = {
           }
           if (stored.customJson) c.customJson = stored.customJson; else delete c.customJson;
         }
+        if (existing && perm !== 'owner' && String(c.appearsIn || '') !== String(stored.appearsIn || '')) {
+          // "Appears in" can put the page on a set of its owner's, or take it
+          // off one, and a set's "Who can edit" choice is the one in force on
+          // its pages (governingParent). So that much of it is the owner's.
+          const was = await governingParent(env, existing, stored);
+          const now = await governingParent(env, existing, { ...stored, appearsIn: c.appearsIn });
+          if ((was && was.type + '/' + was.slug) !== (now && now.type + '/' + now.slug)) {
+            if (stored.appearsIn) c.appearsIn = stored.appearsIn; else delete c.appearsIn;
+          }
+        }
         /* Who the tags came from — the switch on the tags-open default (see
            defaultTagsOpen). Tags a guest supplied are marked so they do not
            close the page behind them; any save by the owner clears the mark,
@@ -16387,11 +16588,6 @@ const app = {
         // Nor may its classification: that is derived too (see classify.js).
         delete c.appearsInFrom;
         delete c.classification;
-        // Same for the uploading account's handle: it is read off owner_id on
-        // every read (see ownerNames), so a stored copy could only ever be a
-        // stale one — and a forged one would put somebody else's name in this
-        // page's exported id.
-        delete c.ownerName;
         // An incomplete character cannot go live: it needs a name, an icon,
         // an ability and tags. Publishing attempts are saved as drafts
         // instead so nothing is lost — the editor shows what is missing.
@@ -16543,7 +16739,24 @@ const app = {
           }
           return jsonResponse({ error: 'No such page' }, { status: 404 });
         }
-        if (on) {
+        // `list` moves the page onto one of the reader's lists (0 = Favorites);
+        // without it a save keeps whatever list the page is already on.
+        let list = null;
+        if (on && b.list != null) {
+          list = Number(b.list);
+          if (!Number.isInteger(list) || list < 0) return jsonResponse({ error: 'Unknown list' }, { status: 400 });
+          if (list) {
+            const own = await env.DB.prepare('SELECT id FROM fav_lists WHERE id=? AND user_id=?')
+              .bind(list, sess.userId).first().catch(() => null);
+            if (!own) return jsonResponse({ error: 'That list no longer exists.' }, { status: 404 });
+          }
+        }
+        if (on && list !== null) {
+          await env.DB.prepare(
+            `INSERT INTO favorites (user_id, entity_type, slug, list_id) VALUES (?,?,?,?)
+             ON CONFLICT(user_id, entity_type, slug) DO UPDATE SET list_id=excluded.list_id`
+          ).bind(sess.userId, b.type, target.slug, list).run();
+        } else if (on) {
           await env.DB.prepare(
             'INSERT OR IGNORE INTO favorites (user_id, entity_type, slug) VALUES (?,?,?)'
           ).bind(sess.userId, b.type, target.slug).run();
@@ -16551,7 +16764,50 @@ const app = {
           await env.DB.prepare('DELETE FROM favorites WHERE user_id=? AND entity_type=? AND slug=?')
             .bind(sess.userId, b.type, target.slug).run();
         }
-        return jsonResponse({ ok: true, on, type: b.type, slug: target.slug, key: target.key, name: target.name });
+        if (on && list === null) {
+          const r = await env.DB.prepare('SELECT list_id FROM favorites WHERE user_id=? AND entity_type=? AND slug=?')
+            .bind(sess.userId, b.type, target.slug).first().catch(() => null);
+          list = r ? Number(r.list_id) || 0 : 0;
+        }
+        return jsonResponse({ ok: true, on, list: on ? list : null, type: b.type, slug: target.slug, key: target.key, name: target.name });
+      }
+
+      /* A reader's own lists: make one, rename it, delete it. Favorites (id 0)
+         is not a row and can be none of those. Deleting a list takes the
+         pages on it off with it. */
+      if (path === '/api/favorite-lists') {
+        if (await rateLimited(env, request, 'fav', 300, 3600, { sess })) {
+          return tooManyResponse('Too many favorite changes in the last hour. Try again later.', 3600);
+        }
+        const b = await request.json().catch(() => null) || {};
+        await ensureFavoritesTable(env);
+        const action = String(b.action || '');
+        if (action === 'create') {
+          const name = favListName(b.name);
+          if (!name) return jsonResponse({ error: 'Give the list a name.' }, { status: 400 });
+          const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM fav_lists WHERE user_id=?').bind(sess.userId).first();
+          if (Number(n && n.n) >= FAV_LISTS_MAX) {
+            return jsonResponse({ error: 'You have ' + FAV_LISTS_MAX + ' lists already. Delete one first.' }, { status: 400 });
+          }
+          const res = await env.DB.prepare('INSERT INTO fav_lists (user_id, name) VALUES (?,?)').bind(sess.userId, name).run();
+          return jsonResponse({ ok: true, list: { id: Number(res.meta.last_row_id), name } });
+        }
+        const id = Number(b.id);
+        if (!Number.isInteger(id) || id <= 0) return jsonResponse({ error: 'Favorites cannot be changed.' }, { status: 400 });
+        const row = await env.DB.prepare('SELECT id FROM fav_lists WHERE id=? AND user_id=?').bind(id, sess.userId).first();
+        if (!row) return jsonResponse({ error: 'No such list' }, { status: 404 });
+        if (action === 'rename') {
+          const name = favListName(b.name);
+          if (!name) return jsonResponse({ error: 'Give the list a name.' }, { status: 400 });
+          await env.DB.prepare('UPDATE fav_lists SET name=? WHERE id=?').bind(name, id).run();
+          return jsonResponse({ ok: true, list: { id, name } });
+        }
+        if (action === 'delete') {
+          await env.DB.prepare('DELETE FROM favorites WHERE user_id=? AND list_id=?').bind(sess.userId, id).run();
+          await env.DB.prepare('DELETE FROM fav_lists WHERE id=?').bind(id).run();
+          return jsonResponse({ ok: true, deleted: id });
+        }
+        return jsonResponse({ error: 'Unknown action' }, { status: 400 });
       }
 
       /* ---- My Scripts: {put: [...], remove: [ids]} ----
@@ -16760,13 +17016,22 @@ const app = {
 
         const d = parseData(row);
         const list = Array.isArray(d.jinxes) ? d.jinxes.slice() : [];
-        // Match on whichever key identifies the target, so editing and
-        // removing find the same entry adding created.
+        // The entry this edit is about, found the way /jinxes found it. A page
+        // here and an official character can share a name, so the kind has to
+        // match as well as the key.
         const wanted = Render.normJinxId(target.slug || target.id);
+        const names = await officialNameMap(env, url.origin).catch(() => ({}));
+        const jx = await jinxIndex(env, ctx, url.origin).catch(() => null);
+        const host = { ...d, slug: row.slug, page: 'c/' + charAddress(row) };
         const at = list.findIndex(j => {
-          const k = (j.slug && Render.normJinxId(j.slug)) ||
-            Render.normJinxId(j.id || Render.slugId(j.name || ''));
-          return k === wanted;
+          if (!j) return false;
+          const key = Render.normJinxId(j.slug || j.id || Render.slugId(j.name || ''));
+          const official = j.slug ? '' : Render.jinxOfficialId(j, names);
+          if (!target.slug) return !j.slug && (official ? Render.normJinxId(official) === wanted : key === wanted);
+          if (official) return false;
+          if (key === wanted) return true;
+          const hit = jx ? jinxEdgeTarget(j, host, jx.chars || {}, names).target : null;
+          return !!hit && hit.slug === target.slug;
         });
 
         if (b.remove) {
@@ -16801,9 +17066,14 @@ const app = {
           const limited = await writeLimited(env, request, sess, 'collection');
           if (limited) return limited;
         }
-        const c = await request.json();
-        if (!c || (!c.slug && !c.id && !c.displayName)) {
+        const c = await readPost(request);
+        if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
+        if (!c.slug && !c.id && !c.displayName) {
           return jsonResponse({ error: 'Missing collection name' }, { status: 400 });
+        }
+        {
+          const long = pageOverLimit(c);
+          if (long) return long;
         }
         // Resolve the row this write targets: PK slug first, then kebab id
         // (legacy rows have display-string PK slugs, e.g. "The Academy").
@@ -16938,6 +17208,7 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: pkSlug, id: c.id, status,
+                              updatedAt: await savedAt(env, 'collections', pkSlug),
                               customUrl: urlDone.ok ? (c.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (c.editors || []) : undefined, editorsUnknown });
       }
@@ -16947,10 +17218,15 @@ const app = {
           const limited = await writeLimited(env, request, sess, 'script');
           if (limited) return limited;
         }
-        const s = await request.json();
-        if (!s || !s.slug) return jsonResponse({ error: 'Could not build a URL from that name.' }, { status: 400 });
+        const s = await readPost(request);
+        if (!s) return jsonResponse({ error: BAD_POST }, { status: 400 });
+        if (!s.slug) return jsonResponse({ error: 'Could not build a URL from that name.' }, { status: 400 });
         if (!/^[a-z0-9-]{1,80}$/.test(String(s.slug))) {
           return jsonResponse({ error: 'Invalid script URL.' }, { status: 400 });
+        }
+        {
+          const long = pageOverLimit(s);
+          if (long) return long;
         }
         let existing;
         try { existing = await getEntityRow(env, 'script', s.slug, { strict: true }); }
@@ -17059,6 +17335,7 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: s.slug, status,
+                              updatedAt: await savedAt(env, 'scripts', s.slug),
                               customUrl: urlDone.ok ? (s.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (s.editors || []) : undefined, editorsUnknown });
       }
@@ -17073,7 +17350,8 @@ const app = {
           if (limited) return limited;
         }
         await ensurePagesTable(env);
-        const b = await request.json().catch(() => ({}));
+        const b = await readPost(request);
+        if (!b) return jsonResponse({ error: BAD_POST }, { status: 400 });
         const kebab = s => String(s || '').toLowerCase().normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '').slice(0, 70);
@@ -17106,15 +17384,21 @@ const app = {
           return jsonResponse({ ok: true, deleted: row.slug });
         }
 
-        const title = String(b.title || '').trim().slice(0, 160);
+        const title = String(b.title || '').trim();
         if (!title) return jsonResponse({ error: 'Give the page a title.' }, { status: 400 });
         if (!String(b.body || '').trim()) {
           return jsonResponse({ error: 'Write something in the page body first.' }, { status: 400 });
         }
+        {
+          const long = overLimit([...capFields({ ...b, title, body: String(b.body).replace(/\r\n/g, '\n') }, WIKI_FIELD_CAPS),
+            ...boxFields('boxes', b.boxes), ...infoFields(b.infobox)]) || tooManyBoxes(b.boxes);
+          if (long) return long;
+        }
 
-        const existing = b.slug
-          ? await env.DB.prepare('SELECT * FROM pages WHERE slug=?').bind(String(b.slug)).first().catch(() => null)
-          : null;
+        let existing = null;
+        try {
+          if (b.slug) existing = await env.DB.prepare('SELECT * FROM pages WHERE slug=?').bind(String(b.slug)).first();
+        } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         if (b.slug && !existing) return jsonResponse({ error: 'That page no longer exists.' }, { status: 404 });
         // The parent never changes once a page is created — its URL and the
         // link back to it would both break.
@@ -17140,6 +17424,10 @@ const app = {
         if (!sess.isAdmin && parent.type !== ARTICLE_PARENT && await isProtected(env, parent.type, parent.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
+        {
+          const conflict = checkEditConflict(existing, b);
+          if (conflict) return conflict;
+        }
 
         // Slug is derived from the title once, then frozen so links keep
         // working. A clash with someone else's page gets a numeric suffix.
@@ -17148,15 +17436,16 @@ const app = {
         if (!existing) {
           // Somebody's custom address is as taken as a slug: the slug would
           // answer first and swallow every link to that page.
-          const taken = async s => !!(await env.DB.prepare('SELECT 1 FROM pages WHERE slug=?')
-            .bind(s).first().catch(() => null)) || !!(await rowByCustomUrl(env, 'wikipage', s));
+          const taken = async s => !!(await env.DB.prepare('SELECT 1 FROM pages WHERE slug=?').bind(s).first()) ||
+            !!(await rowByCustomUrl(env, 'wikipage', s));
           let candidate = slug;
-          for (let i = 2; i < 60 && await taken(candidate); i++) candidate = slug + '-' + i;
-          // The upsert below would overwrite an existing page, so never save
-          // onto a slug that is still taken — ask for a different title first.
-          if (await taken(candidate)) {
-            return jsonResponse({ error: 'Too many pages already use that title. Give this one a different name.' }, { status: 409 });
-          }
+          try {
+            for (let i = 2; i < 60 && await taken(candidate); i++) candidate = slug + '-' + i;
+            // Never onto a slug that is still taken: ask for another title.
+            if (await taken(candidate)) {
+              return jsonResponse({ error: 'Too many pages already use that title. Give this one a different name.' }, { status: 409 });
+            }
+          } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
           slug = candidate;
         }
 
@@ -17192,15 +17481,19 @@ const app = {
           existing ? existing.owner_id : (access === 'owner' ? sess.userId : parent.ownerId));
         if (urlChange.error) return jsonResponse({ error: urlChange.error }, { status: urlChange.status });
         if (existing) await saveRevision(env, sess, 'wikipage', existing);
-        await env.DB.prepare(
+        // A create never lands on a row it did not load (see /api/character).
+        const written = await env.DB.prepare(
           `INSERT INTO pages (slug,title,parent_type,parent_slug,author,owner_id,data,status,created_at,updated_at)
            VALUES (?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))
-           ON CONFLICT(slug) DO UPDATE SET
+           ON CONFLICT(slug) DO ` + (existing ? `UPDATE SET
              title=excluded.title, author=excluded.author, data=excluded.data,
-             status=excluded.status, updated_at=datetime('now')`
+             status=excluded.status, updated_at=datetime('now')` : 'NOTHING')
         ).bind(slug, title, parent.type, parent.slug, page.author || null,
                existing ? existing.owner_id : (access === 'owner' ? sess.userId : parent.ownerId),
                JSON.stringify(page), status).run();
+        if (!existing && !(written && written.meta && written.meta.changes)) {
+          return jsonResponse({ error: 'Another page took that address a moment ago. Save again and this one gets its own.' }, { status: 409 });
+        }
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'pages', slug);
         const urlDone = await commitCustomUrl(env, 'wikipage', slug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'wikipage', slug, title);
@@ -17213,7 +17506,7 @@ const app = {
           }));
         }
         return jsonResponse({
-          ok: true, slug, status,
+          ok: true, slug, status, updatedAt: await savedAt(env, 'pages', slug),
           customUrl: urlDone.ok ? (page.customUrl || '') : '', customUrlError: urlDone.error,
           parentType: parent.type, parentKey: parent.key, parentName: parent.name
         });
@@ -17328,6 +17621,8 @@ const app = {
         delete data._deleted;
         await env.DB.prepare(`UPDATE ${t.table} SET status=?, data=?, updated_at=datetime('now') WHERE slug=?`)
           .bind(status, JSON.stringify(data), row.slug).run();
+        // Its address may have gone to another page while it was deleted.
+        if (type === 'character') await refreshCharAddress(env, row.slug, data, row.owner_id, row);
         await logActivity(env, sess, 'restore', type, row.slug, row.name);
         return jsonResponse({ ok: true, slug: row.slug, status });
       }
@@ -17366,6 +17661,8 @@ const app = {
             for (const p of results || []) {
               await env.DB.prepare('DELETE FROM pages WHERE slug=?').bind(p.slug).run();
               await dropPageRefs(env, 'wikipage', p.slug);
+              await env.DB.prepare("DELETE FROM redirects WHERE entity_type='wikipage' AND to_slug=?")
+                .bind(p.slug).run().catch(() => {});
               await unfeatureArticle(env, p.slug);
               pagesPurged++;
             }
@@ -17769,9 +18066,9 @@ const app = {
           env.DB.prepare('UPDATE dms SET sender_deleted=1 WHERE sender_id=? AND recipient_id=?')
             .bind(sess.userId, target.id),
           env.DB.prepare('UPDATE dms SET recipient_deleted=1 WHERE recipient_id=? AND sender_id=?')
-            .bind(sess.userId, target.id),
-          env.DB.prepare('DELETE FROM dms WHERE sender_deleted=1 AND recipient_deleted=1')
+            .bind(sess.userId, target.id)
         ]);
+        await purgeDeletedDms(env, sess.userId, target.id);
         return jsonResponse({ ok: true });
       }
 
@@ -17837,9 +18134,12 @@ const app = {
           if (target.is_admin) return jsonResponse({ error: 'Admins cannot be banned. Remove admin first.' }, { status: 400 });
           const counts = {};
           let total = 0;
-          for (const [type, meta] of Object.entries(CONTENT)) {
+          // Their articles and custom pages too: a ban that left those up
+          // left the account's writing public.
+          const owned = [...Object.entries(CONTENT).map(([type, meta]) => [type, meta.table]), ['wikipage', 'pages']];
+          for (const [type, table] of owned) {
             const r = await env.DB.prepare(
-              `SELECT COUNT(*) AS n FROM ${meta.table} WHERE owner_id=? AND status='published'`
+              `SELECT COUNT(*) AS n FROM ${table} WHERE owner_id=? AND status='published'`
             ).bind(target.id).first().catch(() => null);
             counts[type] = r ? Number(r.n) || 0 : 0;
             total += counts[type];
@@ -17852,9 +18152,9 @@ const app = {
           // One statement per table rather than per page: the bulk tools issue
           // a query per slug and would blow the subrequest limit on an account
           // that has published a few hundred pages.
-          for (const meta of Object.values(CONTENT)) {
+          for (const [, table] of owned) {
             await env.DB.prepare(
-              `UPDATE ${meta.table} SET status='draft' WHERE owner_id=? AND status='published'`
+              `UPDATE ${table} SET status='draft' WHERE owner_id=? AND status='published'`
             ).bind(target.id).run().catch(() => {});
           }
           // 'ban' is logged against a user, which bumps nothing, and these
@@ -17997,6 +18297,7 @@ const app = {
         const b = await request.json().catch(() => ({}));
         const id = parseInt(b.id, 10) || 0;
         const action = String(b.action || '');
+        const report = await env.DB.prepare('SELECT reporter_id, reported_id FROM dm_reports WHERE id=?').bind(id).first();
         if (action === 'delete') {
           await env.DB.prepare('DELETE FROM dm_reports WHERE id=?').bind(id).run();
         } else if (action === 'resolve' || action === 'reopen') {
@@ -18005,6 +18306,8 @@ const app = {
         } else {
           return jsonResponse({ error: 'Unknown action.' }, { status: 400 });
         }
+        // Dealt with: what both people had already deleted can go now.
+        if (report && action !== 'reopen') await purgeDeletedDms(env, report.reporter_id, report.reported_id);
         return jsonResponse({ ok: true });
       }
 
@@ -18268,14 +18571,22 @@ const app = {
           return jsonResponse({ ok: true, deleted: slug });
         }
 
-        const title = String(b.title || '').trim().slice(0, 160);
+        const title = String(b.title || '').trim();
         if (!title) return jsonResponse({ error: 'Give the article a title.' }, { status: 400 });
-        const body = String(b.body || '').replace(/\r\n/g, '\n').slice(0, 40000);
+        const body = String(b.body || '').replace(/\r\n/g, '\n');
         if (!body.trim()) return jsonResponse({ error: 'Write the article body first.' }, { status: 400 });
+        {
+          const long = overLimit([['title', 'title', title, 160], ['body', 'article text', body, 40000],
+            ['author', 'author', String(b.author || '').trim(), 80], ['summary', 'summary', String(b.summary || '').trim(), 300],
+            ...boxFields('boxes', b.boxes), ...infoFields(b.infobox)]) || tooManyBoxes(b.boxes);
+          if (long) return long;
+        }
 
         let slug = kebab(b.slug) || kebab(title);
         if (!slug) return jsonResponse({ error: 'Could not build a URL from that title.' }, { status: 400 });
-        const existing = await env.DB.prepare('SELECT * FROM news WHERE slug=?').bind(slug).first().catch(() => null);
+        let existing;
+        try { existing = await env.DB.prepare('SELECT * FROM news WHERE slug=?').bind(slug).first(); }
+        catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         // A brand-new article (no slug sent) whose title happens to kebab down
         // to an article that already exists must NOT overwrite it.
         if (existing && !b.slug) {
@@ -18733,15 +19044,10 @@ const app = {
             pages: hits.slice(0, 300).map(r => ({ slug: r.slug, name: r.name }))
           });
         }
-        for (const r of hits) {
-          const d = parseData(r);
-          d.curata = true;
-          await env.DB.prepare("UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?")
-            .bind(JSON.stringify(d), r.slug).run();
-        }
+        const failed = await writeCharacterData(env, hits.map(r => ({ slug: r.slug, data: { ...parseData(r), curata: true } })));
         await logActivity(env, sess, 'curata', 'character', null,
-          hits.length + ' page(s) owned by ' + u.username);
-        return jsonResponse({ ok: true, username: u.username, count: hits.length });
+          (hits.length - failed) + ' page(s) owned by ' + u.username);
+        return jsonResponse({ ok: true, username: u.username, count: hits.length - failed, failed });
       }
 
       /* ---- admin: open tag editing on one account's untagged characters ----
@@ -18830,13 +19136,10 @@ const app = {
           summary.pages = hits.slice(0, 300).map(h => ({ slug: h.row.slug, name: h.row.name, was: h.was }));
           return jsonResponse(summary);
         }
-        for (const h of hits) {
-          h.data.publicEdit = MODE;
-          await env.DB.prepare("UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?")
-            .bind(JSON.stringify(h.data), h.row.slug).run();
-        }
+        summary.failed = await writeCharacterData(env, hits.map(h => ({ slug: h.row.slug, data: { ...h.data, publicEdit: MODE } })));
+        summary.count = hits.length - summary.failed;
         await logActivity(env, sess, 'open-editing', 'character', null,
-          'editing opened (all but the ability) on ' + hits.length + ' unowned/' +
+          'editing opened (all but the ability) on ' + summary.count + ' unowned/' +
           (adminUser ? adminUser.username : 'admin') + '-owned page(s)');
         return jsonResponse(summary);
       }
@@ -18876,14 +19179,10 @@ const app = {
             pages: hits.slice(0, 300).map(h => ({ slug: h.row.slug, name: h.row.name }))
           });
         }
-        for (const h of hits) {
-          h.data.publicEdit = 'tags';
-          await env.DB.prepare("UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?")
-            .bind(JSON.stringify(h.data), h.row.slug).run();
-        }
+        const failed = await writeCharacterData(env, hits.map(h => ({ slug: h.row.slug, data: { ...h.data, publicEdit: 'tags' } })));
         await logActivity(env, sess, 'tags-open', 'character', null,
-          'tag editing opened on ' + hits.length + ' untagged page(s) owned by ' + u.username);
-        return jsonResponse({ ok: true, username: u.username, count: hits.length, alreadyOpen, skipped });
+          'tag editing opened on ' + (hits.length - failed) + ' untagged page(s) owned by ' + u.username);
+        return jsonResponse({ ok: true, username: u.username, count: hits.length - failed, alreadyOpen, skipped, failed });
       }
 
       // ---- admin: sweep published characters that miss the publish bar ----
@@ -18914,7 +19213,10 @@ const app = {
         // The same questions characterQualifier asks on a save, answered from
         // tables read once (qualifierFrom is the one set of rules for both).
         const readAll = async sql => {
-          try { return (await env.DB.prepare(sql).all()).results || []; } catch { return []; }
+          try { return (await env.DB.prepare(sql).all()).results || []; }
+          // An unreadable table is not an empty one: filed without it, every
+          // character in a set would move to its author's address.
+          catch (e) { if (isMissingSchema(e)) return []; throw e; }
         };
         const collRows = await readAll('SELECT slug, display_name AS name, owner_id, status, data FROM collections');
         const scriptRows = await readAll('SELECT slug, data FROM scripts');
@@ -18946,17 +19248,23 @@ const app = {
         // the address it held is free again, exactly as freeCharAddress()
         // sees it on an ordinary save.
         const taken = new Set();
-        for (const r of rows || []) if (r.url_slug) taken.add(String(r.url_slug));
+        for (const r of rows || []) if (r.url_slug && r.status !== 'deleted') taken.add(String(r.url_slug));
         try {
           const { results } = await env.DB.prepare(
-            `SELECT r.from_slug FROM redirects r WHERE r.entity_type='character' AND ${LIVE_REDIRECT_SQL}`
+            `SELECT r.from_slug, ${REDIRECT_LIVE_AT_SQL} AS live_at FROM redirects r
+              WHERE r.entity_type='character' AND ${LIVE_REDIRECT_SQL}`
           ).all();
-          for (const r of results || []) if (r.from_slug) taken.add(String(r.from_slug));
+          // Same rule as freeCharAddress(): a redirect left in a set by a page
+          // that now lives in another one does not hold the address.
+          for (const r of results || []) {
+            if (r.from_slug && redirectParks(r.from_slug, r.live_at)) taken.add(String(r.from_slug));
+          }
         } catch { /* nothing has ever moved */ }
 
         const kinds = { collection: 0, script: 0, unregistered: 0, listed: 0, creator: 0, account: 0, fallback: 0 };
         const plan = [];
         for (const r of rows || []) {
+          if (r.status === 'deleted') continue;
           const { q, kind } = await qualifierFrom(src,
             { appearsIn: r.appears_in, slug: r.slug, creator: r.creator }, r.owner_id);
 
@@ -18964,9 +19272,11 @@ const app = {
           const first = q + '/' + base;
           const current = r.url_slug ? String(r.url_slug) : '';
           // Already filed correctly, including as a numbered duplicate.
+          // A numbered one whose plain address no page holds any more (it was
+          // a deleted page's) moves onto it, leaving a redirect as any move.
           const settled = current === first ||
             (!!current && current.startsWith(first + '-') &&
-             /^\d+$/.test(current.slice(first.length + 1)));
+             /^\d+$/.test(current.slice(first.length + 1)) && taken.has(first));
           // Nothing to do, and nothing a re-run could improve: a settled row
           // already sits under the qualifier and name it resolves to.
           if (settled) { kinds[kind]++; continue; }
@@ -19002,6 +19312,10 @@ const app = {
           const chunk = plan.slice(i, i + 40);
           const stmts = [];
           for (const p of chunk) {
+            // The column is unique and a deleted page may still name this one.
+            stmts.push(env.DB.prepare(
+              "UPDATE characters SET url_slug=NULL WHERE url_slug=? AND slug<>? AND status='deleted'"
+            ).bind(p.to, p.slug));
             stmts.push(env.DB.prepare('UPDATE characters SET url_slug=? WHERE slug=?')
               .bind(p.to, p.slug));
             // Only a real previous ADDRESS needs remembering. A page that has
@@ -19216,53 +19530,6 @@ const app = {
           ok: true, exact, named,
           scripts: scriptEdits.map(e => ({ slug: e.slug, name: e.name })),
           collections: collEdits.map(e => ({ slug: e.slug, name: e.name }))
-        });
-      }
-
-      // ---- admin: one-time Odyssey text cleanup ----
-      // Strips the translation's em dashes and rewrites its gendered pronouns
-      // to they/them/their across the Odyssey almanacs, leaving `ability` and
-      // the flavour quote's pronouns alone. The rules live in
-      // migration/odyssey-cleanup.js so the same code can be dry-run locally.
-      // Remove this block, the loader at the top and the dashboard card once
-      // it has been run.
-      if (path === '/api/admin/cleanup-odyssey') {
-        const b = await request.json().catch(() => ({}));
-        // translatedBy is the Odyssey import's own marker: it matches those 119
-        // rows and nothing else on the wiki.
-        const { results } = await env.DB.prepare(
-          "SELECT slug, name, status, data FROM characters WHERE json_extract(data,'$.translatedBy')='DJ_DJ_DJ'"
-        ).all();
-        const rows = results || [];
-        const plan = [], flags = [];
-        const OdysseyCleanup = await loadOdysseyCleanup();
-        for (const row of rows) {
-          const res = OdysseyCleanup.cleanCharacter(parseData(row));
-          res.flags.forEach(f => flags.push({ slug: row.slug, field: f.field, flag: f.flag }));
-          if (res.changed) plan.push({ row, data: res.data, n: res.changed });
-        }
-        if (b.dryRun !== false) {
-          return jsonResponse({
-            ok: true, dryRun: true, scanned: rows.length,
-            pages: plan.length, fields: plan.reduce((a, p) => a + p.n, 0),
-            flags
-          });
-        }
-        // A flagged case means the rules met something they were not built for.
-        // Refuse rather than write half-checked prose.
-        if (flags.length) {
-          return jsonResponse({ error: flags.length + ' flagged case(s); nothing was changed.', flags }, { status: 400 });
-        }
-        for (const p of plan) {
-          await saveRevision(env, sess, 'character', p.row);
-          await env.DB.prepare("UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?")
-            .bind(JSON.stringify(p.data), p.row.slug).run();
-        }
-        await logActivity(env, sess, 'update', 'character', null,
-          'Odyssey text cleanup: ' + plan.length + ' page(s)');
-        return jsonResponse({
-          ok: true, scanned: rows.length, pages: plan.length,
-          fields: plan.reduce((a, p) => a + p.n, 0), flags: []
         });
       }
 
@@ -19632,6 +19899,7 @@ const app = {
         if (current) await saveRevision(env, sess, type, current);
         const status = ['published', 'draft', 'deleted'].includes(hit.status) ? hit.status : 'published';
         await upsertBackupRow(env, type, hit, status);
+        await restoredAddress(env, type, hit.slug);
         await logActivity(env, sess, 'restore-backup', type, hit.slug, hit.name || hit.display_name || hit.slug);
         return jsonResponse({ ok: true, slug: hit.slug, status, date });
       }
@@ -19666,6 +19934,7 @@ const app = {
             const status = r.status === 'draft' ? 'draft' : 'published';
             const d = (() => { try { const x = JSON.parse(r.data); delete x._deleted; return JSON.stringify(x); } catch { return r.data; } })();
             await upsertBackupRow(env, type, { ...r, data: d, owner_id: ownerId }, status);
+            await restoredAddress(env, type, r.slug);
             restored.push({ type, slug: r.slug });
           }
         }
@@ -19866,17 +20135,32 @@ const app = {
         // load. A year is well past the point where an admin is still
         // investigating something.
         ["DELETE FROM activity_log WHERE ts < datetime('now', '-365 day')", 'activity_log'],
-        // Contact-form messages that were dealt with long ago.
-        ["DELETE FROM messages WHERE status='resolved' AND ts < datetime('now', '-180 day')", 'messages'],
+        // Conversations with the admins that were dealt with long ago: by the
+        // last thing said, not the first, so a thread answered last week is
+        // not deleted for having been opened in the spring. The replies go
+        // with the thread they belong to.
+        ["DELETE FROM messages WHERE status='resolved' AND COALESCE(last_at, ts) < datetime('now', '-180 day')", 'messages'],
+        ['DELETE FROM modmail_replies WHERE message_id NOT IN (SELECT id FROM messages)', 'modmail_replies'],
         // Spent rate-limit counters. The longest window in WRITE_LIMITS is an
         // hour, so a day past expiry is far beyond anything still being read;
         // the upsert ignores an expired row regardless, so this is only there
         // to stop the table growing a row per member per bucket forever.
         ["DELETE FROM rate_limits WHERE expires < CAST(strftime('%s','now') AS INTEGER) - 86400", 'rate_limits']
       ];
+      // The message prunes read columns added after the table was first made.
+      try { await ensureMessagesTable(env); } catch { /* the prune below says so */ }
       for (const [sql, label] of prune) {
         try { await env.DB.prepare(sql).run(); }
         catch (e) { console.error(`[cron] prune ${label} failed:`, (e && e.message) || e); }
+      }
+
+      // Published characters whose address could not be written when they were
+      // saved (refreshCharAddress).
+      try {
+        const n = await fillMissingAddresses(env);
+        if (n) console.log('[cron] character addresses filled in:', n);
+      } catch (e) {
+        console.error('[cron] filling in addresses threw:', (e && e.message) || e);
       }
     })());
   }

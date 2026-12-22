@@ -136,7 +136,11 @@ window.BotcData.toolSession().then(function (session) {
       if (!writeJSON.warned) { writeJSON.warned = true; setTimeout(function () { toast('This browser could not save. Download the JSON to keep your script.', 6000); }, 0); }
     }
   }
-  function slugify(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  // Latin letters and digits, or, for a name with none, its own letters.
+  function slugify(x) {
+    var s = String(x || '').toLowerCase();
+    return s.replace(/[^a-z0-9]/g, '') || s.replace(/[^\p{L}\p{N}]/gu, '');
+  }
   function uid() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   function ago(ts) {
@@ -152,10 +156,6 @@ window.BotcData.toolSession().then(function (session) {
 
   // ── preferences ────────────────────────────────────────────────────────
   var prefs = readJSON(PREF_KEY, {}) || {};
-  // The panel's grouping moved from View into the filter box's Group.
-  if (!prefs.panelGroup && prefs.view && prefs.view.panelGroup) {
-    prefs.panelGroup = { creator: 'author', set: 'set', name: 'none' }[prefs.view.panelGroup] || 'team';
-  }
   function savePrefs() { writeJSON(PREF_KEY, prefs); }
 
   // ── the current script ─────────────────────────────────────────────────
@@ -1155,6 +1155,29 @@ window.BotcData.toolSession().then(function (session) {
     filterPanel(true);
     if (done) done();
   }
+  /* Back and a reload find the box as it was left; the filters, Sort and
+     Group (not the favorite lists, which belong to whoever is logged in) are
+     also kept in this browser for the next visit, as card-filters.js does.
+     Asked once: the box put up again carries its own state over. */
+  function keptFilters() {
+    var BD = window.BotcData, CF = window.CharFilters;
+    if (!BD || !BD.keep) return null;
+    var kept = BD.keep('sb-panel', function () {
+      return { f: filterCtl.state, q: $('sb-filter').value, open: $('sb-filter-bar').classList.contains('open') };
+    }, { store: 'botc_filters_sb', stored: function (v) {
+      var blank = CF.blankState(CF.config({ defaultSort: 'name' })), f = {}, same = true;
+      Object.keys(blank).forEach(function (k) {
+        if (k === 'fav' || k === 'creatorQuery') return;
+        f[k] = v.f[k];
+        if (JSON.stringify(v.f[k]) !== JSON.stringify(blank[k])) same = false;
+      });
+      return same ? null : { f: f };
+    } });
+    if (!kept || !kept.f) return null;
+    if (kept.q) $('sb-filter').value = kept.q;
+    if (kept.open && !$('sb-filter-bar').classList.contains('open')) $('sb-filter-toggle').click();
+    return kept.f;
+  }
   function mountAddFilters() {
     var CF = window.CharFilters;
     if (!CF || !$('sb-filter-bar')) return;
@@ -1165,14 +1188,9 @@ window.BotcData.toolSession().then(function (session) {
       sourceLabels: [['homebrew', 'Homebrew'], ['official', 'Official']],
       defaultSort: 'name', groups: ['team', 'author', 'set', 'none'],
       order: function (c) { return panelOrder[c.slug] || 0; },
-      onChange: function () {
-        // The Group choice is remembered between visits.
-        var g = filterCtl.state.group;
-        if (g !== (prefs.panelGroup || 'team')) { prefs.panelGroup = g; savePrefs(); }
-        filterPanel();
-      }
+      onChange: function () { filterPanel(); }
     });
-    if (filterCtl.restore) filterCtl.restore(saved || { group: prefs.panelGroup || 'team' });
+    filterCtl.restore(saved || keptFilters());
     var reset = $('sb-filter-bar').querySelector('#fc-reset');
     if (reset) reset.addEventListener('click', function () { $('sb-filter').value = ''; filterPanel(); });
   }
@@ -3870,6 +3888,7 @@ window.BotcData.toolSession().then(function (session) {
     b.classList.toggle('sbx-off', none);
     b.title = none ? 'Random needs a shape: set how many of each team' : 'Random: draw a script to the shape';
   }
+  var lastRandom = null;
   function randomize() {
     if (!allChars.length || !window.SBTools) return;
     if (!shapeWanted()) {
@@ -3883,8 +3902,20 @@ window.BotcData.toolSession().then(function (session) {
     var plan = window.SBTools.randomPlan(pool, shape());
     var n = plan.slugs.length;
     if (!n) { toast('Nothing in the panel fits this shape.'); return; }
-    if (order.length && !confirm('Replace this script with ' + n + ' random character' + (n === 1 ? '' : 's') + '?')) return;
-    replaceOrder(plan.slugs, false, 'random script');
+    // Asked once: pressing it again only replaces the last random one.
+    var again = order.length > 0 && order.join() === lastRandom;
+    if (order.length && !again && !confirm('Replace this script with ' + n + ' random character' + (n === 1 ? '' : 's') + '?')) return;
+    if (order.length && !again) {
+      // A new script: publishing it must not land on the old one's page, so
+      // the old one goes to its saved copy and only the shape carries over.
+      syncLibrary();
+      mark('random script');
+      var was = getMeta();
+      setMeta(was.shape ? { shape: was.shape } : {});
+      primeForm();
+      replaceOrder(plan.slugs, true);
+    } else replaceOrder(plan.slugs, false, 'random script');
+    lastRandom = order.join();
     var shortBits = Object.keys(plan.short).map(function (t) { return plan.short[t] + ' ' + window.SBTools.TEAM_LABEL[t]; });
     if (shortBits.length) toast('The panel is short of ' + shortBits.join(', ') + ' for this shape.', 3200);
   }

@@ -486,10 +486,15 @@
    and a back/forward-cache restore, which keeps the old scroll, goes to the
    top as well. */
 (function () {
+  // Straight there, never the smooth glide <html> is styled with.
+  function jump(y) {
+    if (window.BotcData && window.BotcData.jumpTo) return window.BotcData.jumpTo(y);
+    window.scrollTo(0, y);
+  }
   if (/^\/(index(\.html)?)?$/.test(location.pathname)) {
     try { history.scrollRestoration = 'manual'; } catch (e) {}
     window.addEventListener('pageshow', function (e) {
-      if (e.persisted && !location.hash) window.scrollTo(0, 0);
+      if (e.persisted && !location.hash) jump(0);
     });
     return;
   }
@@ -524,16 +529,21 @@
     if (done) return;
     if (own() || Date.now() - t0 > 10000) return quit();
     var room = document.documentElement.scrollHeight - window.innerHeight;
-    if (room >= y - 2) { window.scrollTo(0, y); quit(); }
+    if (room >= y - 2) { jump(y); quit(); }
   }
   STOP.forEach(function (ev) { window.addEventListener(ev, quit, { capture: true, passive: true }); });
-  if (typeof ResizeObserver === 'function' && document.body) {
-    ro = new ResizeObserver(tryIt);
-    ro.observe(document.body);
+  // Not before the page's own scripts have run: a filter box puts back the
+  // filters it had (BotcData.keep) as it mounts, and scrolling to the old
+  // place on the unfiltered list first would land somewhere else.
+  function start() {
+    if (typeof ResizeObserver === 'function' && document.body) {
+      ro = new ResizeObserver(tryIt);
+      ro.observe(document.body);
+    }
+    setTimeout(tryIt, 0);
   }
-  // After the page's own scripts have run (and set 'manual' if they keep
-  // their own place), and again once everything has loaded.
-  setTimeout(tryIt, 0);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
   window.addEventListener('load', tryIt);
 })();
 
@@ -714,7 +724,7 @@
           .then(function (blob) {
             if (!blob) return;
             var fresh = URL.createObjectURL(blob);
-            Array.prototype.forEach.call(document.images, function (img) {
+            Array.prototype.forEach.call(document.images || [], function (img) {
               if (fileOf(img.src) === file) img.src = fresh;
             });
             Array.prototype.forEach.call(document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'), function (link) {
@@ -1473,4 +1483,37 @@ window.placeEditButton();
     if (!type || !slug) return;
     navigator.sendBeacon('/api/view', JSON.stringify({ type: type, slug: slug }));
   } catch (e) { /* analytics never break a page */ }
+})();
+
+/* ── A profile picture that will not load ──
+   A Discord picture's address dies when its owner changes it over there, and
+   the wiki learns the new one at their next login. Until then the page shows
+   what it shows for somebody with no picture, never a broken image. One
+   listener for every page: `error` does not bubble, but it can be captured. */
+(function () {
+  var AVATAR = /^https:\/\/cdn\.discordapp\.com\/|\/assets\/avatars\/u\d+\./;
+  function letter(el) {
+    var t = String((el && el.textContent) || '').trim().replace(/^@/, '');
+    return (Array.from(t)[0] || '?').toUpperCase();
+  }
+  function swap(img, cls, text) {
+    var s = document.createElement('span');
+    s.className = cls;
+    s.setAttribute('aria-hidden', 'true');
+    s.textContent = text;
+    img.replaceWith(s);
+  }
+  function drop(img) {
+    if (!img || img.tagName !== 'IMG' || !AVATAR.test(img.src) || !img.parentNode) return;
+    if (img.classList.contains('cmt-avatar')) return swap(img, 'cmt-avatar cmt-avatar-letter', letter(img.parentNode));
+    if (img.classList.contains('creator-av')) return swap(img, 'creator-sym', '\u00b7');
+    if (img.classList.contains('cr-av')) return img.remove();
+    var box = img.closest('.dm-avatar, .profile-avatar, .avatar');
+    if (box) box.textContent = letter(box.parentNode);
+  }
+  document.addEventListener('error', function (e) { drop(e.target); }, true);
+  // One that failed before this script ran.
+  Array.prototype.forEach.call(document.images || [], function (img) {
+    if (img.complete && !img.naturalWidth && img.getAttribute('loading') !== 'lazy') drop(img);
+  });
 })();

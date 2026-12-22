@@ -235,7 +235,8 @@
         fetch('/api/admin/creator-mark', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u }) })
           .then(function (r) { return r.json(); })
-          .then(function (d) { if (d && d.ok) location.reload(); else { b.disabled = false; alert((d && d.error) || 'Could not remove it.'); } });
+          .then(function (d) { if (d && d.ok) location.reload(); else { b.disabled = false; alert((d && d.error) || 'Could not remove it.'); } })
+          .catch(function () { b.disabled = false; alert('Could not remove it.'); });
       });
 
       Promise.all([

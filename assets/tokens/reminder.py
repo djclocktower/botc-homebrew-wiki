@@ -1,6 +1,7 @@
-import math
+import math, unicodedata
 import numpy as _np
 from PIL import Image, ImageDraw, ImageFont
+import glyphs
 
 BLANK = Image.open('reminder_blank.png').convert('RGBA')
 RW, RH = BLANK.size
@@ -41,21 +42,21 @@ def place_icon(canvas, art_path, dx=0, dy=0, scale=1.0):
                                  int(REM_ICON_CY - art.height/2 + int(dy))))
 
 def _glyph_cream(ch, f, asc, desc, pad=STROKE+4):
-    adv = f.getlength(ch)
+    adv = glyphs.advance(ch, f, 'reminder')
     tw = max(1, int(math.ceil(adv)) + 2*pad); th = asc + desc + 2*pad
     tile = Image.new('RGBA', (tw, th), (0,0,0,0))
-    ImageDraw.Draw(tile).text((pad, pad), ch, font=f, fill=CREAM,
-                              stroke_width=STROKE, stroke_fill=OUTLINE)
+    glyphs.draw(ImageDraw.Draw(tile), pad, pad, ch, f, 'reminder', CREAM, STROKE, OUTLINE)
     return tile, (pad + adv/2.0, pad + asc), adv
 
 def _draw_curved(canvas, text, size, size_mul=1.0):
     R = REM_TEXT_R
+    text = glyphs.clusters(unicodedata.normalize('NFC', text))
     start = max(24, int(round(size * float(size_mul))))
     stop = min(start - 1, max(16, int(round(40 * float(size_mul)))))
     for sz in range(start, stop, -2):
         f = ImageFont.truetype(FONT, sz)
         track = REM_TRACK * sz
-        advs = [f.getlength(c) + track for c in text]   # advance + letter-spacing
+        advs = [glyphs.advance(c, f, 'reminder') + track for c in text]   # advance + letter-spacing
         total = sum(advs)
         if total / R <= REM_ARC_SPAN_MAX:
             break

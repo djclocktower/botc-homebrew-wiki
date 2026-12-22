@@ -48,7 +48,7 @@
   .jinx-row textarea{grid-column:1/-1;min-height:46px}
   /* The @media block near the top of this file sits ABOVE these two rules, so
      its overrides lose on source order and the phone layout never applied —
-     the 86px column pushed the ✕ button clean off a 320px screen. Same
+     the 86px column pushed the remove button clean off a 320px screen. Same
      breakpoint, declared where it can win. */
   @media (max-width:980px){
     .row2{grid-template-columns:1fr}
@@ -547,6 +547,7 @@
   <script src="assets/related-editor.js"></script>
   <script src="assets/almanac-alt.js"></script>
   <script src="assets/approved-editors.js"></script>
+  <script src="assets/unsaved.js"></script>
   <!-- Names the three art slots for the team being written: a traveller's
        are its unaligned, good and evil tokens. -->
   <script src="assets/art-labels.js"></script>
@@ -759,7 +760,7 @@
     function addBox(title, content){
       var row = document.createElement('div'); row.className = 'box-row';
       row.innerHTML =
-        '<input type="text" class="bx-title" placeholder="Box title">' +
+        '<input type="text" class="bx-title" maxlength="120" placeholder="Box title">' +
         '<button type="button" class="btn btn-ghost btn-sm bx-up" aria-label="Move box up">&#9650;</button>' +
         '<button type="button" class="btn btn-ghost btn-sm bx-dn" aria-label="Move box down">&#9660;</button>' +
         '<button type="button" class="btn btn-del btn-sm bx-del" aria-label="Remove box"><span class="ico ico-x" aria-hidden="true"></span></button>' +
@@ -875,18 +876,19 @@
     // throws away the preview's scroll position.
     var preview = window.CharPreview.mount($('preview'), { siteRoot: SITE_ROOT });
 
+    /* The page's stored main icon: its own file, or one linked from another
+       site, or '' (a draft need not have one yet). */
+    function storedArt(entry) {
+      var main = entry && (window.artVersions(entry, SITE_ROOT)[0] || {});
+      return (main && main.src) || '';
+    }
     function update(){
-      var d = gather();
-      // Two things the form does not hold and the id does (Render.exportId):
-      // the account that uploaded the page, and the page's address, which is
-      // what says which set the id is qualified by. /api/page sends both.
-      if (originalEntry && originalEntry.ownerName) d.ownerName = originalEntry.ownerName;
-      if (originalEntry && originalEntry.page) d.page = originalEntry.page;
-      var src = artDataURL || (originalEntry ? SITE_ROOT+'assets/'+originalEntry.art : '');
+      var d = gather(), was = originalEntry || {};
+      var src = artDataURL || storedArt(originalEntry);
       if (artAltDataURL) d.imageAlt = artAltDataURL;
-      else if (!artAltRemoved && originalEntry && originalEntry.artAlt) d.artAlt = originalEntry.artAlt;
+      else if (!artAltRemoved) { d.artAlt = was.artAlt; d.imageAlt = was.imageAlt; }
       if (artAlt2DataURL) d.imageAlt2 = artAlt2DataURL;
-      else if (!artAlt2Removed && originalEntry && originalEntry.artAlt2) d.artAlt2 = originalEntry.artAlt2;
+      else if (!artAlt2Removed) { d.artAlt2 = was.artAlt2; d.imageAlt2 = was.imageAlt2; }
       // The printable-token pip previews exactly as it will publish: a fresh
       // upload rides as a data URL, a saved one as its stored path.
       d.tokenArt = $('tokenArt').checked;
@@ -1069,6 +1071,38 @@
       else if (!tokenRemoved && originalEntry && originalEntry.token) hint.textContent = 'Saved token: ' + originalEntry.token;
       else hint.textContent = 'No token yet — tick the box above and a default one is drawn from this page automatically. Fine-tune it in the Token Tool, or upload a finished image below.';
     }
+    function showSavedToken(ver){
+      var token = originalEntry && originalEntry.token;
+      if (token) {
+        var th = $('tokenThumb');
+        th.src = SITE_ROOT + 'assets/' + token + ver;
+        th.style.display = 'block';
+        $('tokenClear').style.display = '';
+      }
+      syncTokenHint();
+    }
+    /* The Token Tool's "Save to page" writes this same row from another tab.
+       It says so, and when this editor held the version it started from, the
+       new stamp and token are taken over here: otherwise the next save was
+       refused as somebody else's edit. */
+    if (window.BroadcastChannel) {
+      new BroadcastChannel('botc-page-saved').onmessage = function(e){
+        var m = e.data || {};
+        if (m.type !== 'character' || m.slug !== originalSlug || !originalEntry) return;
+        if (!m.updatedAt || !loadedUpdatedAt || m.baseUpdatedAt !== loadedUpdatedAt) return;
+        var clean = !guard.dirty();
+        loadedUpdatedAt = m.updatedAt;
+        ['token', 'tokenImage', 'tokenArt'].forEach(function(k){
+          if (m[k]) originalEntry[k] = m[k]; else delete originalEntry[k];
+        });
+        $('tokenArt').checked = !!m.tokenArt;
+        tokenDataURL = null; tokenRemoved = false; $('tokenFile').value = '';
+        if (tokenAuto) tokenAuto.manual();
+        showSavedToken('?t=' + Date.now());
+        update();
+        if (clean) guard.saved();
+      };
+    }
     $('tokenFile').addEventListener('change', function(e){
       var file = e.target.files[0]; if(!file) return;
       var reader = new FileReader();
@@ -1127,7 +1161,7 @@
       },
       allowed: canUploadArt,
       art: function(){
-        return artDataURL || (originalEntry && originalEntry.art ? SITE_ROOT + 'assets/' + originalEntry.art : null);
+        return artDataURL || storedArt(originalEntry) || null;
       },
       hasToken: function(){
         return !!tokenDataURL || (!tokenRemoved && !!(originalEntry && originalEntry.token));
@@ -1230,6 +1264,7 @@
     function sendSuggestion(d) {
       var note = ($('suggest-note') && $('suggest-note').value.trim()) || '';
       $('save').disabled = true;
+      var mark = guard.mark();
       setStatus('work', 'Sending your suggestion&hellip;');
       // The form's fields over the page as loaded — the same shape writeRow
       // gives a save. A suggestion stores the WHOLE page and approving it
@@ -1250,6 +1285,7 @@
         .then(function(r){ return r.json(); })
         .then(function(res){
           if (!res || res.error) throw new Error((res && res.error) || 'Could not send that suggestion.');
+          guard.saved(mark);
           setStatus('ok', '<span class="ico ico-check" aria-hidden="true"></span> Sent. ' + esc(originalEntry && originalEntry.creator || 'The creator') +
             ' will review it on <a href="suggestions?type=character&slug=' + encodeURIComponent(originalSlug) +
             '">the suggestions page</a>. You\u2019ll get a message with the answer.');
@@ -1749,21 +1785,18 @@
       if (almAltUI) almAltUI.set(entry.almanacAlt);
       syncEditorsBox();
       ALT_SLOTS.forEach(function (slot) {
-        if (!entry[slot.field]) return;
+        // A linked icon has an address and no file of its own: shown, and
+        // removable, but there is nothing here to resize.
+        var linked = entry[slot.id.replace('art', 'image')];
+        if (!entry[slot.field] && !linked) return;
         var th = $(slot.id + 'Thumb');
-        th.src = SITE_ROOT + 'assets/' + entry[slot.field];
+        th.src = entry[slot.field] ? SITE_ROOT + 'assets/' + entry[slot.field] : linked;
         th.style.display = 'block';
-        $(slot.id + 'StdWrap').style.display = '';
+        if (entry[slot.field]) $(slot.id + 'StdWrap').style.display = '';
         $(slot.id + 'Clear').style.display = '';
       });
       $('tokenArt').checked = !!entry.tokenArt;
-      if (entry.token) {
-        var tokTh = $('tokenThumb');
-        tokTh.src = SITE_ROOT + 'assets/' + entry.token;
-        tokTh.style.display = 'block';
-        $('tokenClear').style.display = '';
-      }
-      syncTokenHint();
+      showSavedToken('');
       /* The art slots are named for the team, and a traveller's third slot is
          only drawn for a traveller — but the team was set above by assigning
          to .value, which fires nothing. Without this call the labels on an
@@ -1789,15 +1822,17 @@
 
       if (specialUI) specialUI.set(window.sanitizeSpecial ? window.sanitizeSpecial(entry.special) : []);
 
-      var artURL = SITE_ROOT + 'assets/' + entry.art;
-      $('arturl').textContent = 'Current: ' + entry.art;
-      loadImageToCanvas(artURL, true).then(function(url){
+      var artURL = storedArt(entry);
+      $('arturl').textContent = artURL ? 'Current: ' + (entry.art || artURL) : '';
+      if (artURL) loadImageToCanvas(artURL, true).then(function(url){
         artDataURL = url; artChanged = false;
         var th=$('artthumb'); th.src=url; th.style.display='block';
         $('artStdWrap').style.display=''; $('arturl').textContent = '';
         update();
       }).catch(function(){
         artDataURL = null;
+        // Another site's picture can be shown even when it cannot be read.
+        if (!entry.art) { var th=$('artthumb'); th.src=artURL; th.style.display='block'; }
         update();
       });
 
@@ -1929,10 +1964,11 @@
       $('save-publish').disabled = true;
       setStatus('work','Saving&hellip;');
 
-      resolveSlug().then(function(slug){ writeCharacter(d, slug, saveStatus); });
+      var mark = guard.mark();
+      resolveSlug().then(function(slug){ writeCharacter(d, slug, saveStatus, mark); });
     }
 
-    function writeCharacter(d, slug, saveStatus){
+    function writeCharacter(d, slug, saveStatus, mark){
       var posted = null;   // the row as sent, adopted as the new baseline once saved
 
       function uploadArt(){
@@ -2130,6 +2166,7 @@
         } else {
           setStatus('ok','<span class="ico ico-check" aria-hidden="true"></span> Saved! Live now.' + movedNote + ' <a href="'+url+'" target="_blank">View character &rarr;</a>');
         }
+        guard.saved(mark);
         $('save').disabled = false;
         $('save-publish').disabled = false;
       }).catch(function(err){
@@ -2142,6 +2179,15 @@
       $('save-publish').style.display = currentStatus === 'draft' ? '' : 'none';
       $('save').textContent = currentStatus === 'draft' ? 'Save Draft' : 'Save Changes';
     }
+    // Leaving with something changed asks first (assets/unsaved.js). The
+    // baseline is taken when the page has loaded and again after each save.
+    // Pictures count only when they are waiting to be uploaded, and a token
+    // that draws itself is not somebody's work.
+    var guard = window.Unsaved.watch(function(){
+      return [gather(), artChanged && artDataURL, artAltDataURL, artAltRemoved, artAlt2DataURL, artAlt2Removed,
+        $('tokenArt').checked, tokenAuto && tokenAuto.drawn() ? '' : tokenDataURL, tokenRemoved,
+        almAltUI && almAltUI.pendingIcon(), $('suggest-note') ? $('suggest-note').value : ''];
+    });
     $('save').addEventListener('click', function(){ saveCharacter(); });
     $('save-publish').addEventListener('click', function(){ saveCharacter('published'); });
 
@@ -2177,6 +2223,7 @@
       .then(function(r){ return r.json().then(function(b){ return { status: r.status, body: b }; }); })
       .then(function(res){
         if(res.status === 200 && res.body.ok){
+          guard.saved();
           setStatus('ok','<span class="ico ico-check" aria-hidden="true"></span> Deleted. Redirecting&hellip;');
           setTimeout(function(){ location.href = 'account'; }, 900);
         } else {
@@ -2264,6 +2311,7 @@
           // The owner (and an admin, who reaches this page the same way) is the
           // only one who can roll a version back, so the panel is theirs.
           else if (mode === 'owner') { lockToSet(); renderEditStatus(); showOwnerHistory(); }
+          guard.saved();
         })
         .catch(function(err){
           $('loading').textContent = err.message || 'Could not load character data.';

@@ -329,6 +329,21 @@
   var TEXT_ATTRS = ['placeholder', 'title', 'alt', 'aria-label'];
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1 };
 
+  /* Some pages arrive with cards already in them ('/' and the browse pages),
+     so what people wrote is in the markup beside the site's own words. site.js
+     holds the one list of where that is, and never rewrites text there, so
+     nothing found there belongs in the catalogue. The rest of a card is the
+     page it stands for (a credit, a count, a picture's alt text), except the
+     one line that says where it leads. */
+  var CARDS = '.char-card, .collection-tile, .recent-card, .featured-card, .creator-pill, .news-card';
+  var CARD_OWN = '.collection-arrow, .featured-link, .news-card-more';
+  function theirs(node) {
+    var el = node.nodeType === 1 ? node : node.parentNode;
+    if (!el || !el.closest) return false;
+    if (el.closest(CARDS) && !el.closest(CARD_OWN)) return true;
+    return !!(window.SiteText && window.SiteText.skip && window.SiteText.skip(el));
+  }
+
   function scanHTML(html, file) {
     var found = [], seen = Object.create(null);
     var doc;
@@ -354,12 +369,14 @@
     var node;
     while ((node = walker.nextNode())) {
       if (node.parentNode && SKIP_TAGS[node.parentNode.nodeName]) continue;
+      if (/\S/.test(node.nodeValue) && theirs(node)) continue;
       add(node.nodeValue, 'page');
     }
 
     var all = (doc.body || doc.documentElement).querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      if (theirs(el)) continue;
       for (var a = 0; a < TEXT_ATTRS.length; a++) {
         if (el.hasAttribute(TEXT_ATTRS[a])) add(el.getAttribute(TEXT_ATTRS[a]), 'attr');
       }

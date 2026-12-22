@@ -71,13 +71,10 @@
             title="Curata: scripts the wiki admins have picked out.">Curata only</button>
         </div>
       </div>
-      <!-- Your saved scripts (assets/favorites.js). Shown only once you have
-           saved one; logged-out readers never see it. -->
+      <!-- Your favorite lists (assets/favorites.js). Shown only once a
+           script is on one; logged-out readers never see it. -->
       <div class="filter-group" hidden><span class="filter-group-label">Saved</span>
-        <div class="filter-chips">
-          <button type="button" class="filter-chip filter-chip-fav" id="fc-fav"
-            title="Scripts you added to your favorites.">Favorites</button>
-        </div>
+        <div class="filter-chips"><span class="fc-favs" id="fc-favs" hidden></span></div>
       </div>
       <div class="filter-group"><span class="filter-group-label">Size</span>
         <div class="filter-chips">
@@ -113,7 +110,7 @@
           grid.innerHTML = '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No scripts yet. <a href="script" style="color:var(--fg-7fb2e6)">Create the first one →</a></p>';
           return;
         }
-        var curataOnly = false, teensyOnly = false, favOnly = false, FAV = {};
+        var curataOnly = false, teensyOnly = false, FAVST = {}, FAVDATA = null;
         /* Teensyville is a small script — the classic shape is 6 townsfolk,
            2 outsiders, 2 minions and 1 demon — so it is judged on the size of
            the roster. It is judged on the WHOLE roster, which is also the
@@ -161,7 +158,7 @@
           var rows = scripts.filter(function(sc){
             if (curataOnly && !sc.curata) return false;
             if (teensyOnly && !isTeensy(sc)) return false;
-            if (favOnly && !FAV[sc.slug]) return false;
+            if (FAVDATA && !window.Favorites.passes(FAVST, window.Favorites.listOf(FAVDATA, 'script', sc.slug))) return false;
             return true;
           });
           // The chips combine, so the empty message cannot name one of them.
@@ -194,27 +191,33 @@
         mountChip('fc-teensy', 'Teensyville',
           scripts.filter(isTeensy).length,
           function(){ return (teensyOnly = !teensyOnly); });
-        // Favorites: the count is only known once the reader's saved list
-        // arrives (assets/favorites.js), so this chip is mounted then rather
-        // than with the two above. ?favorites=1 opens the page on it — the
-        // account page links here that way.
-        if (window.Favorites) {
-          window.Favorites.lists().then(function(fav){
-            FAV = {};
-            ((fav && fav.scripts) || []).forEach(function(s){ FAV[s] = true; });
-            var n = scripts.filter(function(sc){ return FAV[sc.slug]; }).length;
-            var btn = document.getElementById('fc-fav');
-            if (!btn || !n) return;
-            btn.closest('.filter-group').hidden = false;
-            btn.innerHTML = window.Favorites.heartSVG() + ' Favorites (' + n + ')';
-            showBar();
-            btn.addEventListener('click', function(){
-              favOnly = !favOnly;
-              btn.classList.toggle('active', favOnly);
-              draw();
-            });
-            if (/[?&]favorites=1(&|$)/.test(location.search)) btn.click();
+        // Favorite lists: the counts are only known once the reader's lists
+        // arrive (assets/favorites.js), so these chips are drawn then rather
+        // than with the two above. ?favorites=1 opens the page on Favorites —
+        // the account page links here that way.
+        var favBox = document.getElementById('fc-favs');
+        if (window.Favorites && window.Favorites.listChips && favBox) {
+          var favChips = window.Favorites.listChips(favBox, {
+            state: function(){ return FAVST; },
+            load: function(){ return window.Favorites.lists().then(function(d){ FAVDATA = d; return d; }); },
+            count: function(d, id){
+              return scripts.filter(function(sc){ return window.Favorites.listOf(d, 'script', sc.slug) === id; }).length;
+            },
+            onPick: draw
           });
+          var favOpened = false;
+          var favLoad = function(){
+            favChips.refresh().then(function(r){
+              favBox.closest('.filter-group').hidden = !r.any;
+              if (r.any) showBar();
+              if (!favOpened && r.any && /[?&]favorites=1(&|$)/.test(location.search) && favBox.querySelector('[data-fav-list="0"]')) {
+                favOpened = true; FAVST[0] = 1; favChips.paint(); r.active = true;
+              }
+              if (r.was || r.active) draw();
+            });
+          };
+          favLoad();
+          window.Favorites.onChange(favLoad);
         }
         if (toggle) {
           toggle.addEventListener('click', function(){
@@ -222,6 +225,21 @@
             toggle.classList.toggle('open', open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
           });
+        }
+        // Back (or a reload) finds the chips as they were left.
+        var kept = BotcData.keep('scripts', function(){
+          return { c: curataOnly, t: teensyOnly, fav: FAVST, open: bar.classList.contains('open') };
+        });
+        if (kept) {
+          [['fc-curata', 'c'], ['fc-teensy', 't']].forEach(function(p){
+            var b = document.getElementById(p[0]);
+            if (!kept[p[1]] || !b || b.closest('.filter-group').hidden) return;
+            if (p[1] === 'c') curataOnly = true; else teensyOnly = true;
+            b.classList.add('active');
+          });
+          Object.keys(kept.fav || {}).forEach(function(id){ FAVST[id] = kept.fav[id]; });
+          if (favChips) favChips.paint();
+          if (kept.open && toggle && !bar.hidden) toggle.click();
         }
         draw();
       })

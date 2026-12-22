@@ -155,7 +155,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
         <div class="sb-fld">
           <label for="p-blurb">Blurb <span class="opt">(shown under its link on the script/collection page; automatic if left blank)</span></label>
-          <textarea id="p-blurb" rows="2" maxlength="300"></textarea>
+          <textarea id="p-blurb" rows="2"></textarea>
         </div>
 
         <div class="sb-fld">
@@ -302,6 +302,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/theme-editor.js"></script>
   <script src="assets/wiki-editor.js"></script>
   <script src="assets/page-preview.js"></script>
+  <script src="assets/unsaved.js"></script>
   <script>
   (function(){
     function $(id){ return document.getElementById(id); }
@@ -378,9 +379,23 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         comments: $('p-comments').checked,
         article: $('p-article').checked,
         // Only once known (loaded or typed), so a stale form never clears it.
-        customUrl: cuField.known() ? cuField.get() : undefined
+        customUrl: cuField.known() ? cuField.get() : undefined,
+        baseUpdatedAt: (slug && baseUpdatedAt) || undefined
       };
     }
+
+    /* The row's stamp as of the copy in this form, sent with each save so the
+       Worker refuses one built on a copy somebody has since saved over. */
+    var baseUpdatedAt = '';
+    // Leaving with something changed asks first (assets/unsaved.js).
+    var readOnly = false;
+    var guard = window.Unsaved.watch(function(){
+      if (readOnly) return 0;
+      var p = collect();
+      delete p.baseUpdatedAt;
+      return [p, headerData, bgData];
+    });
+    window.ThemeEditor.listen(guard.touch);   // the preview's own dragging happens in its frame
 
     // The live page beside the form (page-preview.js), drawn by the same
     // renderWikiPage() the Worker uses for /p/.
@@ -596,11 +611,13 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (!p.body.trim()) { say('err', 'Write something in the page body first.'); return Promise.resolve(); }
       if (!slug && !parentType) { say('err', 'This page has nothing to attach to.'); return Promise.resolve(); }
       p.status = status;
+      var mark = guard.mark();
       $('p-publish').disabled = true; $('p-draft').disabled = true;
       say('work', status === 'published' ? 'Publishing…' : 'Saving draft…');
 
       return api('/api/wiki-page', p).then(function(res){
         slug = res.slug;
+        baseUpdatedAt = res.updatedAt || '';
         parentName = res.parentName || parentName;
         parentKey = res.parentKey || parentKey;
         parentType = res.parentType || parentType;
@@ -619,26 +636,32 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           var again = collect();
           again.status = status;
           again.slug = slug;
-          return api('/api/wiki-page', again);
+          return api('/api/wiki-page', again).then(function(res2){
+            baseUpdatedAt = res2.updatedAt || '';
+            return res2;
+          });
         });
       }).then(function(res){
         if (cuField.known()) cuField.set(res.customUrl || '');
         setPill(res.status);
         showParent(); showUrl(); preview(); loadSiblings();
         var url = 'p/' + encodeURIComponent(res.customUrl || slug);
-        if (res.customUrlError) say('err', esc(res.customUrlError));
+        var note = res.customUrlError ? ' <em>' + esc(res.customUrlError) + '</em>' : '';
+        if (removeBg) bgPath = '';
+        removeHeader = removeBg = false;   // stored now
+        guard.saved(mark);
         if (editorMode) {
-          say('ok', res.status === 'published'
+          say('ok', (res.status === 'published'
             ? '<span class="ico ico-check" aria-hidden="true"></span> Saved. <a href="' + url + '" target="_blank" rel="noopener">View the page →</a>'
-            : '<span class="ico ico-check" aria-hidden="true"></span> Saved as a draft. The owner of ' + esc(parentName || 'the parent page') + ' decides when it goes live. <a href="' + url + '" target="_blank" rel="noopener">Preview →</a>');
+            : '<span class="ico ico-check" aria-hidden="true"></span> Saved as a draft. The owner of ' + esc(parentName || 'the parent page') + ' decides when it goes live. <a href="' + url + '" target="_blank" rel="noopener">Preview →</a>') + note);
           $('p-publish').disabled = false; $('p-draft').disabled = false;
           return;
         }
-        say('ok', res.status === 'published'
+        say('ok', (res.status === 'published'
           ? '<span class="ico ico-check" aria-hidden="true"></span> Published. <a href="' + url + '" target="_blank" rel="noopener">View the page →</a> ' +
             (isArticle() ? 'It is listed on <a href="articles">Articles</a>.'
               : 'It is linked from <a href="' + parentHref() + '">' + esc(parentName || 'its parent page') + '</a>.')
-          : '<span class="ico ico-check" aria-hidden="true"></span> Draft saved. Only you can see it. <a href="' + url + '" target="_blank" rel="noopener">Preview →</a>');
+          : '<span class="ico ico-check" aria-hidden="true"></span> Draft saved. Only you can see it. <a href="' + url + '" target="_blank" rel="noopener">Preview →</a>') + note);
         $('p-publish').disabled = false; $('p-draft').disabled = false;
       }).catch(function(err){
         say('err', '<span class="ico ico-x" aria-hidden="true"></span> ' + esc(err.message));
@@ -652,6 +675,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (!slug) return;
       if (!confirm('Delete "' + ($('p-title').value.trim() || slug) + '" for good?\n\nIts comments are deleted too. This cannot be undone.')) return;
       api('/api/wiki-page', { action: 'delete', slug: slug }).then(function(){
+        guard.saved();
         location.href = parentHref();
       }).catch(function(err){ say('err', '<span class="ico ico-x" aria-hidden="true"></span> ' + esc(err.message)); });
     });
@@ -715,6 +739,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         .then(function(r){ if (!r.ok) throw new Error('not found'); return r.json(); })
         .then(function(res){
           var p = res.page;
+          baseUpdatedAt = res.updatedAt || p.updatedAt || '';
           parentType = p.parentType; parentKey = p.parentKey; parentName = p.parentName || '';
           $('p-title').value = p.title || '';
           $('p-subtitle').value = p.subtitle || '';
@@ -766,6 +791,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           showParent(); showUrl(); applyEditorMode();
           if (res.canEdit === false) {
             say('err', 'This page belongs to another account, so you cannot save changes to it.');
+            readOnly = true;
             $('p-publish').disabled = true; $('p-draft').disabled = true;
             $('p-delete').style.display = 'none';
           }
@@ -784,13 +810,15 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         wire();
         if (!$('p-author').value) $('p-author').value = me.displayName || me.username || '';
         if (slug) {
-          loadPage().then(function(){ loadSiblings(); preview(); })
+          loadPage().then(function(){ guard.saved(); loadSiblings(); preview(); })
             .catch(function(){ gate('Page not found', 'That page does not exist, or it is a draft on another account.'); });
         } else if (isArticle()) {
+          guard.saved();
           window.WikiEditor.autoGrow($('p-body'));
           showParent();
           preview();
         } else if (parentType && parentKey) {
+          guard.saved();
           window.WikiEditor.autoGrow($('p-body'));
           loadSiblings();
           preview();

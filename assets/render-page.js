@@ -38,6 +38,16 @@
     return esc(s).replace(/\[\[([^\]\n]{1,160})\]\]/g, '<span class="tok">$1</span>');
   }
   function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+  // encodeURIComponent throws on half a surrogate pair, and one odd name must
+  // not take the whole page down.
+  function encURI(s) {
+    s = String(s);
+    try { return encodeURIComponent(s); } catch (e) {
+      return encodeURIComponent(s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+        function (m) { return m.length > 1 ? m : '\ufffd'; }));
+    }
+  }
+  function asList(v) { return Array.isArray(v) ? v : []; }
 
   var TEAMS = [
     ['townsfolk', 'Townsfolk'], ['outsider', 'Outsider'], ['minion', 'Minion'],
@@ -65,9 +75,24 @@
   var GOOD = { townsfolk: 1, outsider: 1 };
   // Blue for good, the wiki's purple for Other, the stylesheet's red else.
   function teamCls(t) { return GOOD[t] ? ' good' : t === 'other' ? ' other' : ''; }
-  var DIFFICULTY_LABEL = {
-    beginner: 'Beginner', intermediate: 'Intermediate', veteran: 'Veteran'
-  };
+  // A script's Storyteller / player complexity, as the official site rates
+  // scripts: 0 to 5 in steps of 0.5. Anything else reads as not set (null).
+  // Five square pips, half a pip for a .5, then the number.
+  function complexityHTML(n) {
+    var pips = '';
+    for (var i = 1; i <= 5; i++) {
+      pips += '<i class="sv-cx-pip' + (n >= i ? ' on' : n >= i - 0.5 ? ' half' : '') + '"></i>';
+    }
+    return '<span class="sv-cx" role="img" aria-label="' + n + ' out of 5">' +
+      '<span class="sv-cx-pips" aria-hidden="true">' + pips + '</span>' +
+      '<span class="sv-cx-n" aria-hidden="true">' + n + '</span></span>';
+  }
+  function complexityValue(v) {
+    if (v === '' || v == null || typeof v === 'boolean') return null;
+    var n = Number(v);
+    if (!isFinite(n) || n < 0 || n > 5 || n * 2 !== Math.round(n * 2)) return null;
+    return n;
+  }
 
   /* ── Theme ──
      Stored as data.theme on scripts, collections, wiki pages, news and (in
@@ -750,7 +775,7 @@
       var ma = manual[a.slug] != null ? manual[a.slug] : Infinity;
       var mb = manual[b.slug] != null ? manual[b.slug] : Infinity;
       if (ma !== mb) return ma - mb;
-      return (a.name || '').localeCompare(b.name || '');
+      return String(a.name || '').localeCompare(String(b.name || ''));
     });
   }
 
@@ -758,7 +783,7 @@
   function b64url(str) {
     var b64 = '';
     if (typeof btoa === 'function') {
-      b64 = btoa(unescape(encodeURIComponent(str)));
+      b64 = btoa(unescape(encURI(str)));
     } else if (typeof Buffer !== 'undefined') {
       b64 = Buffer.from(str, 'utf8').toString('base64');
     } else {
@@ -774,7 +799,7 @@
      Rows without one (the editors' live preview, a legacy import) get the
      bare URL, which still revalidates every time as it always did. */
   function artVer(c) {
-    return c && c.v ? '?v=' + encodeURIComponent(String(c.v)) : '';
+    return c && c.v ? '?v=' + encURI(String(c.v)) : '';
   }
   function artSrc(c, root) {
     if (c.art) return root + 'assets/' + c.art + artVer(c);
@@ -831,7 +856,7 @@
     return artSrc(c, root);
   }
   function charHref(c, root) {
-    var p = c.page || ('c/' + c.slug);
+    var p = String(c.page || ('c/' + c.slug));
     if (/^https?:/i.test(p)) return p;
     return root + p.replace(/\.html$/, '');
   }
@@ -848,7 +873,7 @@
     // An image picked in an editor and not uploaded yet (the live preview).
     if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(p)) return p;
     return root + 'assets/' + p + (version
-      ? (p.indexOf('?') === -1 ? '?' : '&') + 'v=' + encodeURIComponent(String(version)) : '');
+      ? (p.indexOf('?') === -1 ? '?' : '&') + 'v=' + encURI(String(version)) : '');
   }
   /* The srcset for a banner or logo: the browser-made WebP copies at the
      320/640/1280 slots (media/{slot}/{path}.webp, see assets/art-thumb.js).
@@ -861,9 +886,10 @@
      the three slots as they always were — the copies made before the
      no-enlarging rule really are those widths. */
   function responsiveAttrs(root, path, version, sizes, imageW) {
-    if (!/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(String(path || ''))) return '';
-    var encodedPath = path.split('/').map(encodeURIComponent).join('/');
-    var query = version ? '?v=' + encodeURIComponent(String(version)) : '';
+    path = String(path || '');
+    if (!/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(path)) return '';
+    var encodedPath = path.split('/').map(encURI).join('/');
+    var query = version ? '?v=' + encURI(String(version)) : '';
     var srcW = typeof imageW === 'number' ? imageW
       : (imageW && typeof imageW === 'object' ? Number(imageW[path]) : 0);
     srcW = srcW > 0 && srcW <= 20000 ? Math.round(srcW) : 0;
@@ -941,7 +967,7 @@
     var hasCurata = !!(c.curata || cls === 'curata');
     return ' data-team="' + esc(c.team || '') + '"' +
       ' data-tags="' + esc(c.tags || '') + '"' +
-      ' data-creator="' + esc((c.creator || '').trim()) + '"' +
+      ' data-creator="' + esc(String(c.creator || '').trim()) + '"' +
       ' data-name="' + esc(c.name || '') + '"' +
       // The set this character's own "Appears in" row names — the typed
       // line, else a collection that lists it by hand — for "Group: By
@@ -1056,7 +1082,7 @@
         '<h2 class="type-header' + teamCls(key) + '">' +
         // A renamed Other heading ("Spirit") is not the Other team page.
         (key === 'other' && label !== 'Other' ? esc(label)
-          : '<a class="team-header-link" href="' + esc(root) + 'team?t=' + encodeURIComponent(key) + '">' + esc(label) + '</a>') +
+          : '<a class="team-header-link" href="' + esc(root) + 'team?t=' + encURI(key) + '">' + esc(label) + '</a>') +
         ' <span class="coll-team-count">(' + grp.length + ')</span></h2>' +
         '<div class="type-rule"></div>' +
         '<div class="char-grid">' + grp.map(cardHTML).join('') + '</div></section>';
@@ -1083,7 +1109,8 @@
 
     var out = [], seen = Object.create(null);
     entries.forEach(function (c) {
-      (c.jinxes || []).forEach(function (j) {
+      asList(c.jinxes).forEach(function (j) {
+        if (!j) return;
         var t = resolve(j, root);
         if (!t.external) return;                 // a wiki pair, already listed
         var key = normJinxId(t.name);
@@ -1104,7 +1131,7 @@
      synopsis ('top'), or as a box in the sidebar under the information box
      ('side'). */
   function renderBootlegger(rules, side) {
-    var list = (rules || []).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
+    var list = asList(rules).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     if (!list.length) return '';
     var items = '<ul class="sv-boot-list">' + list.map(function (r) {
       return '<li>' + tok(r) + '</li>';
@@ -1149,7 +1176,7 @@
       // A jinx whose other half has left the roster simply stops applying.
       // Not an error, and the entry stays put in case it comes back.
       if (!a || !b || a === b) return;
-      out.push({ a: a, b: b, text: (j.text || '').trim(), custom: true });
+      out.push({ a: a, b: b, text: String(j.text || '').trim(), custom: true });
     });
     return out;
   }
@@ -1268,7 +1295,7 @@
     return keyed.sort(function (a, b) {
       return a.key - b.key || a.it.n - b.it.n ||
         (b.it.mark ? 1 : 0) - (a.it.mark ? 1 : 0) ||
-        (a.it.c.name || '').localeCompare(b.it.c.name || '');
+        String(a.it.c.name || '').localeCompare(String(b.it.c.name || ''));
     }).map(function (x) { return x.it; });
   }
 
@@ -1322,7 +1349,7 @@
       '<p class="sv-credits-sub">Creators with characters on this page</p>' +
       '<ul class="sv-credits-list">' + names.map(function (n) {
         var mf = dep('creatorMarkHTML'), mk = mf ? mf(n) : '';
-        return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +
+        return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
           (mk ? ' ' + mk : '') +
           ' <span class="sv-credits-count">(' + counts[n] + ')</span></li>';
       }).join('') + '</ul></div>';
@@ -1338,7 +1365,7 @@
   }
 
   function renderInfobox(opts) {
-    // opts: {root, logoPath, author, version, difficulty, entries, extraRows[],
+    // opts: {root, logoPath, author, version, stComplexity, playerComplexity, entries, extraRows[],
     //        authorProminent} — authorProminent shows the author as a bold
     //        credit line at the top of the box instead of a plain table row.
     var root = opts.root;
@@ -1349,7 +1376,7 @@
       function (s) { return String(s || '').split(',').map(function (n) { return n.trim(); }).filter(Boolean); })(opts.author);
     var authorLink = authors.map(function (n) {
       var mk = typeof markFn === 'function' ? (markFn(n) || '') : '';
-      return '<a class="author-link" href="' + esc(root) + 'author?a=' + encodeURIComponent(n) + '">' + esc(n) + '</a>' +
+      return '<a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
         (mk ? ' ' + mk : '');
     }).join(', ');
     var rows = '';
@@ -1357,9 +1384,10 @@
       rows += '<dt>Author' + (authors.length > 1 ? 's' : '') + ':</dt><dd>' + authorLink + '</dd>';
     }
     if (opts.version) rows += '<dt>Version:</dt><dd>' + esc(opts.version) + '</dd>';
-    if (opts.difficulty && DIFFICULTY_LABEL[opts.difficulty]) {
-      rows += '<dt>Difficulty:</dt><dd><span class="sv-difficulty sv-difficulty-' + esc(opts.difficulty) + '">' + DIFFICULTY_LABEL[opts.difficulty] + '</span></dd>';
-    }
+    [['stComplexity', 'Storyteller complexity'], ['playerComplexity', 'Player complexity']].forEach(function (c) {
+      var n = complexityValue(opts[c[0]]);
+      if (n !== null) rows += '<dt>' + c[1] + ':</dt><dd>' + complexityHTML(n) + '</dd>';
+    });
     teamCounts(opts.entries).forEach(function (tc) {
       rows += '<dt>' + tc[0] + ':</dt><dd>' + tc[1] + '</dd>';
     });
@@ -1408,85 +1436,63 @@
   }
 
   /* The id the exported JSON uses for a character, the same one buildSchema
-     writes, so a jinx, a night list and the roster all name it identically.
-     Render.exportId is the rule (name + creator + set); `opts` is the
-     script's or collection's own export settings plus the set the export is
-     FOR, so every character in one file is qualified by that file's page.
-     Without render.js this falls back to the bare squashed name, which is
-     what the wiki wrote before ids were qualified. */
+     writes, so a jinx, a night list and the roster all name it identically
+     (Render.exportId). */
   function exportId(c, opts) {
     var f = dep('exportId');
     if (f) return f(c, opts);
-    var slugId = dep('slugId');
-    return c.jsonId || (slugId ? slugId(c.name) : String(c.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+    return c.official ? String(c.slug).replace(/^off-/, '') : String(c.slug || c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
 
   /* The export settings a script or collection carries, as buildSchema wants
-     them. `set` is the page the export is for — "the collection or script
-     it's in" — so the same character exports under this script's name here
-     and under that collection's name there, and a tool loading both sees two
-     entries rather than one silently overwriting the other. */
-  function exportOpts(sc, setName) {
+     them, with this file's ids worked out (Render.rosterIds). `setName` is
+     the page the export is for: its address rather than its name, which can
+     be edited. */
+  function exportOpts(sc, setName, entries) {
     var e = (sc && sc.exportIds) || {};
-    return {
-      mode: e.mode || 'full',
-      prefix: e.prefix || '',
-      suffix: e.suffix || '',
-      set: setName === undefined ? undefined : (setName || '')
-    };
+    var xo = { mode: e.mode || '', prefix: e.prefix || '', suffix: e.suffix || '', set: setName || undefined };
+    var allocate = dep('rosterIds');
+    if (allocate) xo.ids = allocate(entries, xo);
+    return xo;
   }
 
-  /* A jinx's id exactly as the character stored it — what the export falls
-     back to when the target is not on this script and so cannot be qualified
-     against it. */
-  function rawJinxId(j) {
-    var slugId = dep('slugId');
-    return j.id || (slugId ? slugId(j.name || '') : norm(j.name));
-  }
-
-  /* The id every jinx on this export writes for its target.
-
-     A jinx has to meet its target INSIDE the file — the app reads jinxes off
-     the characters and pairs them by id — and the id a character exports
-     under is now qualified (Render.exportId), while the id a jinx stored is
-     whatever its writer or an import typed years ago. So a jinx whose target
-     is on this script is rewritten to that target's exported id; one whose
-     target is not keeps the raw id, which is the best answer there is.
-
-     `host` is the character whose jinx it is, which is what settles a name
-     more than one page answers to (Render.jinxLookupKeys, gotcha 8).
-     Render.jinxTargetCheck is the shared resolver, so this cannot disagree
-     with the jinx list the page itself draws — and it leaves an OFFICIAL
-     character's id alone, because that id is the app's own key for a
-     character it already ships. */
+  /* (host) => (jinx) => the id that jinx is written with. The app pairs
+     jinxes by id, so one with somebody on this script takes the id they
+     export under here. '' means leave the jinx out: its other half is not on
+     this script, and a different character here has the id it would carry. */
   function jinxIdWriter(entries, xo) {
-    var jinxCharIndex = dep('jinxCharIndex');
-    var jinxTargetCheck = dep('jinxTargetCheck');
-    if (!jinxCharIndex || !jinxTargetCheck) return null;
-    var index = jinxCharIndex(entries);
+    var resolver = dep('scriptJinxResolver'), schemaJinxId = dep('schemaJinxId');
+    if (!resolver || !schemaJinxId) return null;
+    var resolve = resolver(entries), here = Object.create(null);
+    entries.forEach(function (c) { here[exportId(c, xo)] = 1; });
     return function (host) {
       return function (j) {
-        var chk = jinxTargetCheck(j, host, index);
-        if (chk.official || !chk.picked) return rawJinxId(j);
-        return exportId(chk.picked, xo);
+        var t = resolve(j, host);
+        if (t) return t === host ? '' : exportId(t, xo);
+        var id = schemaJinxId(j, host);
+        return here[id] ? '' : id;
       };
     };
+  }
+
+  /* A character's jinx list as this file writes it. */
+  function exportedJinxes(c, idOf) {
+    return asList(c.jinxes).filter(Boolean).map(function (j) {
+      return { id: idOf(j), reason: j.text || j.reason || '' };
+    }).filter(function (j) { return j.id; });
   }
 
   /* Per-character jinx lists for the export, but ONLY for the characters this
      script's own jinx edits actually touch. Everyone else exports exactly what
      they always did. Returns null when the script has no jinx edits at all. */
-  function jinxExportMap(entries, edits, xo) {
+  function jinxExportMap(entries, edits, xo, writer) {
     edits = edits || {};
-    xo = xo || {};
-    var off = Array.isArray(edits.off) ? edits.off : [];
-    var add = Array.isArray(edits.add) ? edits.add : [];
-    if (!off.length && !add.length) return null;
+    var off = asList(edits.off), add = asList(edits.add);
+    if (!writer || (!off.length && !add.length)) return null;
 
     var bySlug = Object.create(null);
-    (entries || []).forEach(function (c) { bySlug[c.slug] = c; });
-    var resolver = dep('scriptJinxResolver');
-    var resolve = resolver ? resolver(entries || []) : function () { return null; };
+    entries.forEach(function (c) { bySlug[c.slug] = c; });
+    var resolve = dep('scriptJinxResolver')(entries);
     var touched = Object.create(null);
     off.forEach(function (k) {
       String(k).split('|').forEach(function (s) { if (bySlug[s]) touched[s] = 1; });
@@ -1495,34 +1501,23 @@
 
     var final = scriptJinxes(entries, edits);
     var map = Object.create(null);
+    function flat(list) {
+      return JSON.stringify(list.map(function (j) { return [j.id, j.reason]; }).sort());
+    }
     Object.keys(touched).forEach(function (slug) {
-      var c = bySlug[slug];
+      var c = bySlug[slug], idOf = writer(c);
       // Jinxes this character carries with someone who is NOT on this script
-      // stay exactly as written: they are part of the character, and this
-      // script has no business editing them out of it.
-      var kept = (c.jinxes || []).filter(function (j) {
-        return !resolve(j, c);
-      }).map(function (j) {
-        // The target is NOT on this script, so there is no entry to qualify
-        // this against: the id stays exactly as the character stored it.
-        return { id: j.id || rawJinxId(j), reason: j.text || j.reason || '' };
-      });
+      // are part of the character, and not this script's to edit out of it.
+      var kept = exportedJinxes({ jinxes: asList(c.jinxes).filter(function (j) { return j && !resolve(j, c); }) }, idOf);
       final.forEach(function (j) {
-        if (j.a !== c) return;
-        kept.push({ id: exportId(j.b, xo), reason: j.text });
+        if (j.a === c) kept.push({ id: exportId(j.b, xo), reason: j.text });
       });
       // Only characters whose jinxes actually CHANGED go in the map. Switching
       // a jinx off touches both ends of the pair, but the text usually lives
       // on one of them, and forcing the other into the map would export an
       // official character as a full object, quietly replacing the app's own
       // copy of it to say nothing at all.
-      var before = JSON.stringify((c.jinxes || []).map(function (j) {
-        return [j.id || '', j.text || j.reason || ''];
-      }));
-      var after = JSON.stringify(kept.map(function (j) {
-        return [j.id || '', j.reason || ''];
-      }));
-      if (before !== after) map[slug] = { list: kept };
+      if (flat(exportedJinxes(c, idOf)) !== flat(kept)) map[slug] = kept;
     });
     return map;
   }
@@ -1612,22 +1607,9 @@
     var buildSchema = dep('buildSchema');
     sc = sc || {};
     opts = opts || {};
-    /* The set every character in this file is qualified by: the page the
-       export is FOR (see Render.exportId).
-
-       The id, not the display name — a script's name can be edited and every
-       id would move with it, while its address never does; a collection is
-       keyed on its kebab `id` for the same reason its URL is. An unnamed
-       roster (the Script Builder before it has been named) has no set to
-       qualify by at all, so each character keeps its own, which is what an
-       undefined `set` means to Render.exportId. */
-    var setKey = opts.set === undefined
-      ? (sc.id || sc.slug || sc.editSlug || sc.name || sc.displayName || '')
-      : opts.set;
-    var xo = exportOpts(sc, setKey || undefined);
-    var allocate = dep('rosterIds');
-    if (allocate) xo.ids = allocate(entries, xo);
-    var writeJinxId = jinxIdWriter(entries, xo);
+    entries = asList(entries);
+    var xo = exportOpts(sc, sc.id || sc.slug || sc.editSlug || sc.name || sc.displayName || '', entries);
+    var writer = jinxIdWriter(entries, xo);
     var meta = { id: '_meta', name: name || 'Homebrew Script' };
     if (author) meta.author = author;
     if (logoPath) meta.logo = exportImageURL(logoPath);
@@ -1635,24 +1617,21 @@
     if (bg) meta.background = exportImageURL(bg);
     if (sc.hideTitle) meta.hideTitle = true;
     if (sc.almanac) meta.almanac = sc.almanac;
-    var boot = (sc.bootlegger || []).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
+    var boot = asList(sc.bootlegger).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     if (boot.length) meta.bootlegger = boot;
 
-    var jinxMap = jinxExportMap(entries, sc.jinxEdits, xo);
+    var jinxMap = jinxExportMap(entries, sc.jinxEdits, xo, writer);
     var arr = [meta];
     entries.forEach(function (c) {
       var own = jinxMap && jinxMap[c.slug];
       if (c.official && !own) { arr.push(String(c.slug).replace(/^off-/, '')); return; }
       if (!buildSchema) return;
-      var src = c;
-      if (own) { src = {}; for (var k in c) src[k] = c[k]; src.jinxes = own.list; }
-      // A character rebuilt by jinxExportMap already carries this script's
-      // ids; everyone else's jinxes are rewritten as they are built.
-      var cOpts = { ids: xo.ids, mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set };
-      cOpts.jinxId = own
-        ? function (j) { return j.id; }   // jinxExportMap already wrote these
-        : (writeJinxId ? writeJinxId(c) : undefined);
-      var o = buildSchema(src, cOpts);
+      var src = {};
+      for (var k in c) src[k] = c[k];
+      if (writer) src.jinxes = own || exportedJinxes(c, writer(c));
+      // The ids are this file's already.
+      var o = buildSchema(src, { ids: xo.ids, mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set,
+        jinxId: writer ? function (j) { return j.id; } : undefined });
       // The script asked for its creators' marks on the names: the official
       // app prints names as text, so this is the mark's glyph.
       var nwm = sc.creatorMarks && dep('nameWithMarks');
@@ -1702,7 +1681,7 @@
 
   /* ── shared page body ── */
   function renderPageBody(cfg) {
-    /* cfg: {root, name, header, logo, tagline, author, version, difficulty,
+    /* cfg: {root, name, header, logo, tagline, author, version, stComplexity, playerComplexity,
              synopsis, gameplay, strategyGood, strategyEvil, description,
              entries, missing[], jsonText, actions[], extraInfoRows[],
              creditsEntries, pagesHTML, boxesHTML, newPageHref} */
@@ -1717,7 +1696,6 @@
     var metaParts = [cfg.entries.length + ' character' + (cfg.entries.length === 1 ? '' : 's')];
     if (cfg.author) metaParts.push('by ' + esc(cfg.author));
     if (cfg.version) metaParts.push('v' + esc(String(cfg.version).replace(/^v/i, '')));
-    if (cfg.difficulty && DIFFICULTY_LABEL[cfg.difficulty]) metaParts.push(DIFFICULTY_LABEL[cfg.difficulty]);
     top += '<p class="script-meta-line">' + metaParts.join(' · ') + '</p>';
     top += ownerBar(cfg.editHref, 'Edit this script');
 
@@ -1747,7 +1725,8 @@
 
     var aside = renderInfobox({
       root: root, logoPath: cfg.logo, artVersion: cfg.artVersion, imageW: cfg.imageW, author: cfg.author, version: cfg.version,
-      difficulty: cfg.difficulty, entries: cfg.entries, extraRows: cfg.extraInfoRows
+      stComplexity: cfg.stComplexity, playerComplexity: cfg.playerComplexity,
+      entries: cfg.entries, extraRows: cfg.extraInfoRows
     });
     if (cfg.bootleggerAt === 'side') aside += boot;
     aside += renderCredits(cfg.creditsEntries || cfg.entries, root);
@@ -1783,7 +1762,7 @@
     // lives prominently inside the Information box (linked to their page).
     var infobox = renderInfobox({
       root: root, logoPath: cfg.logo, artVersion: cfg.artVersion, imageW: cfg.imageW, author: cfg.author, version: cfg.version,
-      difficulty: cfg.difficulty, entries: cfg.entries, extraRows: cfg.extraInfoRows,
+      entries: cfg.entries, extraRows: cfg.extraInfoRows,
       authorProminent: true
     });
     var json = '<div class="sv-json-wrap">' + renderJsonPanel(cfg.jsonText, cfg.actions, cfg.jsonLabel, true) + '</div>';
@@ -1840,15 +1819,16 @@
       // button can just point at it. Works with no JavaScript, survives
       // "save link as", and cannot fail silently. See pageJsonResponse().
       { id: 'json-download', download: true,
-        href: root + 'api/page-json?type=script&slug=' + encodeURIComponent(sc.slug || ''),
+        href: root + 'api/page-json?type=script&slug=' + encURI(sc.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
       { href: root + 'script' + (share ? '?share=' + share : ''), label: 'Open in Script Builder' },
-      { href: root + 'tokens?script=' + encodeURIComponent(sc.slug || ''), label: 'Print Tokens' },
-      { href: root + 'fancyscripts?s=' + encodeURIComponent(sc.slug || ''), label: 'Fancy Sheet' }
+      { href: root + 'tokens?script=' + encURI(sc.slug || ''), label: 'Print Tokens' },
+      { href: root + 'fancyscripts?s=' + encURI(sc.slug || ''), label: 'Fancy Sheet' }
     ];
     return renderPageBody({
       root: root, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
-      tagline: sc.tagline, author: sc.author, version: sc.version, difficulty: sc.difficulty,
+      tagline: sc.tagline, author: sc.author, version: sc.version,
+      stComplexity: sc.stComplexity, playerComplexity: sc.playerComplexity,
       synopsis: sc.synopsis, gameplay: sc.gameplay, strategyGood: sc.strategyGood,
       strategyEvil: sc.strategyEvil, description: sc.description,
       entries: entries, orderMap: orderMap, missing: missing, jsonText: jsonText, actions: actions,
@@ -1877,14 +1857,14 @@
     // Browse/filter now lives on this page, so that action is gone.
     var actions = [
       { id: 'json-download', download: true,
-        href: root + 'api/page-json?type=collection&slug=' + encodeURIComponent(coll.id || coll.slug || ''),
+        href: root + 'api/page-json?type=collection&slug=' + encURI(coll.id || coll.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
-      { href: root + 'tokens?collection=' + encodeURIComponent(coll.slug || coll.id || ''), label: 'Print Tokens' },
-      { href: root + 'fancyscripts?c=' + encodeURIComponent(coll.id || coll.slug || ''), label: 'Fancy Sheet' }
+      { href: root + 'tokens?collection=' + encURI(coll.slug || coll.id || ''), label: 'Print Tokens' },
+      { href: root + 'fancyscripts?c=' + encURI(coll.id || coll.slug || ''), label: 'Fancy Sheet' }
     ];
     return renderCollectionBody({
       root: root, name: name, header: coll.header, logo: coll.logo, artVersion: coll.v, imageW: coll.imageW,
-      tagline: coll.tagline, author: coll.author, version: coll.version, difficulty: coll.difficulty,
+      tagline: coll.tagline, author: coll.author, version: coll.version,
       synopsis: coll.synopsis, gameplay: coll.gameplay, strategyGood: coll.strategyGood,
       strategyEvil: coll.strategyEvil, description: coll.description,
       entries: members, orderMap: orderMap, jsonText: jsonText, actions: actions,
@@ -1938,7 +1918,7 @@
     thumbFallback: thumbFallback, TILE_SIZES: TILE_SIZES,
     artVer: artVer,
     imgSrc: imgSrc, responsiveAttrs: responsiveAttrs, pagesSection: pagesSection,
-    DIFFICULTY_LABEL: DIFFICULTY_LABEL
+    complexityValue: complexityValue
   };
   if (typeof window !== 'undefined') { window.PageRender = api; }
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }

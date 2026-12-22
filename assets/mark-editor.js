@@ -124,13 +124,16 @@
     });
     $('me-giveup').addEventListener('click', function () {
       if (!confirm('Give up your mark? Anyone will be able to claim it.')) return;
+      var btn = this;
+      btn.disabled = true;
       postJSON({ remove: true }).then(function (res) {
+        btn.disabled = false;
         if (!res.ok) { msg('err', res.body.error || 'Could not remove your mark.'); return; }
         state.mark = null; state.glyph = '';
         $('me-glyph').value = '';
         msg('ok', 'Your mark is gone.');
         status(); palette(); paint();
-      });
+      }, function () { btn.disabled = false; msg('err', 'Could not remove your mark.'); });
     });
 
     Promise.all([

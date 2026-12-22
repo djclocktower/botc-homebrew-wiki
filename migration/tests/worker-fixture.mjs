@@ -19,6 +19,27 @@ async function argon2ModuleUrl() {
   return 'data:text/javascript;base64,' + Buffer.from(src).toString('base64');
 }
 
+// Two limits D1 has and node:sqlite does not: 100 bound values in one
+// statement (below), and 50 bytes in a LIKE pattern, wherever the pattern
+// came from. Past either it fails the query.
+function d1Like(refused) {
+  return (pattern, text, escape) => {
+    if (pattern == null || text == null) return null;
+    pattern = String(pattern);
+    if (Buffer.byteLength(pattern) > 50) {
+      refused.push('LIKE or GLOB pattern too complex: ' + pattern.slice(0, 80));
+      throw new Error('D1_ERROR: LIKE or GLOB pattern too complex');
+    }
+    let re = '';
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i];
+      if (escape && c === escape) re += (pattern[++i] || '').replace(/[^\w]/g, '\\$&');
+      else re += c === '%' ? '[^]*' : c === '_' ? '[^]' : c.replace(/[^\w]/g, '\\$&');
+    }
+    return new RegExp('^' + re + '$', 'i').test(String(text)) ? 1 : 0;
+  };
+}
+
 export async function fixture() {
   const argon2Url = await argon2ModuleUrl();
   // Appending test-only exports avoids changing the production module API.
@@ -41,15 +62,20 @@ export async function fixture() {
   db.exec(await read('migration/schema.sql'));
   db.exec("ALTER TABLE characters ADD COLUMN url_slug TEXT; INSERT OR REPLACE INTO settings(key,value) VALUES('content_version','7')");
   const calls = [], background = [], cache = new Map();
-  const state = { intercept: null, sessions: new Map() };
+  const state = { intercept: null, sessions: new Map(), d1Refused: [] };
+  db.function('like', { varargs: true, deterministic: true }, d1Like(state.d1Refused));
   const env = {
     DB: {
       prepare(sql) {
         const statement = {
-          values: [],
+          sql, values: [],
           bind(...values) { this.values = values; return this; },
           async execute(kind) {
             calls.push({ sql, kind });
+            if (this.values.length > 100) {
+              state.d1Refused.push('too many SQL variables: ' + sql.trim().replace(/\s+/g, ' ').slice(0, 120));
+              throw new Error('D1_ERROR: too many SQL variables');
+            }
             const native = db.prepare(sql);
             // A write reports through `meta` on D1, which is what the Worker
             // reads to count the rows an UPDATE actually touched; node:sqlite
@@ -66,8 +92,12 @@ export async function fixture() {
         };
         return statement;
       },
-      // Reads only: D1's batch runs each statement and returns every result.
-      async batch(statements) { return Promise.all(statements.map(st => st.all())); }
+      // D1's batch runs each statement and returns every result.
+      async batch(statements) {
+        const out = [];
+        for (const st of statements) out.push(await (/^\s*(select|with)\b/i.test(st.sql) ? st.all() : st.run()));
+        return out;
+      }
     },
     SESSIONS: { async get(key) { return state.sessions.has(key) ? JSON.stringify(state.sessions.get(key)) : null; } },
     ASSETS: { async fetch(request) {
@@ -99,7 +129,13 @@ export async function fixture() {
     // reader's request does.
     request(path, options) { return worker.hooks.app.fetch(new Request('https://botchomebrew.wiki' + path, options), env, ctx); },
     safeRequest(path, options) { return worker.default.fetch(new Request('https://botchomebrew.wiki' + path, options), env, ctx); },
-    async finish() { await Promise.all(background); db.close(); }
+    async finish() {
+      await Promise.all(background);
+      db.close();
+      // The Worker catches a good many failed queries, so a refusal is
+      // reported here as well as thrown.
+      if (state.d1Refused.length) throw new Error('D1 would refuse:\n' + state.d1Refused.join('\n'));
+    }
   };
 }
 

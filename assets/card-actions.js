@@ -93,6 +93,7 @@
     };
 
     var favSet = null;          // the account's saved characters, once known
+    var favData = null;         // the whole list payload: which list, its name
     var favBusy = {};           // slug -> a save is in flight
     var favLoading = null;
 
@@ -133,13 +134,21 @@
       return favLoading;
     }
 
-    function paintButton(btn, on) {
+    function paintButton(btn, on, slug) {
       var kind = btn.getAttribute('data-cq');
       var i = on ? 1 : 0;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.setAttribute('aria-label', LABEL[kind][i]);
-      btn.title = TITLE[kind][i];
+      // On one of the reader's own lists, the heart says which.
+      var list = (on && kind === 'fav' && favData && window.Favorites) ? window.Favorites.listOf(favData, 'character', slug) : 0;
+      if (list > 0) {
+        var name = window.Favorites.listName(favData, list);
+        btn.setAttribute('aria-label', 'In ' + name);
+        btn.title = 'On your list: ' + name;
+      } else {
+        btn.setAttribute('aria-label', LABEL[kind][i]);
+        btn.title = TITLE[kind][i];
+      }
     }
 
     /* Repaint every slot, or only the slots of one character: the same
@@ -155,7 +164,7 @@
           var kind = btns[j].getAttribute('data-cq');
           paintButton(btns[j], kind === 'script'
             ? script.indexOf(slug) !== -1
-            : !!(favSet && favSet.has(slug)));
+            : !!(favSet && favSet.has(slug)), slug);
         }
       }
     }
@@ -171,14 +180,20 @@
       // A heart tapped anywhere — a card, the character's own page, the
       // account page — keeps every card for that character in step.
       F.onChange(function (body) {
+        if (body && body.type === 'lists') { reread(F); return; }
         if (!body || body.type !== 'character' || !body.slug) return;
         if (!favSet) favSet = new Set();
         if (body.on) favSet.add(body.slug); else favSet.delete(body.slug);
-        paint(body.slug);
+        // favorites.js patched its own copy; pick up which list it is on.
+        F.lists().then(function (data) { if (data) favData = data; paint(body.slug); });
       });
+      reread(F);
+    }
+    function reread(F) {
       // A logged-out reader resolves null here without a request.
       F.lists().then(function (data) {
         if (!data) return;
+        favData = data;
         favSet = new Set(data.characters || []);
         paint();
       });
@@ -282,6 +297,26 @@
       }).catch(done);
     }
 
+    // A double click moves the character to the reader's next list.
+    function cycleFav(slug, btn) {
+      if (favBusy[slug]) return;
+      favBusy[slug] = true;
+      function done() { delete favBusy[slug]; }
+      favoritesReady().then(function (F) {
+        if (!F) return done();
+        return F.cycle('character', slug).then(function (body) {
+          if (!favSet) favSet = new Set();
+          favSet.add(slug);
+          pop(btn);
+          F.flash(btn, body.listName);
+        }).catch(function (err) {
+          alert((err && err.message) || 'Could not update your favorites.');
+        }).then(done);
+      }).catch(done);
+    }
+    var favTimers = new WeakMap();   // heart -> its single tap, waiting for a second
+    function many() { return !!(favData && favData.lists && favData.lists.length > 1); }
+
     // Capture phase: the card is a link, and this has to win before anything
     // else hears the click — the link's own navigation included.
     document.addEventListener('click', function (e) {
@@ -293,8 +328,12 @@
       var slot = btn.closest('.cq');
       var slug = slot && slot.getAttribute('data-cq-slug');
       if (!slug) return;
-      if (btn.getAttribute('data-cq') === 'script') toggleScript(slug, btn);
-      else toggleFav(slug, btn);
+      if (btn.getAttribute('data-cq') === 'script') { toggleScript(slug, btn); return; }
+      // One list: the tap acts at once. More: it waits a moment for a second.
+      var waiting = favTimers.get(btn);
+      if (waiting) { clearTimeout(waiting); favTimers.delete(btn); cycleFav(slug, btn); return; }
+      if (!many()) { toggleFav(slug, btn); return; }
+      favTimers.set(btn, setTimeout(function () { favTimers.delete(btn); toggleFav(slug, btn); }, 260));
     }, true);
 
     // Another tab changed the script; the Back button restored this page
@@ -308,6 +347,7 @@
       if (!listening || !window.Favorites) return;
       setTimeout(function () {
         window.Favorites.lists().then(function (data) {
+          favData = data || null;
           favSet = data ? new Set(data.characters || []) : null;
           paint();
         });

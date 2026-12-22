@@ -38,8 +38,8 @@
         .then(function (d) {
           if (my !== seq) return;
           if (d.error) show('bad', d.error);
-          else if (d.free === true) show('ok', '✓ ' + d.url + ' is yours to use.');
-          else if (d.free === false) show('bad', '✗ ' + d.url + ' is already taken. Try another.');
+          else if (d.free === true) show('ok', d.url + ' is yours to use.');
+          else if (d.free === false) show('bad', d.url + ' is already taken. Try another.');
           else show('', '');
         })
         .catch(function () { if (my === seq) show('', ''); });

@@ -79,21 +79,38 @@
      the rule is purely advisory. `anchor(match)` is optional: it returns an
      offset into the match, and only the text from there on is flagged and
      replaced — for rules that need leading context to be sure of themselves.
-     `label` is what the rules panel shows. */
+     `label` is what the rules panel shows.
+
+     `unsure(found, before, after)` is optional and is for words that are only
+     sometimes wrong. `before` and `after` are the text either side of the
+     hit. Return true and the hit is a warning, never part of a bulk fix;
+     return 'skip' and it is not a hit at all. A `fix` is applied to whole
+     collections at once, so it has to be right every time. */
+
+  // The part of the sentence already written before a hit, and what is left.
+  function sentenceBefore(before) { return before.split(/[.!?\[\]]/).pop(); }
+  function sentenceAfter(after) { return after.split(/[.!?\[\]]/)[0]; }
 
   var WORD_RULES = [
     /* ── clean autofixes: zero hits in the official corpus ── */
     { id: 'pick', sev: 'fix', cat: 'Terminology', label: 'pick / select → choose',
       from: /\b(pick|picks|picked|picking|select|selects|selected|selecting)\b/gi,
       to: function (m) {
-        return { pick: 'choose', picks: 'chooses', picked: 'chose', picking: 'choosing',
-                 select: 'choose', selects: 'chooses', selected: 'chose', selecting: 'choosing' }[m.toLowerCase()];
+        return { pick: 'choose', picks: 'chooses', picked: 'chosen', picking: 'choosing',
+                 select: 'choose', selects: 'chooses', selected: 'chosen', selecting: 'choosing' }[m.toLowerCase()];
+      },
+      // "you picked" wants chose, "the picked player" wants chosen; and a
+      // pick can be a noun ("your pick").
+      unsure: function (m, before) {
+        return /ed$/i.test(m) || /\b(a|an|the|your|their|its|this|that|each|1st|first|last|next|\w+['’]s)\s+$/i.test(before);
       },
       note: '"choose" is the only official selection verb' },
 
     { id: 'person', sev: 'fix', cat: 'Terminology', label: 'person / people → player',
-      from: /\b(person|persons|people)\b/gi,
-      to: function (m) { return m.toLowerCase() === 'person' ? 'player' : 'players'; },
+      from: /\b(person|persons|people)(['’]s)?\b/gi,
+      to: function (m) {
+        return { person: 'player', "person's": "player's", "people's": "players'" }[flatApos(m).toLowerCase()] || 'players';
+      },
       note: 'cards say player(s), never person or people' },
 
     { id: 'role', sev: 'fix', cat: 'Terminology', label: 'role → character',
@@ -122,7 +139,9 @@
 
     { id: 'betold', sev: 'fix', cat: 'Terminology', label: 'are told / find out → learn',
       from: /\b(are told|is told|be told|find out|finds out)\b/gi,
-      to: function () { return 'learn'; },
+      to: function (m) { return /^(is|finds)/i.test(m) ? 'learns' : 'learn'; },
+      // "is told to choose" is an order, not information.
+      unsure: function (m, before, after) { return /^(is|finds)/i.test(m) || /^\s+(to|by|not)\b/i.test(after); },
       note: '"learn" is the information verb' },
 
     { id: 'beginlearn', sev: 'fix', cat: 'Terminology', label: 'begin by learning → start knowing',
@@ -131,7 +150,8 @@
 
     { id: 'voteout', sev: 'fix', cat: 'Terminology', label: 'voted out / hanged → executed',
       from: /\b(voted out|vote out|hanged|hang|lynched|lynch)\b/gi,
-      to: function () { return 'executed'; },
+      to: function (m) { return /^(vote |hang$|lynch$)/i.test(m) ? 'execute' : 'executed'; },
+      unsure: function (m) { return /^(vote |hang$|lynch$)/i.test(m); },
       note: 'exile is not execution; neither is "hang"' },
 
     { id: 'arekilled', sev: 'fix', cat: 'Terminology', label: 'they are killed → they die',
@@ -147,6 +167,10 @@
       from: /\bchoose[^:.]{0,45}?,\s*(?:they|you|it)\b/gi,
       anchor: function (m) { return m.lastIndexOf(','); },
       to: function (m) { return m.replace(/^,/, ':'); },
+      // "If you choose a Minion, they learn…" is a condition: the comma is right.
+      unsure: function (m, before) {
+        return /\b(if|when|whenever|unless|until|after|before|while|who|that)\b/i.test(sentenceBefore(before));
+      },
       note: '"choose a player: they die", never "choose a player, they die"' },
 
     { id: 'diffrom', sev: 'fix', cat: 'Terminology', label: 'different from → different to',
@@ -180,6 +204,7 @@
 
     { id: 'noone', sev: 'fix', cat: 'Spelling', label: 'no one → no-one',
       from: /\bno one\b/gi, to: function () { return 'no-one'; },
+      unsure: function (m, before, after) { return /^\s+(player|character|team|alignment)/i.test(after) ? 'skip' : false; },
       note: 'as on the Vortox' },
 
     { id: 'notyou', sev: 'fix', cat: 'Terminology', label: '(not you) → (not yourself)',
@@ -189,6 +214,8 @@
     { id: 'thirdperson', sev: 'fix', cat: 'Structure', label: 'the cardholder → you',
       from: /\b(the cardholder|the holder|the player with this ability)\b/gi,
       to: function () { return 'you'; },
+      // The verb after it would need changing too ("the holder dies").
+      unsure: function (m, before, after) { return /^(['’]|\s+\w+s\b)/i.test(after); },
       note: 'card text is always second person' },
 
     { id: 'droisoned', sev: 'fix', cat: 'Terminology', label: 'droisoned → drunk or poisoned',
@@ -215,7 +242,7 @@
 
     { id: 'onceever', sev: 'fix', cat: 'Structure', label: 'once ever → Once per game',
       from: /\b(once ever|1 time per game|one time per game)\b/gi,
-      to: function () { return 'Once per game'; },
+      to: function () { return 'once per game'; },
       note: 'the official wording' },
 
     { id: 'power', sev: 'fix', cat: 'Terminology', label: 'power → ability',
@@ -252,10 +279,19 @@
     { id: 'teamside', sev: 'fix', cat: 'Terminology', label: 'their team → their alignment',
       from: /\b(the same team|the opposing team|on the same team|their team|your team)\b(?!\s+(wins?|loses?|win|lose|winning|losing))/gi,
       to: function (m) { return m.replace(/team/i, 'alignment'); },
+      unsure: function (m, before, after) {
+        if (/\b(win|wins|won|winning|lose|loses|lost|losing)\b/i.test(sentenceBefore(before) + ' ' + sentenceAfter(after))) return 'skip';
+        return !/same/i.test(m);            // "your team" can be the players on it
+      },
       note: 'a player’s side is their "alignment"; "your team" is reserved for winning and losing' },
 
     { id: 'faction', sev: 'fix', cat: 'Terminology', label: 'faction / side → alignment',
       from: /\b(faction|side)\b/gi, to: function () { return 'alignment'; },
+      // A side of the table is a place.
+      unsure: function (m, before, after) {
+        if (/faction/i.test(m)) return false;
+        return /\b(either|each|both|left|right|other|one|any)\s+$/i.test(before) || /^\s+(of|by|to)\b/i.test(after) ? 'skip' : true;
+      },
       note: 'cards say alignment' },
 
     /* ── warnings: the official corpus contains counterexamples ── */
@@ -432,10 +468,17 @@
     return issues;
   }
 
+  /* A full stop that ends no sentence: the ones in "e.g." and "i.e.", after a
+     short form, or in an ellipsis. */
+  function midSentenceStop(text, i) {
+    if (text.charAt(i) !== '.') return false;
+    if (text.charAt(i - 1) === '.' || text.charAt(i + 1) === '.') return true;
+    return /(^|[^\w'’])([a-z]|vs|etc|approx|incl|esp)$/i.test(text.slice(0, i));
+  }
   /* Index of the first non-space character of every sentence. */
   function sentenceStarts(text) {
     var raw = [0], i, out = [], seen = {};
-    for (i = 0; i < text.length; i++) if ('.!['.indexOf(text.charAt(i)) !== -1) raw.push(i + 1);
+    for (i = 0; i < text.length; i++) if ('.!['.indexOf(text.charAt(i)) !== -1 && !midSentenceStop(text, i)) raw.push(i + 1);
     raw.forEach(function (s) {
       while (s < text.length && /\s/.test(text.charAt(s))) s++;
       if (!seen[s]) { seen[s] = 1; out.push(s); }
@@ -527,7 +570,12 @@
           if (rx.lastIndex === m.index) rx.lastIndex++;
           continue;
         }
-        issues.push({ sev: r.sev, cat: r.cat, rule: r.id, prio: 0,
+        var doubt = r.unsure ? r.unsure(found, text.slice(0, start), text.slice(start + found.length)) : false;
+        if (doubt === 'skip') {
+          if (rx.lastIndex === m.index) rx.lastIndex++;
+          continue;
+        }
+        issues.push({ sev: doubt ? 'warn' : r.sev, cat: r.cat, rule: r.id, prio: 0,
                       found: found, suggest: (sug === undefined ? null : sug), note: r.note,
                       start: start, end: start + found.length });
         if (rx.lastIndex === m.index) rx.lastIndex++;
@@ -590,18 +638,25 @@
       .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
       .replace(/ /g, ' ').replace(/\s+/g, ' ').trim()
       .replace(/\.\s*\]/g, ']').replace(/\]\s*\./g, ']')
-      .replace(/\s+([,.:])/g, '$1').replace(/,(?=\S)/g, ', ')
+      .replace(/\s+([,.:])/g, '$1')
+      // A space after a comma, except in "1,000" and before a closing quote.
+      .replace(/,(?=\S)/g, function (c, at, all) {
+        var next = all.slice(at + 1);
+        if (/\d$/.test(all.slice(0, at)) && /^\d{3}(?!\d)/.test(next)) return c;
+        return /^["')\]]+([\s.,:;!?]|$)/.test(next) ? c : ', ';
+      })
       // Deleting a word ("definitely", "permanently") can strand a second
       // full stop next to the first one.
       .replace(/\.(\s*\.)+/g, '.');
     if (!t) return '';
     // Terminal full stop, bracket-aware: the setup clause takes no full stop,
     // but the sentence in front of it must have one.
+    var ENDED = /[.!?]["')]*$/;
     var b = t.lastIndexOf('[');
     if (b > 0 && /\]$/.test(t)) {
       var head = t.slice(0, b).trim();
-      t = (/[.!]$/.test(head) ? head : head + '.') + ' ' + t.slice(b);
-    } else if (!/[.\]]$/.test(t)) {
+      t = (ENDED.test(head) ? head : head + '.') + ' ' + t.slice(b);
+    } else if (!ENDED.test(t) && !/\]$/.test(t)) {
       t += '.';
     }
     return t;

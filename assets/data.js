@@ -387,11 +387,70 @@
     return tools;
   }
 
+  /* Page state kept for Back and a reload: a filter box registers what it
+     wants kept (keep(key, get)), gets back what was kept last time, and it
+     goes into the history entry as the page is left. With {store: name} it
+     is also kept in localStorage, so the page opens on it next visit too;
+     the history entry still wins on Back, since it is that exact visit.
+     Merged into history.state, so site.js's scroll and anything else kept
+     there survive. */
+  var KEEP = 'botcKeep', keepers = Object.create(null);
+  function keepNow() {
+    var mine = {}, any = false;
+    Object.keys(keepers).forEach(function (k) {
+      var v = null;
+      try { v = keepers[k].get(); } catch (e) { return; }
+      if (v == null) return;
+      mine[k] = v; any = true;
+      var store = keepers[k].store;
+      if (store) {
+        var s = keepers[k].stored ? keepers[k].stored(v) : v;
+        try { if (s == null) localStorage.removeItem(store); else localStorage.setItem(store, JSON.stringify(s)); } catch (e) {}
+      }
+    });
+    if (!any) return;
+    try {
+      var st = {}, cur = history.state;
+      if (cur && typeof cur === 'object') for (var k in cur) st[k] = cur[k];
+      st[KEEP] = mine;
+      history.replaceState(st, '');
+    } catch (e) { /* file:// or sandboxed */ }
+  }
+  function keep(key, get, opts) {
+    opts = opts || {};
+    // Mounted again on this page (a list redrawn): carry on from where the
+    // last one was, not from what the history entry held when it opened.
+    var prev = keepers[key];
+    keepers[key] = { get: get, store: opts.store, stored: opts.stored };
+    if (prev) { try { return prev.get() || null; } catch (e) { return null; } }
+    var saved = null;
+    try { saved = history.state && history.state[KEEP] && history.state[KEEP][key] || null; } catch (e) {}
+    if (!saved && opts.store) {
+      try { saved = JSON.parse(localStorage.getItem(opts.store)); } catch (e) {}
+    }
+    return saved || null;
+  }
+  if (window.addEventListener && document.addEventListener) {
+    window.addEventListener('pagehide', keepNow);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') keepNow();
+    });
+  }
+  /* Scroll straight to y. The site sets scroll-behavior: smooth on <html>,
+     and a plain scrollTo() after Back then glides the whole way down from
+     the top, which reads as the page jumping about. */
+  function jumpTo(y) {
+    var el = document.documentElement, was = el.style.scrollBehavior;
+    el.style.scrollBehavior = 'auto';
+    window.scrollTo(0, y || 0);
+    el.style.scrollBehavior = was;
+  }
+
   window.BotcData = {
     toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint,
-    fitHeight: fitHeight,
+    fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
 })();

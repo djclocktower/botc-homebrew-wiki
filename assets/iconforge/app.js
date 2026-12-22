@@ -15,7 +15,7 @@
        at full quality.
    See the engine's header and the handoff guide before changing either. */
 
-import { DEFAULT_OPTIONS, createIconRenderer, probeBucket, renderIcon } from './engine.js';
+import { DEFAULT_OPTIONS, createIconRenderer, probeBucket, renderIcon, turnedSpot, unturnedSpot } from './engine.js';
 import { COLOR_TEXTURES, TRAVELLER_SPLIT_ID, loadTexturesFor } from './textures.js';
 import { loadSourceFile, thumbDataUrl } from './source.js';
 import { applyCleanup, removeImageBackground } from './bgremoval.js';
@@ -230,7 +230,10 @@ function syncControls() {
     const out = row.querySelector('.if-val');
     const v = opts[key];
     if (document.activeElement !== input) input.value = String(v);
-    if (out) out.textContent = (FORMAT[key] || String)(v);
+    if (out) {
+      out.textContent = (FORMAT[key] || String)(v);
+      input.setAttribute('aria-valuetext', out.textContent);
+    }
     // A row can be dimmed because the feature above it is off, or because it
     // only applies in one artwork mode.
     let live = true;
@@ -308,12 +311,17 @@ const FILL_SWATCH = {
 };
 
 let fillsShown = '';
+let pinsTurn = '';
 
 function renderFills() {
   // syncControls runs on every slider tick; only touch the DOM when the fills
   // themselves changed.
   const sig = JSON.stringify(opts.bucketFills);
-  if (sig === fillsShown) return;
+  if (sig === fillsShown) {
+    // Turning or flipping the icon moves the pins with it.
+    if (opts.bucketFills.length && pinsTurn !== opts.flipH + '|' + opts.rotate) drawPins();
+    return;
+  }
   fillsShown = sig;
   const list = $('if-fills');
   list.innerHTML = '';
@@ -344,13 +352,15 @@ function renderFills() {
 /** The numbered markers over the preview, matching the list above. */
 function drawPins() {
   const inner = $('if-stage-inner');
+  pinsTurn = opts.flipH + '|' + opts.rotate;
   inner.querySelectorAll('.if-pin').forEach((p) => p.remove());
   opts.bucketFills.forEach((f, idx) => {
     const pin = document.createElement('span');
     pin.className = 'if-pin';
     pin.textContent = String(idx + 1);
-    pin.style.left = f.x * 100 + '%';
-    pin.style.top = f.y * 100 + '%';
+    const at = turnedSpot(opts, f.x, f.y);
+    pin.style.left = at.x * 100 + '%';
+    pin.style.top = at.y * 100 + '%';
     pin.style.background = f.fill === 'color' ? '#2C7BD0' : f.fill === 'hatch' ? '#33241a' : '#f0e8d5';
     pin.style.color = f.fill === 'white' ? '#5B1F21' : '#ffe9ad';
     inner.appendChild(pin);
@@ -699,7 +709,10 @@ $('if-stage-inner').addEventListener('pointerdown', (e) => {
   const fx = (e.clientX - r.left) / r.width;
   const fy = (e.clientY - r.top) / r.height;
   if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
-  const probe = probeBucket(src, opts, fx, fy);
+  // The stage shows the icon mirrored and turned; the masks are not.
+  const at = unturnedSpot(opts, fx, fy);
+  const off = at.x < 0 || at.x > 1 || at.y < 0 || at.y > 1;
+  const probe = off ? 'open' : probeBucket(src, opts, at.x, at.y);
   if (bucketMode === 'hatch') {
     if (probe === 'open') {
       toast('That spot is outside the artwork. Tap ink or an enclosed space to hatch it.');
@@ -712,7 +725,7 @@ $('if-stage-inner').addEventListener('pointerdown', (e) => {
     toast('That space is open to the outside, so it cannot be filled.');
     return;
   }
-  setOpts({ bucketFills: opts.bucketFills.concat([{ x: fx, y: fy, fill: bucketMode }]) });
+  setOpts({ bucketFills: opts.bucketFills.concat([{ x: at.x, y: at.y, fill: bucketMode }]) });
 });
 
 $('if-fills-clear').addEventListener('click', () => setOpts({ bucketFills: [] }));
@@ -898,7 +911,10 @@ function finalSize(size) {
   return Math.min(4096, Math.max(sw, sh) || 591);
 }
 function renderFinal(size) {
-  return renderIcon(effectiveSource(), opts, textures, finalSize(size), 2);
+  const px = finalSize(size);
+  // Drawn at twice the size and shrunk, except where that would be more
+  // canvas than a phone has memory for; that big, it is sharp enough already.
+  return renderIcon(effectiveSource(), opts, textures, px, px > 2048 ? 1 : 2);
 }
 function chosenSize() { return parseInt($('if-size').value, 10) || 0; }
 

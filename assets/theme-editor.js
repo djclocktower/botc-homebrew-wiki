@@ -330,7 +330,7 @@
       card('poisoner', 'Poisoner', 'Minion', false, 'Each night, choose a player: they are poisoned tonight and tomorrow day.') +
       card('imp', 'Imp', 'Demon', false, 'Each night*, choose a player: they die.') + '</div></div>';
     if (kind === 'profile') {
-      return '<div class="home-hero"><h1>Your Name</h1><p class="profile-bio">A short bio goes here, with a <a href="#">link</a>.</p></div>' +
+      return '<div class="home-hero"><h1 class="prof-name">Your Name</h1><p class="profile-bio">A short bio goes here, with a <a href="#">link</a>.</p></div>' +
         '<div class="prof-panel"><section class="prof-section" data-sec="characters"><h2 class="type-header">Characters</h2>' + roster + '</section>' +
         '<section class="prof-section" data-sec="scripts"><h2 class="type-header">Scripts</h2><p>Your scripts appear here.</p></section></div>';
     }

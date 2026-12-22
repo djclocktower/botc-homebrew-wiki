@@ -48,7 +48,7 @@
   .jinx-row textarea { grid-column:1 / -1; min-height:46px; }
   /* The @media block near the top of this file sits ABOVE these two rules, so
      its overrides lose on source order and the phone layout never applied —
-     the 86px column pushed the ✕ button clean off a 320px screen. Same
+     the 86px column pushed the remove button clean off a 320px screen. Same
      breakpoint, declared where it can win. */
   @media (max-width:980px){
     .row2 { grid-template-columns:1fr; }
@@ -539,6 +539,7 @@
   <script src="assets/related-editor.js"></script>
   <script src="assets/almanac-alt.js"></script>
   <script src="assets/approved-editors.js"></script>
+  <script src="assets/unsaved.js"></script>
   <!-- Names the three art slots for the team being written: a traveller's
        are its unaligned, good and evil tokens. -->
   <script src="assets/art-labels.js"></script>
@@ -755,7 +756,7 @@
       var row = document.createElement('div');
       row.className = 'box-row';
       row.innerHTML =
-        '<input type="text" class="bx-title" placeholder="Box title">' +
+        '<input type="text" class="bx-title" maxlength="120" placeholder="Box title">' +
         '<button type="button" class="btn btn-ghost btn-sm bx-up" aria-label="Move box up">&#9650;</button>' +
         '<button type="button" class="btn btn-ghost btn-sm bx-dn" aria-label="Move box down">&#9660;</button>' +
         '<button type="button" class="btn btn-del btn-sm bx-del" aria-label="Remove box"><span class="ico ico-x" aria-hidden="true"></span></button>' +
@@ -907,14 +908,8 @@
     // throws away the preview's scroll position.
     var preview = window.CharPreview.mount($('preview'), { siteRoot: SITE_ROOT });
 
-    // The handle of the account writing this page, for the id the preview's
-    // JSON box shows (Render.exportId puts the uploading account's name in
-    // it). The page does not exist yet, so nothing else can say.
-    var myHandle = '';
-
     function update() {
       var d = gather();
-      if (myHandle) d.ownerName = myHandle;
       if (artAltDataURL) d.imageAlt = artAltDataURL;
       if (artAlt2DataURL) d.imageAlt2 = artAlt2DataURL;
       d.tokenArt = $('tokenArt').checked;
@@ -1193,11 +1188,16 @@
 
     // ── R2 image upload via the site Worker ────────────────────────
     function apiUpload(key, dataUrl) {
+      // Once this tab has saved the page, its uploads carry the stamp and
+      // adopt the one that comes back, exactly as edit.html's do.
+      var body = { key: key, data: dataUrl };
+      if (savedUpdatedAt) body.baseUpdatedAt = savedUpdatedAt;
       return fetch('/api/upload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ key: key, data: dataUrl })
+        credentials: 'same-origin', body: JSON.stringify(body)
       }).then(function (r) { return r.json(); }).then(function (j) {
         if (!j || j.error) throw new Error((j && j.error) || 'Image upload failed.');
+        if (savedUpdatedAt && j.updatedAt) savedUpdatedAt = j.updatedAt;
         // The card thumbnail rides along with every art upload — made here,
         // never awaited (assets/art-thumb.js).
         if (window.ArtThumb) ArtThumb.upload(key, dataUrl);
@@ -1329,33 +1329,31 @@
           var db = document.getElementById('save-draft'); if(db) db.disabled = true;
           return;
         }
-        myHandle = d.username || '';
-        if (myHandle) schedule();
       }).catch(function(){});
 
     // ── which URL will this page get? ──────────────────────────────
     // A character's URL comes from its name (/c/{slug}) and so does its art
-    // slot in R2 (art/{slug}.png). When another account already holds that URL
-    // the art upload is refused — which used to be the first thing the writer
-    // heard about it. Ask the Worker first and just take the next free URL:
-    // the character keeps its name, its page gets its own address, in the
-    // shape the wiki already uses for duplicate names (witcher-odyssey,
-    // illusionist-megalomania). Nothing to read, nothing to confirm.
+    // slot in R2 (art/{slug}.png). When a page already holds that URL, ask
+    // the Worker first and just take the next free one: the character keeps
+    // its name, its page gets its own address, in the shape the wiki already
+    // uses for duplicate names (witcher-odyssey, illusionist-megalomania).
+    // YOUR OWN pages count too (for an admin that is everybody's): a second
+    // Witcher used to replace the first one, art and all. Saving again from
+    // this tab does not come through here (savedSlug).
     function resolveSlug(d) {
       var base = slugify(d.name);
+      // No Latin letters to make an address from, as a nameless draft has none.
+      if (!base) return Promise.resolve(untitledSlug());
       var q = '/api/slug-check?type=character&name=' + encodeURIComponent(d.name) +
               '&appearsIn=' + encodeURIComponent(d.appearsIn || '');
       return fetch(q, { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .catch(function () { return null; })
         .then(function (j) {
-          // If the check itself fails, carry on and let the save decide: the
-          // Worker never lets anyone write over a page that isn't theirs.
-          if (!j || j.error || !j.taken) return base;
-          // `mine` means this URL is one of your own pages, so saving updates
-          // it — which is what re-publishing from this tab should do.
-          if (j.mine) return base;
-          return j.suggestion || base;
+          // A failed check stops the save: guessing the plain address would
+          // write over a page of your own that already lives there.
+          if (!j || j.error) throw new Error((j && j.error) || 'Could not check the page address. Check your connection and try again.');
+          return j.taken ? j.suggestion : base;
         });
     }
 
@@ -1371,6 +1369,10 @@
     // ponytail: a typo fixed in the name after publishing makes a second page
     // and leaves the first; ask (rename or new page) if that gets reported.
     var savedSlug = '', savedName = '', savedLive = false;
+    function nameId(n) { return slugify(n) || String(n || '').trim().toLowerCase(); }
+    // The stamp of that save, posted back with the next one so an edit made
+    // to the page elsewhere in the meantime is not overwritten.
+    var savedUpdatedAt = '';
 
     // A draft saved before it has a name still needs an identity (the
     // primary key and its art slot). It gets a fresh one of its own rather
@@ -1401,13 +1403,19 @@
       $('publish').disabled = true;
       $('save-draft').disabled = true;
       setStatus('work', verb + '&hellip;');
-      if (savedLive && slugify(d.name) !== slugify(savedName)) savedSlug = '';
+      if (savedLive && nameId(d.name) !== nameId(savedName)) { savedSlug = ''; savedUpdatedAt = ''; }
+      var mark = guard.mark();
       (savedSlug ? Promise.resolve(savedSlug) : d.name ? resolveSlug(d) : Promise.resolve(untitledSlug())).then(function (slug) {
-        saveCharacter(d, slug, saveStatus);
-      });
+        saveCharacter(d, slug, saveStatus, mark);
+      }).catch(saveFailed);
+    }
+    function saveFailed(err) {
+      setStatus('err', '<span class="ico ico-x" aria-hidden="true"></span> ' + esc(err.message));
+      $('publish').disabled = false;
+      $('save-draft').disabled = false;
     }
 
-    function saveCharacter(d, slug, saveStatus) {
+    function saveCharacter(d, slug, saveStatus, mark) {
       // Only claim the icon slot when there is an icon to put in it: a draft
       // saved without art must not point at a file that was never uploaded
       // (the page would count as having an icon and draw a broken image).
@@ -1473,7 +1481,8 @@
             // exactly who. Both were gathered and then never posted, so the
             // controls in Advanced Options could be set and never took effect.
             publicEdit: d.publicEdit, editors: d.editors,
-            status: saveStatus
+            status: saveStatus,
+            baseUpdatedAt: savedUpdatedAt || undefined
           };
           if (artAltDataURL) {
             entry.artAlt   = 'art/' + slug + '-alt.png';
@@ -1514,6 +1523,7 @@
           savedSlug = (saved && saved.slug) || slug;
           savedName = d.name;
           savedLive = !(saved && saved.status === 'draft');
+          savedUpdatedAt = (saved && saved.updatedAt) || '';
           // The Worker decides the address (/c/{set}/{character}) and hands
           // it back; `slug` is only the page's identity and its art slot.
           var url = SITE_ROOT + ((saved && saved.page) || ('c/' + slug));
@@ -1533,14 +1543,11 @@
             editorsUI.set((saved && saved.editors) || []);
             editorsUI.reportUnknown(saved && saved.editorsUnknown);
           }
+          guard.saved(mark);
           $('publish').disabled = false;
           $('save-draft').disabled = false;
         })
-        .catch(function (err) {
-          setStatus('err', '<span class="ico ico-x" aria-hidden="true"></span> ' + esc(err.message));
-          $('publish').disabled = false;
-          $('save-draft').disabled = false;
-        });
+        .catch(saveFailed);
     }
     $('publish').addEventListener('click', function () { submitCharacter('published'); });
     $('save-draft').addEventListener('click', function () { submitCharacter('draft'); });
@@ -1562,6 +1569,13 @@
 
     addJinx();
     update();
+
+    // Leaving with something typed asks first (assets/unsaved.js).
+    var guard = window.Unsaved.watch(function () {
+      return [gather(), artDataURL, artAltDataURL, artAlt2DataURL, $('tokenArt').checked,
+        tokenAuto && tokenAuto.drawn() ? '' : tokenDataURL, almAltUI && almAltUI.pendingIcon()];
+    });
+    guard.saved();
 
     // Good characters get "Bluffing as the …", evil ones "Fighting the …", so
     // only the box that matches the team is offered. The other one is hidden
