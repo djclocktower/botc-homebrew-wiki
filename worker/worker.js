@@ -57,6 +57,8 @@
  *                                box; same inbox as /api/contact, but works
  *                                without an account (rate-limited per IP)
  *   GET  /api/announcement    -> current site-wide announcement (public)
+ *   GET  /api/rules           -> the wiki's rules: {version, at, rules, html}
+ *                                (public; /rules is the page)
  *   GET  /api/site-text       -> the site's rewritten system text, as a map
  *                                site.js applies in the browser (public,
  *                                empty unless an admin has edited something)
@@ -279,6 +281,8 @@
  *                                puts back exactly what it took down.
  *   POST /api/admin/protect   -> protect/unprotect one page from edits
  *   POST /api/admin/announce  -> set/clear the site-wide announcement banner
+ *   POST /api/admin/rules     -> save the wiki's rules ({rules, base, ask});
+ *                                `ask` has everyone agree to them again
  *   GET  /api/admin/site-text -> every saved system-text override, with who
  *                                changed it and when (/text-editor)
  *   POST /api/admin/site-text -> rewrite or remove one of the site's own strings, or
@@ -416,6 +420,7 @@ function loadBloodstar() {
   return _bloodstarModule || (_bloodstarModule = import('./bloodstar.js'));
 }
 import { homeData } from './home-data.js';
+import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
 import { LIST_PAGES, serveListPage } from './list-pages.js';
@@ -7404,7 +7409,7 @@ function contentVersionFresh() {
 // Both counters change in ONE SQLite statement, so readers never see a global
 // bump without its dependency versions. Unknown/bulk-mixed operations reset all.
 async function bumpContentVersion(env, entityType) {
-  const scope = ['character', 'collection', 'script', 'news', 'wikipage'].includes(entityType) ? entityType : 'all';
+  const scope = ['character', 'collection', 'script', 'news', 'wikipage', 'rules'].includes(entityType) ? entityType : 'all';
   try {
     await env.DB.prepare(`WITH old AS (
       SELECT CAST(COALESCE((SELECT value FROM settings WHERE key='content_version'),'0') AS INTEGER) AS v,
@@ -8670,7 +8675,7 @@ async function cachedHome(env, ctx, request) {
    Any other failure serves the static index.html, which home.js fills from
    /api/home?format=panels. The homepage never counted page views. */
 const HOME_PAGE_V = 1;
-const HOME_PAGE_DEPS = ['character', 'collection', 'script', 'news', 'wikipage'];
+const HOME_PAGE_DEPS = ['character', 'collection', 'script', 'news', 'wikipage', 'rules'];
 const HOME_NEWS_LIMIT = 3;
 // The parchment card background is what the first screen's largest element
 // (a News card, a collection tile, the sidebar card) is waiting for once the
@@ -8696,6 +8701,45 @@ async function homeCards(env, ctx) {
     card(cachedArticleCards(env, ctx, HOME_NEWS_LIMIT, articleV))
   ]);
 }
+/* ---- the wiki's rules (worker/rules.js) ----
+   One settings row, edited on the dashboard and drawn on /rules, on the
+   homepage and in the agreement on Create and Edit. A read that fails throws:
+   showing the built-in rules in place of the edited ones would be wrong. */
+async function readRules(env) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(RULES_KEY).first();
+  const raw = row ? String(row.value || '') : '';
+  return { raw, ...parseRules(raw) };
+}
+// {html, degraded}: degraded when a [[Name]] could not be looked up.
+async function drawRules(env, ctx, origin, rules, opts) {
+  let degraded = false;
+  if (wantsCharLinks(...rules.map(r => r.body))) {
+    degraded = !(await setWikiTextRegistries(env, origin, await cachedCharLinkMap(env, ctx)));
+  }
+  return { html: rulesHTML(rules, WikiRender, opts), degraded };
+}
+async function homeRules(env, ctx, origin) {
+  try {
+    const { html, degraded } = await drawRules(env, ctx, origin, (await readRules(env)).rules);
+    return { html, failed: degraded };
+  } catch {
+    return { html: '<p>' + escapeHtml(SYS.rulesUnavailable) + '</p>', failed: true };
+  }
+}
+let _rulesTemplate = null;
+async function rulesPage(env, ctx, origin) {
+  if (!_rulesTemplate) {
+    for (const path of ['/rules', '/rules.html']) {
+      const res = await env.ASSETS.fetch(new Request(origin + path, { method: 'GET' }));
+      if (res.status === 200) { _rulesTemplate = await res.text(); break; }
+    }
+    if (!_rulesTemplate) return null;
+  }
+  const state = await readRules(env);
+  const { html } = await drawRules(env, ctx, origin, state.rules, { links: true });
+  return rulesPageHTML(_rulesTemplate, state, html, SYS.rulesUpdated);
+}
+
 async function cachedHomePage(env, ctx, origin, version, day) {
   const key = `https://ssr.internal/?home=${HOME_PAGE_V}&v=${encodeURIComponent(version)}&day=${day}&r=${SSR_RENDER_V}`;
   if (_homePageCache?.key === key) return _homePageCache.html;
@@ -8703,10 +8747,10 @@ async function cachedHomePage(env, ctx, origin, version, day) {
   const pending = (async () => {
     let html = await edgeCacheGet(key);
     if (html !== null) return (_homePageCache = { key, html }).html;
-    const [home, [news, articles], template] = await Promise.all([
-      cachedHome(env, ctx), homeCards(env, ctx), homeTemplate(env, origin)]);
-    html = renderHomePage(template, JSON.parse(home.body), { day, newsHTML: news.html, articlesHTML: articles.html });
-    if (!home.degraded && !news.failed && !articles.failed) {
+    const [home, [news, articles], template, rules] = await Promise.all([
+      cachedHome(env, ctx), homeCards(env, ctx), homeTemplate(env, origin), homeRules(env, ctx, origin)]);
+    html = renderHomePage(template, JSON.parse(home.body), { day, newsHTML: news.html, articlesHTML: articles.html, rulesHTML: rules.html });
+    if (!home.degraded && !news.failed && !articles.failed && !rules.failed) {
       edgeCachePut(ctx, key, html, INTERNAL_CACHE_CONTROL, 'text/html; charset=utf-8');
       _homePageCache = { key, html };
     }
@@ -10950,8 +10994,9 @@ const app = {
     // the server would have drawn it, tiles picked fresh per request.
     if (method === 'GET' && path === '/api/home' && url.searchParams.get('format') === 'panels') {
       const home = JSON.parse((await cachedHome(env, ctx)).body);
-      const [news, articles] = await homeCards(env, ctx);
-      return jsonResponse({ stats: home.stats, regions: homeRegions(home, { newsHTML: news.html, articlesHTML: articles.html }) });
+      const [[news, articles], rules] = await Promise.all([homeCards(env, ctx), homeRules(env, ctx, url.origin)]);
+      return jsonResponse({ stats: home.stats,
+        regions: homeRegions(home, { newsHTML: news.html, articlesHTML: articles.html, rulesHTML: rules.html }) });
     }
 
     if (method === 'GET' && path === '/api/home') {
@@ -10992,6 +11037,18 @@ const app = {
     // ---------- SITE-WIDE ANNOUNCEMENT (public; site.js shows the banner) ----------
     if (method === 'GET' && path === '/api/announcement') {
       return jsonResponse({ announcement: await announcementValue(env) });
+    }
+
+    // ---------- THE WIKI'S RULES (public) ----------
+    // `html` is the list as the pages draw it, for the agreement on Create
+    // and Edit; `rules` is the text as written, for the dashboard.
+    if (method === 'GET' && path === '/api/rules') {
+      try {
+        const { version, at, rules } = await readRules(env);
+        return jsonResponse({ version, at, rules, html: (await drawRules(env, ctx, url.origin, rules)).html });
+      } catch {
+        return jsonResponse({ error: SYS.rulesUnavailable }, { status: 503 });
+      }
     }
 
     // ---------- BOOT: everything site.js asks for on EVERY page, in one call ----------
@@ -11744,6 +11801,17 @@ const app = {
     // starlit.html is every gallery's page (galleryPageHTML below).
     if ((method === 'GET' || method === 'HEAD') && Object.prototype.hasOwnProperty.call(GALLERY_PAGES, path.slice(1))) {
       const html = await galleryPageHTML(env, url.origin, path.slice(1));
+      if (!html) return assetsOrNotFound(env, request);
+      return new Response(method === 'HEAD' ? null : html, {
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Link': PAGE_LINK_HEADER }
+      });
+    }
+
+    // ---------- THE RULES PAGE (/rules) ----------
+    // rules.html with the rules drawn into it. If they cannot be read the
+    // static page goes out as it is, which says so.
+    if ((method === 'GET' || method === 'HEAD') && path === '/rules') {
+      const html = await rulesPage(env, ctx, url.origin).catch(() => null);
       if (!html) return assetsOrNotFound(env, request);
       return new Response(method === 'HEAD' ? null : html, {
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Link': PAGE_LINK_HEADER }
@@ -19756,6 +19824,31 @@ const app = {
         _bootSettings = null;
         await logActivity(env, sess, 'announce', 'wiki', null, text.slice(0, 60));
         return jsonResponse({ ok: true, announcement: ann });
+      }
+
+      // ---- admin: the wiki's rules ----
+      // {rules: [{title, body}], base, ask}. `base` is the `at` the dashboard
+      // loaded: a save over somebody else's newer one is refused. `ask` moves
+      // the version, so everyone agrees again on Create and Edit.
+      if (path === '/api/admin/rules') {
+        const b = await request.json().catch(() => ({}));
+        const { rules, error } = readPostedRules(b.rules);
+        if (error) return jsonResponse({ error }, { status: 400 });
+        const stale = () => jsonResponse(
+          { error: 'Somebody else has changed the rules since you opened them. Reload the page and make your change again.' }, { status: 409 });
+        const now = await readRules(env);
+        if (String(b.base || '') !== now.at) return stale();
+        const version = b.ask === true ? String((parseInt(now.version, 10) || 0) + 1) : now.version;
+        const at = new Date().toISOString();
+        const w = await env.DB.prepare(
+          `INSERT INTO settings (key,value) VALUES (?,?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value=?`
+        ).bind(RULES_KEY, JSON.stringify({ version, at, rules }), now.raw).run();
+        if (!(w.meta && w.meta.changes)) return stale();
+        await bumpContentVersion(env, 'rules'); // the homepage carries them
+        await logActivity(env, sess, 'rules', 'wiki', null,
+          rules.length + (rules.length === 1 ? ' rule' : ' rules') + (b.ask === true ? ', everyone to agree again' : ''));
+        return jsonResponse({ ok: true, version, at, rules });
       }
 
       // ---- admin: feature a custom wiki page (Featured Articles) ----

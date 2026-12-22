@@ -114,7 +114,7 @@ test('the featured lede is flattened and escaped, and the static fallback fills 
     creator: 'Creator', ability: 'Learn a player.', classification: 'standard', lede: '{{red|A story}} <img src=x onerror=bad()>' };
   const data = homeData([c], [], [], 20000);
   assert.equal(data.featured.plainLede, WikiRender.plainText(c.lede));
-  const regions = homeRegions(data, {});
+  const regions = homeRegions(data, { rulesHTML: '<ol><li>A rule</li></ol>' });
   assert.match(regions.featured, /loading="lazy"[^>]*class="featured-art"/);
   assert.match(regions.featured, /A story/);
   assert.doesNotMatch(regions.featured, /<img src=x|\{\{red/);
@@ -127,13 +127,13 @@ test('the featured lede is flattened and escaped, and the static fallback fills 
   context.window = context;
   vm.createContext(context);
   // No render-page.js or classify.js: the fallback draws server markup only.
-  for (const path of ['assets/rules.js', 'assets/home.js']) vm.runInContext(await read(path), context);
+  vm.runInContext(await read('assets/home.js'), context);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(asked, ['/api/home?format=panels']);
   assert.match(nodes['landing-stats'].innerHTML, /1 characters/);
   assert.equal(nodes['featured-wrap'].innerHTML, regions.featured);
   assert.match(nodes['collections-grid'].innerHTML, /All Collections/);
-  assert.ok(nodes['home-rules'].innerHTML);
+  assert.equal(nodes['home-rules'].innerHTML, '<ol><li>A rule</li></ol>');
   assert.equal(nodes['news-section'].hidden, true);
   assert.equal(nodes['articles-section'].hidden, true);
 });
