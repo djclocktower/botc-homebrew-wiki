@@ -94,8 +94,8 @@
   function clearMsg() { var el = $('tt-msg'); el.className = 'tt-msg'; el.innerHTML = ''; el.dataset.tag = ''; }
 
   /* ---- state ---- */
-  var charBySlug = {}, allChars = [], setSlugs = [];
-  var officialById = {};   // norm(id)/norm(name) -> official role object (from assets/roles.json)
+  var charBySlug = Object.create(null), allChars = [], setSlugs = [];
+  var officialById = Object.create(null);   // norm(id)/norm(name) -> official role object (from assets/roles.json)
   var TEAMS = [
     ['townsfolk', 'Townsfolk'], ['outsider', 'Outsiders'], ['minion', 'Minions'],
     ['demon', 'Demons'], ['traveller', 'Travellers'], ['fabled', 'Fabled'], ['loric', 'Loric'], ['other', 'Other']
@@ -186,7 +186,7 @@
      never written back to the character, dropped with the character, and
      dropped when the set is cleared or replaced. */
   var OVR_KEY = 'botc_token_ovr_v1';
-  var ovrBySlug = {};
+  var ovrBySlug = Object.create(null);
   var OVR_TEXT = ['name', 'ability', 'firstNightReminder', 'otherNightReminder'];
   var OVR_LIST = ['reminders', 'remindersGlobal'];
   function cleanOverride(o) {
@@ -205,8 +205,8 @@
     return n ? out : null;
   }
   function loadOvr() {
-    try { var o = JSON.parse(localStorage.getItem(OVR_KEY)); ovrBySlug = (o && typeof o === 'object') ? o : {}; }
-    catch (e) { ovrBySlug = {}; }
+    try { var o = JSON.parse(localStorage.getItem(OVR_KEY)); ovrBySlug = Object.assign(Object.create(null), (o && typeof o === 'object') ? o : null); }
+    catch (e) { ovrBySlug = Object.create(null); }
   }
   function saveOvr() {
     try {
@@ -233,7 +233,9 @@
      every character on the wiki, and drawing it with full art (and no lazy
      loading) had a phone downloading hundreds of MB alongside the engine. */
   function thumbSrc(c) {
-    if (c.ext || c.panelOnly) return c.image || 'assets/logo/favicon.png';
+    // the small copy kept here, not the 400px one on the game's own server
+    if (c.official && /^off-/.test(c.slug)) return 'assets/icons-sm/' + c.slug.slice(4).replace(/-\d+$/, '') + '.webp';
+    if (c.ext) return c.image || 'assets/logo/favicon.png';
     var a = c.art || ('art/' + c.slug + '.png');
     if (/^art\/[^/]+$/.test(a)) return 'assets/thumb/' + a.slice(4) + '.webp' + (c.v ? '?v=' + encodeURIComponent(String(c.v)) : '');
     return artRel(c);
@@ -332,7 +334,7 @@
 
   /* ---- external (imported-JSON) characters ---- */
   var EXT_KEY = 'botc_token_ext_v1';
-  var extArtStatus = {};   // slug -> 'ok' | 'failed'
+  var extArtStatus = Object.create(null);   // slug -> 'ok' | 'failed'
   var TRANSPARENT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
   function loadExt() {
     try {
@@ -418,6 +420,46 @@
     return esc(names.slice(0, 12).join(', ')) + (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '');
   }
 
+  /* The slugs on a script or collection of this wiki. Rejects with the
+     sentence to show. */
+  function pageSlugs(type, key) {
+    if (type === 'script') {
+      return fetch('scripts.json').then(needOk).catch(function () { throw new Error('Could not load that script.'); }).then(function (scripts) {
+        var sc = scripts.filter(function (x) { return x.slug === key; })[0];
+        if (!sc) throw new Error('That script is not published.');
+        return sc.characters || [];
+      });
+    }
+    // Who is in a collection is PageRender's answer, the page's own.
+    return Promise.all([fetch('collections.json').then(needOk), BotcData.script('render-page.js')])
+      .catch(function () { throw new Error('Could not load that collection.'); }).then(function (got) {
+        var list = got[0], standalone = norm(key) === 'standalone';
+        var coll = standalone ? null : findCollection(list, key);
+        if (!coll && !standalone) throw new Error('That collection is not published.');
+        var members = coll ? PageRender.resolveCollectionMembers(coll, allChars) : standaloneMembers(list);
+        // Added by hand but not in the feed (a draft): reported by name.
+        return members.map(function (c) { return c.slug; }).concat(((coll && coll.include) || []).filter(function (sl) {
+          return !charBySlug[sl] && !/^off-/.test(sl) && (coll.exclude || []).indexOf(sl) < 0;
+        }));
+      });
+  }
+  /* A roster names the game's own characters off-{id}: they come out of the
+     bundled official roster, as they do from an imported JSON. */
+  function resolveSlugs(incoming) {
+    var valid = [], lost = [], used = Object.create(null);
+    incoming.forEach(function (sl) {
+      sl = String(sl || '');
+      var known = charBySlug[sl];
+      if (/^off-/.test(sl) && (!known || known.ext) && !used[sl]) {
+        var off = officialExt(sl.slice(4), used);
+        if (off) { off.slug = sl; used[sl] = true; charBySlug[sl] = known = off; }
+      }
+      if (known) valid.push(sl); else if (sl) lost.push(sl);
+    });
+    return { valid: uniq(valid), lost: uniq(lost) };
+  }
+  var LOST = 'Not in the set, because they are not published or have no ability: ';
+
   /* ?script / ?collection -> REPLACE the set; ?chars -> ADD to the set
      (or replace it, with &replace=1: the Script Builder's Print tokens) */
   function ingestUrl(session) {
@@ -451,27 +493,11 @@
     }
     if (q.get('chars')) incoming = incoming.concat(q.get('chars').split(',').map(function (x) { return x.trim(); }).filter(Boolean));
     var jobs = [];
-    if (hasScript) {
-      jobs.push(fetch('scripts.json').then(needOk).then(function (scripts) {
-        var sc = scripts.filter(function (x) { return x.slug === q.get('script'); })[0];
-        if (!sc) { trouble = 'That script is not published.'; return; }
-        incoming = incoming.concat(sc.characters || []);
-      }).catch(function () { trouble = 'Could not load that script.'; }));
-    }
-    if (hasColl) {
-      // Who is in a collection is PageRender's answer, the page's own.
-      jobs.push(Promise.all([fetch('collections.json').then(needOk), BotcData.script('render-page.js')]).then(function (got) {
-        var list = got[0], standalone = norm(q.get('collection')) === 'standalone';
-        var coll = standalone ? null : findCollection(list, q.get('collection'));
-        if (!coll && !standalone) { trouble = 'That collection is not published.'; return; }
-        var members = coll ? PageRender.resolveCollectionMembers(coll, allChars) : standaloneMembers(list);
-        incoming = incoming.concat(members.map(function (c) { return c.slug; }));
-        // Added by hand but not in the feed (a draft): said below, by name.
-        ((coll && coll.include) || []).forEach(function (sl) {
-          if (!charBySlug[sl] && !/^off-/.test(sl) && (coll.exclude || []).indexOf(sl) < 0) incoming.push(sl);
-        });
-      }).catch(function () { trouble = 'Could not load that collection.'; }));
-    }
+    if (hasScript) jobs.push(pageSlugs('script', q.get('script')));
+    if (hasColl) jobs.push(pageSlugs('collection', q.get('collection')));
+    jobs = jobs.map(function (p) {
+      return p.then(function (list) { incoming = incoming.concat(list); }, function (e) { trouble = e.message; });
+    });
     // ?edit={identity}: the character editors' "Edit in the Token Tool" door.
     // The card feed holds PUBLISHED characters only, and the page most likely
     // to arrive through this door is a draft fresh out of create.html — so a
@@ -500,19 +526,7 @@
         }).catch(function () {}));
     }
     return Promise.all(jobs).then(function () {
-      var valid = [], lost = [], used = Object.create(null);
-      incoming.forEach(function (sl) {
-        sl = String(sl || '');
-        // A roster names the game's own characters off-{id}: they come out
-        // of the bundled official roster, as they do from an imported JSON.
-        var known = charBySlug[sl];
-        if (/^off-/.test(sl) && (!known || known.ext) && !used[sl]) {
-          var off = officialExt(sl.slice(4), used);
-          if (off) { off.slug = sl; used[sl] = true; charBySlug[sl] = known = off; }
-        }
-        if (known) valid.push(sl); else if (sl) lost.push(sl);
-      });
-      valid = uniq(valid); lost = uniq(lost);
+      var r = resolveSlugs(incoming), valid = r.valid, lost = r.lost;
       if (hasScript || hasColl || q.get('replace')) {
         // The reader's own set is only replaced once there is something to
         // put in its place.
@@ -522,7 +536,7 @@
           resetCounts(setSlugs.concat(valid));
           setSlugs = valid;
           ovrBySlug = handoffOvr; saveOvr();
-          if (lost.length || trouble) showMsg('warn', (trouble ? trouble + ' ' : '') + (lost.length ? 'Not in the set, because they are not published or have no ability: ' + nameList(lost) + '.' : ''));
+          if (lost.length || trouble) showMsg('warn', (trouble ? trouble + ' ' : '') + (lost.length ? LOST + nameList(lost) + '.' : ''));
         }
       } else {
         valid.forEach(function (sl) {
@@ -557,48 +571,57 @@
      was what made this panel slow. A search hides rows in place, after a
      short pause in the typing, and adding a character repaints one row. */
   function ico(n) { return window.UIIcons ? window.UIIcons.svg(n) : ''; }
-  var rowBySlug = {};
+  var rowBySlug = Object.create(null);
   /* Only a few hundred rows are ever on the page. All 3,700 kept there made
      the browser re-check every row and every icon on each change, so the
      sliders and the main panel stopped answering on a slower PC (worst in
      Brave, whose ad blocker scans every element as well). A team shows its
      first SIDE_STEP matches and a Show more button; the search runs over
      the characters in memory and redraws the short list. */
-  var SIDE_STEP = 50, sideGroups = null, sideLimit = {};
+  var SIDE_STEP = 50, sideChars = null, sideLimit = Object.create(null), sideFilter = null;
+  var sideTwins = Object.create(null);   // folded name -> how many characters have it
   function sideAll() {
-    if (sideGroups) return sideGroups;
-    var known = TEAMS.map(function (t) { return t[0]; });
-    sideGroups = [];
+    if (sideChars) return sideChars;
     // The game's own characters beside the wiki's, as in the Script Builder.
     // Each is a light row here and becomes a full record when it is added.
-    var officials = [], seenRole = {};
+    var officials = [], seenRole = Object.create(null), tags = window.OFFICIAL_TAGS || {};
     Object.keys(officialById).forEach(function (k) {
       var role = officialById[k], id = norm(role.id);
       if (seenRole[id]) return;
       seenRole[id] = 1;
-      officials.push(charBySlug['off-' + id] || {
-        slug: 'off-' + id, official: true, panelOnly: true, name: String(role.name || role.id),
-        ability: String(role.ability || ''), team: normTeam(role.team), image: 'assets/icons-sm/' + id + '.webp'
+      officials.push({
+        slug: 'off-' + id, official: true, name: String(role.name || role.id), tags: tags[id] || '',
+        ability: String(role.ability || ''), team: normTeam(role.team)
       });
     });
-    TEAMS.forEach(function (t) {
-      var key = t[0];
-      var chars = allChars.concat(officials).filter(function (c) {
-        return c.team === key || (key === 'other' && known.indexOf(c.team) < 0);
-      }).sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
-      chars.forEach(function (c) { c._q = (c.name || '').toLowerCase(); c._qa = (c.ability || '').toLowerCase(); });
-      if (chars.length) sideGroups.push({ key: key, label: t[1], chars: chars });
+    sideChars = allChars.concat(officials).sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
+    sideChars.forEach(function (c) {
+      c._q = window.ToolShell.fold(c.name);
+      sideTwins[c._q] = (sideTwins[c._q] || 0) + 1;
     });
-    return sideGroups;
+    return sideChars;
   }
-  function searchQ() { return ($('sb-filter').value || '').trim().toLowerCase(); }
+  /* What the panel shows: the filter box, then the search, with the name
+     itself and names starting with it first. */
+  function sideMatches() {
+    var TS = window.ToolShell, q = TS.fold($('sb-filter').value), abil = $('tt-abilities').checked;
+    var list = sideFilter ? sideFilter.apply(sideAll()) : sideAll();
+    if (!q) return list;
+    return list.filter(function (c) {
+      if (c._q.indexOf(q) >= 0) return true;
+      if (abil && c._qa == null) c._qa = TS.fold(c.ability);
+      return abil && c._qa.indexOf(q) >= 0;
+    }).map(function (c, i) { return { c: c, i: i, r: Math.min(2, TS.rank(c.name, q)) }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.c; });
+  }
   var openRows = Object.create(null); // abilities opened in the panel, kept when the list is drawn again
   function rowHTML(c, TICK, CHEV) {
     var on = setSlugs.indexOf(c.slug) >= 0;
     return '<div class="sbx-add-row' + (openRows[c.slug] ? ' open' : '') + '" data-slug="' + esc(c.slug) + '"><div class="sbx-add-head-row">' +
       '<button type="button" class="sbx-add-item' + (on ? ' on' : '') + '" data-slug="' + esc(c.slug) + '" aria-pressed="' + on + '">' +
         '<img class="sbx-add-thumb" loading="lazy" decoding="async" src="' + esc(thumbSrc(c)) + '" alt="" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
-        '<span class="sbx-add-name">' + esc(c.name) + '</span>' +
+        '<span class="sbx-add-txt"><span class="sbx-add-name">' + esc(c.name) + '</span>' +
+          (sideTwins[c._q] > 1 && !c.official && c.creator ? '<span class="sbx-add-by twin">by ' + esc(c.creator) + '</span>' : '') + '</span>' +
         (c.official ? '<span class="sbx-off">official</span>' : '') +
         '<span class="sbx-add-tick" aria-hidden="true">' + TICK + '</span>' +
       '</button>' +
@@ -608,14 +631,15 @@
       '</div>';
   }
   function renderSidebar() {
-    var q = searchQ(), abil = $('tt-abilities').checked;
     var TICK = ico('check'), CHEV = ico('down');
-    var html = '', shown = 0, total = 0;
-    sideAll().forEach(function (g) {
-      total += g.chars.length;
-      var hits = q ? g.chars.filter(function (c) { return c._q.indexOf(q) >= 0 || (abil && c._qa.indexOf(q) >= 0); }) : g.chars;
-      if (!hits.length) return;
-      shown += hits.length;
+    var hitsAll = sideMatches(), html = '', total = sideAll().length, byTeam = Object.create(null);
+    hitsAll.forEach(function (c) {
+      var k = TEAMS.some(function (x) { return x[0] === c.team; }) ? c.team : 'other';
+      (byTeam[k] = byTeam[k] || []).push(c);
+    });
+    TEAMS.forEach(function (t) {
+      var g = { key: t[0], label: t[1] }, hits = byTeam[t[0]];
+      if (!hits) return;
       var lim = sideLimit[g.key] || SIDE_STEP;
       html += '<div class="sbx-add-group"><h3 class="sbx-add-grouphead">' + esc(g.label) +
         ' <span class="sbx-add-groupcount">(' + hits.length + ')</span></h3><div class="sbx-add-rows">';
@@ -628,43 +652,36 @@
     });
     var list = $('sb-add-list');
     list.innerHTML = html || '<p class="sbx-note">' + (total ? 'Nothing matches that.' : 'No characters found.') + '</p>';
-    rowBySlug = {};
+    rowBySlug = Object.create(null);
     [].slice.call(list.querySelectorAll('.sbx-add-row')).forEach(function (r) { rowBySlug[r.dataset.slug] = r; });
-    $('tt-side-count').textContent = q ? shown + ' of ' + total + ' characters' : total + ' characters';
+    $('tt-side-count').textContent = hitsAll.length < total ? hitsAll.length + ' of ' + total + ' characters' : total + ' characters';
   }
-  function filterSidebar() { sideLimit = {}; renderSidebar(); }
+  function filterSidebar() { sideLimit = Object.create(null); renderSidebar(); }
+  function wireFilters() {
+    var CF = window.CharFilters, bar = $('sb-filter-bar');
+    if (!CF) return;
+    sideFilter = CF.mount({
+      bar: bar, toggle: $('sb-filter-toggle'), list: sideAll(), label: 'Filters',
+      sourceOf: function (c) { return c.official ? 'official' : 'homebrew'; },
+      sourceLabels: [['homebrew', 'Homebrew'], ['official', 'Official']],
+      defaultSort: 'name', groups: ['team'],
+      onChange: filterSidebar
+    });
+    var reset = bar.querySelector('#fc-reset');
+    if (reset) reset.addEventListener('click', function () { $('sb-filter').value = ''; filterSidebar(); });
+  }
   function paintSidebarOn() {
     Object.keys(rowBySlug).forEach(function (sl) {
       var b = rowBySlug[sl].firstChild.firstChild, on = setSlugs.indexOf(sl) >= 0;
       if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     });
   }
-  /* On a narrow screen the panel is a drawer: while it is shut it is out of
-     the keyboard's way (inert), opening it moves focus into it, and Escape
-     shuts it and hands focus back to whatever opened it. */
-  var drawerMQ = window.matchMedia ? matchMedia('(max-width: 900px)') : { matches: false };
-  var sideOpener = null;
-  function syncSideInert() {
-    var side = $('sbx-side');
-    var shut = drawerMQ.matches && !side.classList.contains('on');
-    if (shut) side.setAttribute('inert', ''); else side.removeAttribute('inert');
-  }
-  function sideIsOpen() { return drawerMQ.matches && $('sbx-side').classList.contains('on'); }
-  function sideOpen(on, opener) {
-    $('sbx-side').classList.toggle('on', on);
-    $('sbx-scrim').classList.toggle('on', on);
-    document.documentElement.classList.toggle('sbx-locked', on);
-    syncSideInert();
-    if (!drawerMQ.matches) return;
-    if (on) {
-      sideOpener = opener || document.activeElement;
-      $('sb-filter').focus();
-    } else if (sideOpener) {
-      var back = sideOpener; sideOpener = null;
-      if (back && back.isConnected && back.focus) back.focus();
-      else if ($('sbx-open').focus) $('sbx-open').focus();
-    }
-  }
+  // On a narrow screen the panel is a drawer (ToolShell.drawer).
+  var side = window.ToolShell.drawer({
+    side: $('sbx-side'), scrim: $('sbx-scrim'), opener: $('sbx-open'), closer: $('sbx-close'), lock: 'sbx-locked',
+    focus: function () { return $('sb-filter'); },
+    escape: function () { return !editorSlug && !$('tt-import').classList.contains('open'); }
+  });
 
   function wireSidebar() {
     $('sb-add-list').addEventListener('click', function (e) {
@@ -680,36 +697,28 @@
     var timer = 0;
     $('sb-filter').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(filterSidebar, 120); });
     $('sb-filter').addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
       clearTimeout(timer); filterSidebar();
+      // The name typed, else a name starting with it, else the first row.
+      var hits = sideMatches(), q = this.value;
       var first = $('sb-add-list').querySelector('.sbx-add-item');
-      if (first && !first.classList.contains('on')) first.click(); // Enter adds, never takes off
+      var top = q.trim() ? window.ToolShell.best(hits, q, function (c) { return c.name; }) : null;
+      var sl = top ? top.slug : first && first.dataset.slug;
+      if (sl && setSlugs.indexOf(sl) < 0) addSlug(sl); // Enter adds, never takes off
     });
     $('tt-abilities').addEventListener('change', function () {
       $('sb-add-list').classList.toggle('abil', this.checked);
       filterSidebar();
     });
-    $('sbx-open').addEventListener('click', function () { sideOpen(true, this); });
-    $('sbx-close').addEventListener('click', function () { sideOpen(false); });
-    $('sbx-scrim').addEventListener('click', function () { sideOpen(false); });
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || !sideIsOpen() || editorSlug || $('tt-import').classList.contains('open')) return;
-      e.preventDefault(); sideOpen(false);
-    });
-    if (drawerMQ.addEventListener) drawerMQ.addEventListener('change', syncSideInert);
-    else if (drawerMQ.addListener) drawerMQ.addListener(syncSideInert);
-    syncSideInert();
   }
 
   /* ---- the tabs ---- */
+  var tabs = window.ToolShell.tabs($('tt-tablist'), {
+    panels: document.querySelectorAll('.tt-panes .sbx-pane'), select: function (n) { showTab(n); }
+  });
   function showTab(name) {
-    [].slice.call(document.querySelectorAll('#tt-tabs .sbx-tab')).forEach(function (b) {
-      var on = b.dataset.tab === name;
-      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    [].slice.call(document.querySelectorAll('.tt-panes .sbx-pane')).forEach(function (p) {
-      p.classList.toggle('on', p.dataset.tab === name);
-    });
+    tabs.show(name);
     $('tt-work').setAttribute('data-tab', name);
     var sc = $('sbx-scroll'); sc.scrollTop = 0;
     // a phone scrolls the document: put the tab strip back where it sticks
@@ -723,11 +732,8 @@
     if (mainGizmo) mainGizmo.sync();
   }
   function wireTabs() {
-    $('tt-tabs').addEventListener('click', function (e) {
-      var b = e.target.closest('.sbx-tab'); if (b) showTab(b.dataset.tab);
-    });
     var t = null; try { t = localStorage.getItem('botc_token_tab'); } catch (e) {}
-    if (t && document.querySelector('#tt-tabs .sbx-tab[data-tab="' + t + '"]')) showTab(t);
+    if (tabs.names.indexOf(t) >= 0) showTab(t);
     function syncTop() {
       var tb = document.querySelector('.topbar');
       document.documentElement.style.setProperty('--sbx-top', (tb ? tb.offsetHeight : 56) + 'px');
@@ -739,7 +745,7 @@
   function addSlug(sl) {
     // an official character picked in the panel gets its record now
     if (!charBySlug[sl] && sl.indexOf('off-') === 0) {
-      var rec = officialExt(sl.slice(4), {});
+      var rec = officialExt(sl.slice(4), Object.create(null));
       if (rec) { charBySlug[sl] = rec; saveExt(); }
     }
     if (!charBySlug[sl] || setSlugs.indexOf(sl) >= 0) return;
@@ -780,8 +786,9 @@
     var box = $('tt-set');
     var chars = setSlugs.map(charOf).filter(Boolean);
     if (!chars.length) {
-      box.innerHTML = '<div class="tt-empty"><p>Add characters from the panel, or import a script.</p>' +
-        '<button type="button" class="tt-btn-sm" id="tt-empty-open">Add characters</button></div>';
+      box.innerHTML = '<div class="tt-empty"><p>No characters yet.</p>' +
+        '<button type="button" class="tt-btn-sm" id="tt-empty-open">Add characters</button> ' +
+        '<button type="button" class="tt-btn-sm" id="tt-empty-import">Import a script</button></div>';
       refreshGenerate();
       return;
     }
@@ -817,9 +824,18 @@
   function renderAll() { renderSet(); paintSidebarOn(); refreshMainTf(); }
   function wireSet() {
     $('tt-set').addEventListener('click', function (e) {
-      if (e.target.closest('#tt-empty-open')) { if (drawerMQ.matches) sideOpen(true, $('sbx-open')); else $('sb-filter').focus(); return; }
+      if (e.target.closest('#tt-empty-open')) { if (side.narrow()) side.open($('sbx-open')); else $('sb-filter').focus(); return; }
+      if (e.target.closest('#tt-empty-import')) { openImport(); return; }
       var rm = e.target.closest('.tt-rm');
-      if (rm) { removeSlug(rm.dataset.slug); return; }
+      if (rm) {
+        // The list is drawn again: the focus stays on Remove, one row along.
+        var at = [].slice.call($('tt-set').querySelectorAll('.tt-rm')).indexOf(rm);
+        removeSlug(rm.dataset.slug);
+        var left = $('tt-set').querySelectorAll('.tt-rm');
+        var to = left[Math.min(at, left.length - 1)] || $('tt-empty-open');
+        if (to) to.focus();
+        return;
+      }
       var ed = e.target.closest('.tt-edit-btn');
       if (ed) { openEditor(ed.dataset.slug); return; }
       var vr = e.target.closest('.tt-ver');
@@ -845,7 +861,7 @@
     });
     $('tt-clear').onclick = function () {
       resetCounts(setSlugs);
-      setSlugs = []; ovrBySlug = {}; saveOvr();
+      setSlugs = []; ovrBySlug = Object.create(null); saveOvr();
       saveSet(); renderAll(); schedulePreview(); refreshGenerate();
     };
   }
@@ -1774,53 +1790,94 @@
       if (b) $('wf-' + b.dataset.slug).click();
     };
   }
+  /* ---- import: a page of this wiki, a file, or pasted JSON ---- */
+  var wikiPick = null, importFrom = null;
+  function openImport() {
+    importFrom = document.activeElement;
+    $('tt-import').classList.add('open'); document.body.style.overflow = 'hidden';
+    $('tt-import-text').value = ''; $('tt-import-file').value = '';
+    wikiPick.focus();
+  }
+  function closeImport() {
+    if (!$('tt-import').classList.contains('open')) return;
+    $('tt-import').classList.remove('open'); document.body.style.overflow = '';
+    var back = importFrom && importFrom.isConnected ? importFrom : $('tt-import-open');
+    importFrom = null;
+    back.focus();
+  }
+  // The set becomes these characters.
+  function replaceSet(next) {
+    resetCounts(setSlugs.concat(next));
+    setSlugs = next;
+    ovrBySlug = Object.create(null); saveOvr();
+    saveExt(); saveSet(); renderAll(); refreshGenerate(); schedulePreview();
+    closeImport();
+    showTab('set');
+  }
+  function importPage(p, btn) {
+    btn.classList.add('busy');
+    pageSlugs(p.type, p.key).then(function (list) {
+      btn.classList.remove('busy');
+      var r = resolveSlugs(list);
+      if (!r.valid.length) { closeImport(); showMsg('err', 'There is nothing to print there yet. Your set was left as it was.'); return; }
+      replaceSet(r.valid);
+      showMsg(r.lost.length ? 'warn' : 'ok', '\u201C' + esc(p.name) + '\u201D: ' + plural(r.valid.length, 'character', 'characters') + '.' +
+        (r.lost.length ? ' ' + LOST + nameList(r.lost) + '.' : ''));
+      var ext = r.valid.map(function (sl) { return charBySlug[sl]; }).filter(function (c) { return c.ext && extArtStatus[c.slug] !== 'ok'; });
+      if (ext.length) fetchExtArt(ext).then(function () { schedulePreview(); });
+    }).catch(function (e) { btn.classList.remove('busy'); closeImport(); showMsg('err', esc(e.message)); });
+  }
+  function importJSON(text) {
+    text = String(text || '').trim();
+    if (!text) { $('tt-import-text').focus(); return; }
+    var parsed;
+    try { parsed = parseScriptJson(text); }
+    catch (e) { showMsg('err', 'Could not read that JSON: ' + esc(e.message)); closeImport(); return; }
+    // Worked out in full before anything changes: nothing found keeps the
+    // set as it is, and a partial file replacing a set asks first.
+    var next = uniq(parsed.wiki.concat(parsed.ext.map(function (c) { return c.slug; })));
+    var unknown = uniq(parsed.unknown.map(String));
+    if (!next.length) {
+      closeImport();
+      showMsg('err', 'Nothing in that JSON matched a character, so your set was left as it was.' + skippedHTML(unknown));
+      return;
+    }
+    if (unknown.length && setSlugs.length &&
+        !confirm('Only ' + next.length + ' of ' + (next.length + unknown.length) + ' characters were found.\n\nNot found: ' +
+                 unknown.slice(0, 20).join(', ') + (unknown.length > 20 ? ', \u2026' : '') +
+                 '\n\nReplace your current set with the ones that were found?')) {
+      return;
+    }
+    parsed.ext.forEach(function (c) { charBySlug[c.slug] = c; });
+    replaceSet(next);
+    var bits = [];
+    if (parsed.wiki.length) bits.push(parsed.wiki.length + ' from this wiki');
+    if (parsed.official.length) bits.push(parsed.official.length + ' official');
+    var extCount = parsed.ext.length - parsed.official.length;
+    if (extCount > 0) bits.push(extCount + ' external');
+    var title = parsed.meta && parsed.meta.name ? ' \u201C' + esc(parsed.meta.name) + '\u201D' : '';
+    var msg = 'Imported' + title + ': ' + plural(setSlugs.length, 'character', 'characters') + ' (' + bits.join(', ') + ').';
+    showMsg(unknown.length ? 'warn' : 'ok', msg + skippedHTML(unknown));
+    fetchExtArt(parsed.ext).then(function () { schedulePreview(); });
+  }
   function wireImport() {
-    $('tt-import-open').onclick = function () { $('tt-import').classList.add('open'); document.body.style.overflow = 'hidden'; $('tt-import-text').value = ''; $('tt-import-file').value = ''; };
-    function closeImport() { $('tt-import').classList.remove('open'); document.body.style.overflow = ''; }
+    wikiPick = window.ToolShell.wikiPicker($('tt-wiki'), { onPick: importPage });
+    $('tt-import-open').onclick = openImport;
     $('tt-import-close').onclick = closeImport;
     $('tt-import').addEventListener('click', function (e) { if (e.target === $('tt-import')) closeImport(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && $('tt-import').classList.contains('open')) { e.preventDefault(); closeImport(); }
+    });
+    $('tt-import-pick').onclick = function () { $('tt-import-file').click(); };
     $('tt-import-file').addEventListener('change', function () {
       var f = this.files && this.files[0]; if (!f) return;
+      this.value = '';
       var r = new FileReader();
-      r.onload = function () { $('tt-import-text').value = String(r.result); };
+      r.onload = function () { importJSON(r.result); };
+      r.onerror = function () { closeImport(); showMsg('err', 'Could not read that file.'); };
       r.readAsText(f);
     });
-    $('tt-import-go').onclick = function () {
-      var text = $('tt-import-text').value.trim();
-      if (!text) { showMsg('err', 'Paste script JSON or choose a file first.'); closeImport(); return; }
-      var parsed;
-      try { parsed = parseScriptJson(text); }
-      catch (e) { showMsg('err', 'Could not read that JSON: ' + esc(e.message)); closeImport(); return; }
-      // Worked out in full before anything changes: nothing found keeps the
-      // set as it is, and a partial file replacing a set asks first.
-      var next = uniq(parsed.wiki.concat(parsed.ext.map(function (c) { return c.slug; })));
-      var unknown = uniq(parsed.unknown.map(String));
-      if (!next.length) {
-        closeImport();
-        showMsg('err', 'Nothing in that JSON matched a character, so your set was left as it was.' + skippedHTML(unknown));
-        return;
-      }
-      if (unknown.length && setSlugs.length &&
-          !confirm('Only ' + next.length + ' of ' + (next.length + unknown.length) + ' characters were found.\n\nNot found: ' +
-                   unknown.slice(0, 20).join(', ') + (unknown.length > 20 ? ', \u2026' : '') +
-                   '\n\nReplace your current set with the ones that were found?')) {
-        return;
-      }
-      parsed.ext.forEach(function (c) { charBySlug[c.slug] = c; });
-      resetCounts(setSlugs.concat(next));
-      setSlugs = next;
-      ovrBySlug = {}; saveOvr();
-      saveExt(); saveSet(); renderAll(); refreshGenerate(); closeImport();
-      var bits = [];
-      if (parsed.wiki.length) bits.push(parsed.wiki.length + ' from this wiki');
-      if (parsed.official.length) bits.push(parsed.official.length + ' official');
-      var extCount = parsed.ext.length - parsed.official.length;
-      if (extCount > 0) bits.push(extCount + ' external');
-      var title = parsed.meta && parsed.meta.name ? ' \u201C' + esc(parsed.meta.name) + '\u201D' : '';
-      var msg = 'Imported' + title + ': ' + plural(setSlugs.length, 'character', 'characters') + ' (' + bits.join(', ') + ').';
-      showMsg(unknown.length ? 'warn' : 'ok', msg + skippedHTML(unknown));
-      fetchExtArt(parsed.ext).then(function () { schedulePreview(); });
-    };
+    $('tt-import-go').onclick = function () { importJSON($('tt-import-text').value); };
   }
 
   /* ---- options ---- */
@@ -1850,7 +1907,7 @@
           unit = $('opt-paper-unit'), note = $('opt-paper-note');
       if (!row) return;
       var PER = { mm: 1, cm: 10, 'in': 25.4 }, MIN = 60, MAX = 432;
-      var noteText = note.innerHTML;
+      var noteText = note.innerHTML, noteTimer = 0;
       var saved = {};
       try { saved = JSON.parse(localStorage.getItem(PAPER_KEY)) || {}; } catch (e) {}
       if (PER[saved.unit]) unit.value = saved.unit;
@@ -1868,11 +1925,16 @@
       }
       function apply(ok) {
         var off = ok === false || wmm < MIN || wmm > MAX || hmm < MIN || hmm > MAX;
-        note.classList.toggle('warn', off);
-        note.innerHTML = off
-          ? 'Sides must be 60&nbsp;mm to 432&nbsp;mm (about 2.4 to 17 inches); printing at ' +
-            Math.round(clamp(wmm)) + '&nbsp;&times;&nbsp;' + Math.round(clamp(hmm)) + '&nbsp;mm.'
-          : noteText;
+        // Once the typing pauses: a note redrawn on every digit cuts the
+        // box's own undo up digit by digit.
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(function () {
+          note.classList.toggle('warn', off);
+          note.innerHTML = off
+            ? 'Sides must be 60&nbsp;mm to 432&nbsp;mm (about 2.4 to 17 inches); printing at ' +
+              Math.round(clamp(wmm)) + '&nbsp;&times;&nbsp;' + Math.round(clamp(hmm)) + '&nbsp;mm.'
+            : noteText;
+        }, 250);
         opts.paper_w_mm = clamp(wmm);
         opts.paper_h_mm = clamp(hmm);
         try { localStorage.setItem(PAPER_KEY, JSON.stringify({ w: wmm, h: hmm, unit: unit.value, custom: opts.paper === 'Custom', paper: opts.paper })); } catch (e) {}
@@ -2134,7 +2196,7 @@
     return ingestUrl(session);
   }).then(function () {
     if (setSlugs.length) saveSet();       // never an empty set over a saved one
-    renderSidebar(); renderAll(); wireSidebar(); wireTabs(); wireSet(); wireOptions(); wireGenerate();
+    wireFilters(); renderSidebar(); renderAll(); wireSidebar(); wireTabs(); wireSet(); wireOptions(); wireGenerate();
     wireGlobalAdj(); wireEditor(); wireAssets(); wireStyle(); wireImport(); wireTransform();
     refreshGenerate(); schedulePreview();
     if (pendingEdit) openEditor(pendingEdit);

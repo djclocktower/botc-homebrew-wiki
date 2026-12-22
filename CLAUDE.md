@@ -660,6 +660,10 @@ assets/
                        its widgets; the rest of the site uses the CSS
                        .ico-{name} set in styles.css (see "Frontend
                        conventions"). NO EMOJI anywhere in the interface.
+  tool-shell.js        What script.html, tokens.html and iconforge.html share:
+                       the panel's drawer on a phone, tabs that work from the
+                       keyboard, the search over this wiki's scripts and
+                       collections, and how a name answers a search.
   script-builder.js    The Script Builder's controller (script.html is the
                        markup). Selection, the roster, undo/redo, the shape,
                        the Analyse tab, the saved-script library,
@@ -1146,9 +1150,8 @@ script.html            Script Builder — the markup only; the behaviour is
                        fixed-height app shell (.sbx-* in tools.css): the
                        document does not scroll, the character panel and the
                        main column do. Tabs: Script, Night Order, Jinxes,
-                       Analyse, Export, and a last one, Fancy
-                       Scripts (data-open, not data-tab), which opens the
-                       script in Fancy Scripts through doFancy(). See "The Script Builder".
+                       Analyse, Import, Export, and beside them Fancy
+                       Scripts, which hands the script over (doFancy()). See "The Script Builder".
                        Import matches each entry with matchEntry(): a bare id
                        is an official character, and so is an object entry
                        carrying the official ability; any other is matched by
@@ -6021,6 +6024,9 @@ keeps `content-visibility: auto`.
   engine) and `node migration/script-builder-test.mjs` (the Script Builder's
   shapes, fills, analysis, text formats and view normaliser). Run whichever
   you touched.
+- Two more drive the pages in Chromium on made-up data, under half a minute
+  each: `fancyscripts-browser-test.mjs` and `tools-browser-test.mjs` (Script
+  Builder, Token Tool, Icon Forge), run with `NODE_PATH=$(npm root -g)`.
 - The static pages can be driven headlessly without the Worker:
   `python3 -m http.server 8765` in the repo root serves them (`.html` has to
   be spelled out — there is no clean-URL rewrite — and `?fields=` on

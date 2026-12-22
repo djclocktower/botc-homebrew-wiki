@@ -120,6 +120,14 @@ What shapes it:
   could never be added, and Analyse threw.
 - **Deleting the open script closes it** (`deleteEntry`): only dropping its
   `libId` let the next autosave put it straight back. Undo reopens it.
+- **A saved script can move on without this tab** (another tab, another
+  device, a delete). `seenVer` notes every version this tab opened or wrote,
+  by content. A stored version that is none of them is somebody else's work:
+  an unchanged tab takes it (`takeNewer()`), a changed one becomes "(copy)".
+  A script deleted elsewhere is saved again only once it is changed.
+- **A snapshot knows which script it is of** (`openKey`). `retag()` gives a
+  new `libId` to that script's steps only: on the step before an import,
+  undoing it wrote the old script over the new one.
 - **A confirm never promises a copy it will not keep**: `keptNote()` says
   the open script is NOT kept when My Scripts is full and it is not in it.
 - **A share link's script-only characters are cleaned first** (`applyShare`:
@@ -261,7 +269,7 @@ Each row names its `repaint` — `'roster'` when the row markup carries it,
 `''` when CSS alone honours it — and `SBView.apply()` writes the view onto
 `#sbx` as `--sbx-icon` / `--sbx-text` / `--sbx-panel-icon`,
 `data-layout|cols|density|font|tone|panelscope` and a few classes; the
-`.sbx` block in styles.css reads them. **A new setting is one schema row
+`.sbx` block in tools.css reads them. **A new setting is one schema row
 plus the CSS that reads it.**
 
 ## Shape, Random and Fill
@@ -269,7 +277,7 @@ plus the CSS that reads it.**
 `meta.shape` is how many of each team the script is aiming for (`SBTools`:
 Standard 13/4/4/4, with Travellers, Teensyville, Big, none, or any numbers);
 the default is stored as nothing, exactly as `exportIds` is. The counts strip
-in the bar IS the Shape button and shows `have/want` per team (green at the
+is a button for it (on a phone the only one) and shows `have/want` per team (green at the
 target, dashed under, orange over); the roster headings show the same.
 Random draws to the shape from **whatever the panel is
 showing** (`visibleSidebarChars()`, every homebrew match in `panelMatches()`);
@@ -471,11 +479,11 @@ The tab is lazy like the night and jinx tabs (`analyseDirty`).
   only; abilities, jinxes, night order, house rules and notes as options;
   `.txt` download. The jinx tab has its own copy button; the night tab always
   shows icons.
-- **From this wiki**: the Import panel's picker lists `scripts.json` and
-  `collections.json` (fetched on first focus) and loads `/api/page-json` —
-  the same export the page's Download JSON button saves — through the
-  ordinary importer; a pasted `/s/{slug}` or `/collection/{id}` link does the
-  same.
+- **From this wiki**: the Import tab's search (`ToolShell.wikiPicker()` in
+  tool-shell.js, shared with the Token Tool) lists the published scripts and
+  collections, and a pick loads `/api/page-json`, the same export the page's
+  Download JSON button saves, through the ordinary importer. Into an empty
+  builder it asks nothing.
 
 ## Arrange, columns, export options
 

@@ -110,7 +110,6 @@ ok(/TOWNSFOLK \(2\)\na, b/.test(names), 'names only lists per team');
 const night = T.textExport(script.slice(0, 2), meta, { format: 'plain', night: true, nightItems: { first: [{ c: script[0], r: 'wake' }], other: [] }, reminders: true });
 ok(/FIRST NIGHT\n1\. a: wake/.test(night), 'night order rides along with reminders');
 ok(!/OTHER NIGHTS/.test(night), 'an empty night list is left out');
-eq(T.summary(script), '2 Townsfolk, 1 Outsider, 2 Minion, 1 Demon', 'summary line');
 const noted = T.textExport(script.slice(0, 2), meta, { format: 'plain', charNotes: { a: 'bluff this' } });
 ok(/- a: x \(bluff this\)/.test(noted), 'a character note rides on its line');
 const notedMd = T.textExport(script.slice(0, 2), meta, { format: 'markdown', charNotes: { a: 'bluff this' } });

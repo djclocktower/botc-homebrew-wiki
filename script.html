@@ -62,16 +62,16 @@
     <!-- ══ Left panel: characters to add, or the scripts you have saved ══ -->
     <aside class="sbx-side" id="sbx-side">
       <div class="sbx-side-head">
-        <div class="sbx-segs" role="tablist" aria-label="Panel">
+        <div class="sbx-segs" id="sbx-segs" role="tablist" aria-label="Panel">
           <button type="button" class="sbx-seg on" id="sbx-seg-chars" data-side="chars" role="tab" aria-selected="true">Characters</button>
           <button type="button" class="sbx-seg" id="sbx-seg-lib" data-side="lib" role="tab" aria-selected="false">My Scripts <span class="sbx-seg-n" id="sbx-lib-n"></span></button>
         </div>
         <button type="button" class="sbx-icon" id="sbx-wide" title="Widen this panel" aria-label="Widen this panel" aria-pressed="false"><i class="sbi-i" data-icon="widen"></i></button>
-        <button type="button" class="sbx-icon sbx-close-mob" id="sbx-close" aria-label="Close panel"><i class="sbi-i" data-icon="close"></i></button>
+        <button type="button" class="sbx-icon sbx-close-mob" id="sbx-close" title="Close" aria-label="Close panel"><i class="sbi-i" data-icon="close"></i></button>
       </div>
 
       <!-- characters -->
-      <div class="sbx-side-pane on" id="sbx-pane-chars">
+      <div class="sbx-side-pane on" id="sbx-pane-chars" data-side="chars">
         <div class="sbx-side-tools">
           <input class="sbx-search" id="sb-filter" type="search" placeholder="Search by name…" autocomplete="off" aria-label="Search characters to add">
           <div class="sbx-tool-row">
@@ -98,7 +98,7 @@
       </div>
 
       <!-- saved scripts -->
-      <div class="sbx-side-pane" id="sbx-pane-lib">
+      <div class="sbx-side-pane" id="sbx-pane-lib" data-side="lib">
         <div class="sbx-side-tools">
           <input class="sbx-search" id="sbx-lib-q" type="search" placeholder="Search saved scripts…" autocomplete="off" aria-label="Search saved scripts">
           <div class="sbx-tool-row">
@@ -140,14 +140,17 @@
           <button type="button" class="sbx-b sbx-b-icon" id="sbx-redo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><i class="sbi-i" data-icon="redo"></i></button>
           <button type="button" class="sbx-b" id="sbx-view-btn" data-pop="sbx-view" aria-haspopup="dialog" aria-expanded="false" title="View: how the script is drawn" aria-label="View"><i class="sbi-i" data-icon="gear"></i> <span class="sbx-b-txt">View</span></button>
           <button type="button" class="sbx-b" id="sb-randomize" title="Random: draw a script to the shape" aria-label="Random"><i class="sbi-i" data-icon="dice"></i> <span class="sbx-b-txt">Random</span></button>
-          <button type="button" class="sbx-b" id="sb-sort" title="Sort into Steven Approved Order" aria-label="Sort"><i class="sbi-i" data-icon="sort"></i> <span class="sbx-b-txt">Sort</span></button>
-          <button type="button" class="sbx-b" id="sbx-arrange" title="Arrange by hand: drag a row, or use the arrows" aria-label="Arrange" aria-pressed="false"><i class="sbi-i" data-icon="grip"></i> <span class="sbx-b-txt">Arrange</span></button>
+          <button type="button" class="sbx-b sbx-b-wide" id="sb-sort" title="Sort into Steven Approved Order" aria-label="Sort"><i class="sbi-i" data-icon="sort"></i> <span class="sbx-b-txt">Sort</span></button>
+          <button type="button" class="sbx-b sbx-b-wide" id="sbx-arrange" title="Arrange by hand: drag a row, or use the arrows" aria-label="Arrange" aria-pressed="false"><i class="sbi-i" data-icon="grip"></i> <span class="sbx-b-txt">Arrange</span></button>
           <div class="sbx-menu-wrap">
             <button type="button" class="sbx-b" id="sbx-more" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><i class="sbi-i" data-icon="more"></i> <span class="sbx-b-txt">More</span></button>
             <div class="sbx-menu" id="sbx-menu" role="menu">
               <button type="button" data-do="details" role="menuitem"><i class="sbi-i" data-icon="download"></i> Export, share or print&hellip;</button>
               <button type="button" data-do="tokens" role="menuitem"><i class="sbi-i" data-icon="print"></i> Print tokens</button>
-              <button type="button" data-do="import" role="menuitem"><i class="sbi-i" data-icon="upload"></i> Import a JSON file</button>
+              <button type="button" data-do="import" role="menuitem"><i class="sbi-i" data-icon="upload"></i> Import a script</button>
+              <button type="button" class="sbx-b-narrow" data-do="fancy" role="menuitem"><i class="sbi-i" data-icon="sheet"></i> Fancy Scripts</button>
+              <button type="button" class="sbx-b-narrow" data-do="sort" role="menuitem"><i class="sbi-i" data-icon="sort"></i> Sort into Steven Approved Order</button>
+              <button type="button" class="sbx-b-narrow" data-do="arrange" role="menuitem"><i class="sbi-i" data-icon="grip"></i> Arrange by hand</button>
               <hr class="sbx-menu-sep">
               <button type="button" data-do="save" role="menuitem"><i class="sbi-i" data-icon="save"></i> Save to My Scripts</button>
               <button type="button" data-do="new" role="menuitem"><i class="sbi-i" data-icon="plus"></i> New script</button>
@@ -159,14 +162,17 @@
         </div>
       </div>
 
-      <nav class="sbx-tabs" id="sbx-tabs" role="tablist" aria-label="Script">
-        <button type="button" class="sbx-tab on" data-tab="script" role="tab" aria-selected="true">Script</button>
-        <button type="button" class="sbx-tab" data-tab="night" role="tab" aria-selected="false">Night Order</button>
-        <button type="button" class="sbx-tab" data-tab="jinx" role="tab" aria-selected="false">Jinxes <span class="sbx-tab-n" id="sbx-tab-jinx-n"></span></button>
-        <button type="button" class="sbx-tab" data-tab="analyse" role="tab" aria-selected="false">Analyse <span class="sbx-tab-n" id="sbx-tab-an-n"></span></button>
-        <button type="button" class="sbx-tab" data-tab="meta" role="tab" aria-selected="false">Export</button>
-        <button type="button" class="sbx-tab sbx-tab-out" data-open="fancy" title="Open this script in Fancy Scripts">Fancy Scripts <i class="sbi-i" data-icon="external"></i></button>
-      </nav>
+      <div class="sbx-tabs" id="sbx-tabs">
+        <div class="sbx-tablist" id="sbx-tablist" role="tablist" aria-label="Script">
+          <button type="button" class="sbx-tab on" data-tab="script" role="tab" aria-selected="true">Script</button>
+          <button type="button" class="sbx-tab" data-tab="night" role="tab" aria-selected="false">Night<span class="sbx-tab-w"> Order</span></button>
+          <button type="button" class="sbx-tab" data-tab="jinx" role="tab" aria-selected="false">Jinxes <span class="sbx-tab-n" id="sbx-tab-jinx-n"></span></button>
+          <button type="button" class="sbx-tab" data-tab="analyse" role="tab" aria-selected="false">Analyse <span class="sbx-tab-n" id="sbx-tab-an-n"></span></button>
+          <button type="button" class="sbx-tab" data-tab="import" role="tab" aria-selected="false">Import</button>
+          <button type="button" class="sbx-tab" data-tab="meta" role="tab" aria-selected="false">Export</button>
+        </div>
+        <button type="button" class="sbx-tab sbx-tab-out" id="sbx-fancy" title="Open this script in Fancy Scripts">Fancy Scripts <i class="sbi-i" data-icon="external"></i></button>
+      </div>
 
       <div class="sbx-scroll" id="sbx-scroll">
 
@@ -198,7 +204,6 @@
               <button type="button" class="sbx-b-sm" id="sb-jinx-copy"><i class="sbi-i" data-icon="copy"></i> Copy as text</button>
             </div>
             <div id="sbx-jinx-body"></div>
-            <div id="sbx-jinx-official" hidden></div>
           </div>
         </section>
 
@@ -206,7 +211,30 @@
         <section class="sbx-pane" data-tab="analyse">
           <div class="sbx-panel">
             <h2 class="sbx-panel-head">Analysis</h2>
-                        <div id="sbx-analyse-body"></div>
+            <div id="sbx-analyse-body"></div>
+          </div>
+        </section>
+
+        <!-- ── import ── -->
+        <section class="sbx-pane" data-tab="import">
+          <div class="sbx-panel">
+            <h2 class="sbx-panel-head">From this wiki</h2>
+            <div id="sb-wiki"></div>
+          </div>
+          <div class="sbx-panel">
+            <h2 class="sbx-panel-head">A file or a link</h2>
+            <div class="sbx-tool-row sbx-import-row">
+              <button type="button" class="sbx-b-sm" id="sb-import"><i class="sbi-i" data-icon="upload"></i> Choose a JSON file</button>
+              <button type="button" class="sbx-b-sm" id="sb-paste-clip" title="Import from the clipboard"><i class="sbi-i" data-icon="clipboard"></i> Paste from clipboard</button>
+            </div>
+            <div class="sbx-field" style="margin:10px 0">
+              <label for="sb-paste">Or paste it here</label>
+              <textarea id="sb-paste" rows="4" placeholder="Script JSON, or a link to a script or collection on this wiki" spellcheck="false"></textarea>
+            </div>
+            <div class="sbx-tool-row">
+              <button type="button" class="sbx-b-sm" id="sb-paste-go">Import</button>
+            </div>
+            <p class="sbx-view-hint">A character with no page here stays on this script only. To make pages from a file or a Bloodstar project, use <a href="mass-upload">Mass Import</a>.</p>
           </div>
         </section>
 
@@ -236,7 +264,7 @@
 
           <div class="sbx-panel">
             <h2 class="sbx-panel-head">Export</h2>
-                        <div class="sbx-fields" style="margin-bottom:10px">
+            <div class="sbx-fields" style="margin-bottom:10px">
               <div class="sbx-field">
                 <label for="sb-logo">Logo</label>
                 <div class="sbx-img-row">
@@ -326,27 +354,6 @@
             </div>
           </div>
 
-          <div class="sbx-panel">
-            <h2 class="sbx-panel-head">Import</h2>
-            <p class="sbx-panel-sub">A character the wiki has no page for stays on this script only. To make wiki pages from a file or a Bloodstar project, use <a href="mass-upload">Mass Import</a>.</p>
-            <div class="sbx-field" style="margin-bottom:10px">
-              <label for="sb-wiki-pick">From this wiki</label>
-              <div class="sbx-tool-row">
-                <select id="sb-wiki-pick" style="flex:1 1 220px;min-width:0"><option value="">Pick a published script or collection…</option></select>
-                <button type="button" class="sbx-b-sm" id="sb-wiki-load">Load</button>
-              </div>
-            </div>
-            <div class="sbx-field" style="margin-bottom:10px">
-              <label for="sb-paste">Paste</label>
-              <textarea id="sb-paste" rows="4" placeholder="Paste script JSON, or a link to a script or collection page on this wiki." spellcheck="false"></textarea>
-            </div>
-            <div class="sbx-tool-row">
-              <button type="button" class="sbx-b-sm" id="sb-paste-go">Import pasted JSON</button>
-              <button type="button" class="sbx-b-sm" id="sb-paste-clip" title="Import from the clipboard"><i class="sbi-i" data-icon="clipboard"></i> Paste from clipboard</button>
-              <button type="button" class="sbx-b-sm" id="sb-import">Choose a file…</button>
-            </div>
-          </div>
-
         </section>
       </div>
 
@@ -366,7 +373,7 @@
       <button type="button" class="sbx-pop-x" data-pop-close aria-label="Close"><i class="sbi-i" data-icon="close"></i></button>
     </div>
     <div class="sbx-pop-body" id="sbx-view-body"></div>
-    <p class="sbx-keys"><strong>Keys</strong> &nbsp; <kbd>/</kbd> search &nbsp; <kbd>&uarr;</kbd><kbd>&darr;</kbd> walk the list &nbsp; <kbd>Enter</kbd> add &nbsp; <kbd>1</kbd> to <kbd>5</kbd> tabs &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo &nbsp; <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo &nbsp; <kbd>Esc</kbd> close</p>
+    <p class="sbx-keys"><strong>Keys</strong> &nbsp; <kbd>/</kbd> search &nbsp; <kbd>&uarr;</kbd><kbd>&darr;</kbd> walk the list &nbsp; <kbd>Enter</kbd> add &nbsp; <kbd>1</kbd> to <kbd>6</kbd> tabs &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo &nbsp; <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo &nbsp; <kbd>Esc</kbd> close</p>
   </div>
   <div class="sbx-pop" id="sbx-shape" role="dialog" aria-label="Script shape" hidden>
     <div class="sbx-pop-head">
@@ -386,6 +393,7 @@
   <script src="assets/render.js"></script>
   <script src="assets/render-page.js"></script>
   <script src="assets/official-roles.js"></script>
+  <script src="assets/official-tags.js"></script>
   <script src="assets/classify.js"></script>
   <!-- sao.js before char-filters.js: the filter box only offers Steven
        Approved Order when window.saoCompare is already there. -->
@@ -396,6 +404,7 @@
   <script src="assets/jinx-editor.js"></script>
   <script src="assets/export-ids-editor.js"></script>
   <script src="assets/ui-icons.js"></script>
+  <script src="assets/tool-shell.js"></script>
   <script src="assets/script-builder-view.js"></script>
   <script src="assets/script-builder-tools.js"></script>
   <script src="assets/script-art.js"></script>

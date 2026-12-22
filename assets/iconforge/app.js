@@ -853,47 +853,13 @@ window.addEventListener('resize', sizeStage);
 /* ── the frame (iconforge.html sits in the Script Builder's .sbx frame) ──
    On a phone the settings open as a sheet over the lower half and the icon
    is pinned above it (html.if-split), so every change shows as it is made.
-   While shut on a narrow screen the settings are inert (out of Tab's way);
-   opening them moves focus in, Escape shuts them and gives focus back. */
-const drawerMQ = window.matchMedia('(max-width: 900px)');
-let sideOpener = null;
-function syncSideInert() {
-  const el = $('sbx-side');
-  if (drawerMQ.matches && !el.classList.contains('on')) el.setAttribute('inert', '');
-  else el.removeAttribute('inert');
-}
-function side(on, opener) {
-  $('sbx-side').classList.toggle('on', on);
-  $('sbx-scrim').classList.toggle('on', on);
-  document.documentElement.classList.toggle('if-split', on && drawerMQ.matches);
-  syncSideInert();
-  sizeStage();
-  if (!drawerMQ.matches) return;
-  if (on) {
-    sideOpener = opener || document.activeElement;
-    const first = $('if-side-scroll').querySelector('button:not([hidden]), input:not([hidden]), select, summary');
-    if (first) first.focus();
-  } else if (sideOpener) {
-    const back = sideOpener;
-    sideOpener = null;
-    (back.isConnected ? back : $('sbx-open')).focus();
-  }
-}
-$('sbx-open').addEventListener('click', (e) => side(true, e.currentTarget));
-$('sbx-close').addEventListener('click', () => side(false));
-$('sbx-scrim').addEventListener('click', () => side(false));
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !drawerMQ.matches || !$('sbx-side').classList.contains('on')) return;
+   The drawer itself is ToolShell.drawer, the one every tool page uses. */
+const drawer = window.ToolShell.drawer({
+  side: $('sbx-side'), scrim: $('sbx-scrim'), opener: $('sbx-open'), closer: $('sbx-close'), lock: 'if-split',
+  focus: () => $('if-side-scroll').querySelector('button:not([hidden]), input:not([hidden]), select, summary'),
   // a window over the page (the art editor, the export dialog) closes first
-  if (document.querySelector('.if-editor, .if-modal')) return;
-  e.preventDefault();
-  side(false);
-});
-drawerMQ.addEventListener('change', syncSideInert);
-syncSideInert();
-window.addEventListener('resize', () => {
-  if (window.innerWidth > 900) document.documentElement.classList.remove('if-split');
-  else if ($('sbx-side').classList.contains('on')) document.documentElement.classList.add('if-split');
+  escape: () => !document.querySelector('.if-editor, .if-modal'),
+  onChange: () => sizeStage(),
 });
 $('if-bar-upload').addEventListener('click', () => $('if-file').click());
 // The empty preview's own buttons: the same two doors as the settings card.

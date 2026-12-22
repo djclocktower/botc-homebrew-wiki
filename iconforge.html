@@ -84,7 +84,6 @@ details.if-sec[open] > summary { border-bottom: 1px solid var(--parch-frame); }
 details.if-sec > summary:hover { background: var(--bg-fff); }
 
 @media (max-width: 900px) {
-  .sbx-bar .sbx-b-txt { display: none; }
   .if-stage-col { width: 100%; }
   .sbx-side {
     top: auto; bottom: 0; width: 100%; height: 56dvh;
@@ -122,35 +121,8 @@ details.if-sec > summary:hover { background: var(--bg-fff); }
 }
 .if-row.is-off { opacity: .38; pointer-events: none; }
 
-/* Range inputs, rebuilt in wiki furniture: a parchment groove with a maroon
-   seal for a thumb. Both vendor prefixes are needed — a shared selector list
-   is invalid CSS in this one place, so the rules are deliberately duplicated. */
-.if-row input[type=range] {
-  -webkit-appearance: none; appearance: none;
-  display: block; width: 100%; height: 20px; margin: 0; padding: 0;
-  background: transparent; cursor: pointer;
-}
-.if-row input[type=range]::-webkit-slider-runnable-track {
-  height: 7px; background: var(--bg-efe6cf); border: 1px solid var(--parch-frame);
-  box-shadow: inset 0 1px 2px rgba(91,31,33,.22);
-}
-.if-row input[type=range]::-moz-range-track {
-  height: 7px; background: var(--bg-efe6cf); border: 1px solid var(--parch-frame);
-  box-shadow: inset 0 1px 2px rgba(91,31,33,.22);
-}
-.if-row input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none;
-  width: 17px; height: 17px; margin-top: -6px;
-  background: var(--maroon-bg);
-  border: 2px solid var(--bd-e8ddc2); box-shadow: 0 1px 3px rgba(0,0,0,.4);
-}
-.if-row input[type=range]::-moz-range-thumb {
-  width: 15px; height: 15px; border-radius: 0;
-  background: var(--maroon-bg);
-  border: 2px solid var(--bd-e8ddc2); box-shadow: 0 1px 3px rgba(0,0,0,.4);
-}
-.if-row input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--bd-8a5a12); outline-offset: 1px; }
-.if-row input[type=range]:focus-visible::-moz-range-thumb { outline: 2px solid var(--bd-8a5a12); outline-offset: 1px; }
+/* The sliders are .if-row input[type=range] in tools.css. */
+.if-row input[type=range] { display: block; width: 100%; }
 
 /* Switches: a parchment track with a maroon seal that slides. */
 .if-switch { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 0 0 13px; cursor: pointer; }
@@ -931,6 +903,7 @@ details.if-sec > summary:hover { background: var(--bg-fff); }
   <script src="assets/site.js"></script>
   <script src="assets/range-type.js" defer></script>
   <script src="assets/ui-icons.js"></script>
+  <script src="assets/tool-shell.js"></script>
   <script type="module" src="assets/iconforge/app.js"></script>
 </body>
 </html>

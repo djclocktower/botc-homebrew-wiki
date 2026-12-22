@@ -24,7 +24,7 @@
  * src). The publish page passes neither and gets the plain list.
  *
  * Returns {render}. The host calls render() whenever the roster changes.
- * Browser only (DOM + pointer events). Styles are .no-* in styles.css.
+ * Browser only (DOM + pointer events). Styles are .no-* in editor.css.
  */
 (function (global) {
   'use strict';
@@ -124,7 +124,13 @@
       var j = i + (btn.getAttribute('data-move') === 'up' ? -1 : 1);
       if (i < 0 || j < 0 || j >= slugs.length) return;
       var tmp = slugs[i]; slugs[i] = slugs[j]; slugs[j] = tmp;
-      commit(listEl.parentNode.getAttribute('data-list'), slugs);
+      var which = listEl.parentNode.getAttribute('data-list'), slug = row.getAttribute('data-slug'), dir = btn.getAttribute('data-move');
+      commit(which, slugs);
+      // The list was drawn again: the same arrow, on the row that moved.
+      var now = [].slice.call(container.querySelectorAll('[data-list="' + which + '"] .no-row'))
+        .filter(function (r) { return r.getAttribute('data-slug') === slug; })[0];
+      var to = now && (now.querySelector('.no-move[data-move="' + dir + '"]:not(:disabled)') || now.querySelector('.no-move:not(:disabled)'));
+      if (to) to.focus();
     });
 
     /* ── drag ──

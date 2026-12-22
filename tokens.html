@@ -122,7 +122,7 @@
 .tt-rm:hover { background: var(--evil-bg); border-color: var(--evil-bd); color: var(--fg-fff); }
 .tt-side-more { display: block; width: 100%; margin: 4px 0 0; }
 .tt-empty { color: var(--fg-ece1c8-a65); text-align: center; padding: 40px 16px; font-size: .95rem; }
-.tt-empty button { margin-top: 12px; }
+.tt-empty button { margin: 12px 3px 0; }
 @media (max-width: 600px) {
   .tt-item { flex-wrap: wrap; }
   .tt-item-txt { flex-basis: calc(100% - 56px); }
@@ -156,7 +156,7 @@
 .tt-seg button[aria-pressed="true"] { background: var(--maroon-bg); color: var(--parch-fg); }
 .tt-seg-sm button { padding: 3px 10px; min-width: 44px; font-size: .72rem; }
 .tt-range { display: inline-flex; align-items: center; gap: 10px; }
-.tt-range input[type=range] { width: 160px; accent-color: var(--maroon-bg); }
+.tt-range input[type=range] { width: 160px; }
 .tt-range output { font-family: 'Oswald', sans-serif; font-size: .78rem; min-width: 48px; text-align: right; color: var(--maroon); }
 .tt-custom-paper[hidden] { display: none; }
 .tt-paper-dims { display: inline-flex; align-items: center; gap: 6px; }
@@ -303,17 +303,17 @@
 .tte-rem-row:last-child { border-bottom: none; }
 .tte-rem-text { font-size: .86rem; color: var(--ink); }
 .tte-none { font-size: .84rem; color: var(--fg-6b5d49); font-style: italic; }
+.tt-import-head { font-size: .86rem; color: var(--maroon); margin: 14px 0 6px; font-weight: 600; }
+#tt-wiki .tsh-list { max-height: 34vh; }
 .tt-import-text {
-  width: 100%; min-height: 150px; box-sizing: border-box; resize: vertical;
+  width: 100%; min-height: 90px; box-sizing: border-box; resize: vertical;
   border: 1px solid var(--parch-frame); background: var(--bg-fffdf8);
   color: var(--ink); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem;
   padding: 8px; margin-top: 8px;
 }
 
 @media (max-width: 900px) {
-  /* a phone: the document scrolls, the characters are a drawer, and the
-     bar's words give way to its icons */
-  .sbx-bar .sbx-b-txt { display: none; }
+  /* a phone: the document scrolls and the characters are a drawer */
   /* the drawer, while shut, is out of reach of Tab as well as out of sight
      (token-tool.js also sets inert); visibility waits for the slide out */
   .sbx-side[inert] { visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
@@ -381,6 +381,7 @@
         <div class="sbx-side-tools">
           <input class="sbx-search" id="sb-filter" type="search" placeholder="Search by name…" autocomplete="off" aria-label="Search characters to add">
           <div class="sbx-tool-row">
+            <button type="button" class="filter-toggle" id="sb-filter-toggle" aria-expanded="false" aria-controls="sb-filter-bar">Filters <span class="filter-toggle-arrow"><i class="sbi-i" data-icon="down"></i></span></button>
             <label class="sbx-check" title="Show every ability in the list, and search them too">
               <input type="checkbox" id="tt-abilities"> Abilities
             </label>
@@ -388,6 +389,7 @@
         </div>
         <p class="sbx-side-count" id="tt-side-count"></p>
         <div class="sbx-side-scroll">
+          <div class="filter-bar" id="sb-filter-bar" hidden></div>
           <div id="sb-add-list" class="sbx-add-list" data-user-content><p class="sbx-note">Loading…</p></div>
         </div>
       </div>
@@ -408,12 +410,12 @@
         </div>
       </div>
 
-      <nav class="sbx-tabs" id="tt-tabs" role="tablist" aria-label="Token Tool">
+      <div class="sbx-tabs" id="tt-tabs"><div class="sbx-tablist" id="tt-tablist" role="tablist" aria-label="Token Tool">
         <button type="button" class="sbx-tab on" data-tab="set" role="tab" aria-selected="true">Tokens</button>
         <button type="button" class="sbx-tab" data-tab="print" role="tab" aria-selected="false">Print</button>
         <button type="button" class="sbx-tab" data-tab="adjust" role="tab" aria-selected="false">Adjust</button>
         <button type="button" class="sbx-tab" data-tab="art" role="tab" aria-selected="false">Custom Art</button>
-      </nav>
+      </div></div>
 
       <div class="sbx-scroll" id="sbx-scroll">
         <div class="tt-load" id="tt-load"><span class="tt-load-bar"></span><span id="tt-load-text">Loading…</span></div>
@@ -523,12 +525,16 @@
   <div class="tt-modal" id="tt-import" role="dialog" aria-modal="true" aria-label="Import a script">
     <div class="tt-modal-card">
       <div class="tte-head">
-        <h2>Import Script JSON</h2>
-        <button type="button" class="sbx-icon" id="tt-import-close" aria-label="Close"><i class="sbi-i" data-icon="close"></i></button>
+        <h2>Import a Script</h2>
+        <button type="button" class="sbx-icon" id="tt-import-close" title="Close" aria-label="Close"><i class="sbi-i" data-icon="close"></i></button>
       </div>
-      <p class="tt-hint">Official script-tool format. Replaces your current set.</p>
-      <input type="file" accept=".json,application/json" id="tt-import-file" aria-label="Script JSON file">
-      <textarea id="tt-import-text" class="tt-import-text" aria-label="Script JSON" placeholder='…or paste the JSON here, e.g. [{"id":"_meta","name":"My Script"}, …]'></textarea>
+      <p class="tt-hint">Replaces your current set.</p>
+      <h3 class="tt-import-head">From this wiki</h3>
+      <div id="tt-wiki"></div>
+      <h3 class="tt-import-head">Script JSON</h3>
+      <input type="file" accept=".json,application/json" id="tt-import-file" hidden>
+      <button type="button" class="tt-btn-sm" id="tt-import-pick">Choose a file</button>
+      <textarea id="tt-import-text" class="tt-import-text" aria-label="Script JSON" placeholder="Or paste it here"></textarea>
       <div class="tt-acts"><button type="button" class="tt-btn-sm tt-btn-main" id="tt-import-go">Import</button></div>
     </div>
   </div>
@@ -568,7 +574,14 @@
     </div>
   </div>
 
+  <script src="assets/creators.js"></script>
+  <script src="assets/classify.js"></script>
+  <script src="assets/official-tags.js"></script>
+  <script src="assets/sao.js"></script>
+  <script src="assets/favorites.js"></script>
+  <script src="assets/char-filters.js"></script>
   <script src="assets/ui-icons.js"></script>
+  <script src="assets/tool-shell.js"></script>
   <script src="assets/token-tool.js"></script>
   <script src="assets/site.js"></script>
   <script src="assets/range-type.js" defer></script>

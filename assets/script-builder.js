@@ -7,8 +7,8 @@
  * ── Why it is shaped like this ──────────────────────────────────────────
  * Adding a character used to take two to three seconds. Every click ran a
  * full repaint of four separate things: the whole roster's innerHTML, the
- * night-order arranger, the jinx editor, and a querySelectorAll over all
- * ~1,900 sidebar rows to repaint their ticks. So the rules here are:
+ * night-order arranger, the jinx editor, and every row of the panel to
+ * repaint its tick. So the rules here are:
  *
  *   1. A click touches ONE sidebar row. Every row on the page is kept in
  *      `rowBySlug` when the list is drawn, so there is no query to run, and
@@ -22,7 +22,7 @@
  *      debounced pass after the clicking stops.
  *
  * The other half is the shell: the document itself does not scroll (see the
- * .sbx block in styles.css), the two panes do. That is what removes the band
+ * .sbx block in tools.css), the two panes do. That is what removes the band
  * of empty page under the character list.
  *
  * ── What is stored where ───────────────────────────────────────────────
@@ -37,6 +37,9 @@
  *                        Purely this page's; nothing else reads it. When
  *                        logged in it is also kept on the account
  *                        (/api/my-scripts; see "My Scripts on the account").
+ *   botc_script_tab      {tab, lib, base}: which tab wrote the open script
+ *                        last, which saved script it is, and the version of
+ *                        it that tab last agreed with My Scripts on.
  *   botc_builder_prefs   panel width, inline abilities, which tab was open.
  *   caches 'botc-sb-feeds-1'  the last visit's copy of every feed this page
  *                        reads, so a return visit paints at once and the
@@ -100,7 +103,7 @@ window.BotcData.toolSession().then(function (session) {
       .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   /* The 192px WebP thumbnail beside the art (PageRender.thumbSrc): ~8 KB
-     against the original's ~150 KB, and this list draws 1,900 of them. The
+     against the original's ~150 KB, and this list draws hundreds of them. The
      Worker serves the original at the thumbnail URL when none exists yet.
      Every picture on this page goes through it, the peek card included: its
      72px box is inside what 192px covers on a 2x phone, and the thumbnail is
@@ -192,12 +195,52 @@ window.BotcData.toolSession().then(function (session) {
     var mine = !own.tab || own.tab === TAB_ID;
     if (!mine && document.visibilityState === 'hidden') return;
     var lib = (JSON.parse(metaStr).libId) || '';
-    if (!mine || own.lib !== lib) writeJSON(OWNER_KEY, { tab: TAB_ID, lib: lib });
+    if (!mine || own.lib !== lib) sayOwner(lib);
     if (!mine || which !== 'meta') writeJSON(SCRIPT_KEY, order);
     if (!mine || which !== 'order') {
       try { localStorage.setItem(META_KEY, metaStr); } catch (e) { writeJSON(META_KEY, JSON.parse(metaStr)); }
     }
   }
+  function sayOwner(lib) {
+    writeJSON(OWNER_KEY, { tab: TAB_ID, lib: lib, base: (seenVer[lib] && seenVer[lib].clean) || '' });
+  }
+
+  /* ── which versions of a saved script this tab has seen ──
+     My Scripts can move on without this tab: another tab, another device
+     through the account, a delete. Every version this tab opened, wrote or
+     took over is noted by its content; a stored version that is none of
+     them is somebody else's work, and is never written over (see
+     syncLibrary). `clean` is the version with nothing of this tab's own on
+     top. */
+  var seenVer = Object.create(null);
+  function contentKey(chars, meta) {
+    var m = {};
+    Object.keys(meta || {}).sort().forEach(function (k) { if (k !== 'libId') m[k] = meta[k]; });
+    var s = JSON.stringify([chars || [], m]);
+    // cyrb53: a few bytes to keep instead of the whole script
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return s.length.toString(36) + '.' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function noteSeen(id, key) {
+    if (!id) return;
+    var v = seenVer[id] || (seenVer[id] = { keys: Object.create(null), clean: '' });
+    v.keys[key] = 1;
+    if (v.clean === key) return;
+    v.clean = key;
+    // Kept beside the shared copy, so a reload still knows what it was.
+    if (getMeta().libId === id) {
+      var own = shareOwner();
+      if (!own.tab || own.tab === TAB_ID) sayOwner(id);
+    }
+  }
+
   function commitOrder() {
     writeShared('order');
     rosterCache = null;
@@ -307,8 +350,10 @@ window.BotcData.toolSession().then(function (session) {
     var m = getMeta();
     return (m.abilities && typeof m.abilities === 'object') ? m.abilities : {};
   }
+  // A slug's own value in a plain object: 'constructor' is a slug too.
+  function ownOf(o, k) { return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
   function abilityOf(c) {
-    var a = !c.official && abilityEdits()[c.slug];
+    var a = !c.official && ownOf(abilityEdits(), c.slug);
     return typeof a === 'string' ? a : (c.ability || '');
   }
   function setAbility(slug, text) {
@@ -316,7 +361,7 @@ window.BotcData.toolSession().then(function (session) {
     if (!c || c.official) return;
     text = String(text || '').trim().slice(0, 1000);
     if (text === (c.ability || '').trim()) text = '';
-    var had = abilityEdits()[slug];
+    var had = ownOf(abilityEdits(), slug);
     if ((had || '') === text) return;
     patchMeta(function (m) {
       var a = (m.abilities && typeof m.abilities === 'object') ? m.abilities : {};
@@ -335,7 +380,7 @@ window.BotcData.toolSession().then(function (session) {
   // what a published script may hold (the Worker's SCRIPT_CHARACTERS_MAX)
   var SCRIPT_MAX = 200;
   var OWN_TEAMS = ['townsfolk', 'outsider', 'minion', 'demon', 'traveller', 'fabled', 'loric'];
-  var ownSeen = {};
+  var ownSeen = Object.create(null);
   function ownChars(m) {
     m = m || getMeta();
     return (m.ownChars && typeof m.ownChars === 'object') ? m.ownChars : {};
@@ -399,7 +444,7 @@ window.BotcData.toolSession().then(function (session) {
     var a = abilityEdits();
     if (!Object.keys(a).length) return chars;
     return chars.map(function (c) {
-      return (!c.official && typeof a[c.slug] === 'string') ? Object.assign({}, c, { ability: a[c.slug] }) : c;
+      return (!c.official && typeof ownOf(a, c.slug) === 'string') ? Object.assign({}, c, { ability: a[c.slug] }) : c;
     });
   }
 
@@ -459,7 +504,7 @@ window.BotcData.toolSession().then(function (session) {
   function swapChar(slug) {
     var c = bySlug[slug];
     if (!c || !sel[slug]) return;
-    var on = {};
+    var on = Object.create(null);
     order.forEach(function (s) { on[s] = 1; });
     var pool = visibleSidebarChars().filter(function (x) { return x.team === c.team && !on[x.slug]; });
     if (!pool.length) { toast('The panel has no other ' + c.team + ' to swap in.'); return; }
@@ -511,9 +556,8 @@ window.BotcData.toolSession().then(function (session) {
     sel = Object.create(null);
     order.forEach(function (s) { sel[s] = 1; });
     commitOrder();
-    // Only the rows whose state actually flipped are repainted; with ~1,900
-    // rows in the list, walking all of them is the thing to avoid.
-    var seen = {};
+    // Only the rows whose state actually flipped are repainted.
+    var seen = Object.create(null);
     before.concat(order).forEach(function (s) {
       if (seen[s]) return;
       seen[s] = 1;
@@ -550,15 +594,15 @@ window.BotcData.toolSession().then(function (session) {
   /* ⚯ on the panel rows of characters jinxed with someone on the script but
      not on it themselves — the same list the Analyse tab offers to add. Only
      the rows whose mark changed are touched. */
-  var hinted = {};
+  var hinted = Object.create(null);
   function paintJinxHints() {
     var T = window.SBTools;
     if (!T || !rosterChars) return;
-    var next = {};
+    var next = Object.create(null);
     if (order.length) {
       try {
         T.analyse(rosterChars(), { allBySlug: bySlug }).suggest.forEach(function (sg) { next[sg.to.slug] = 1; });
-      } catch (e) { next = {}; }
+      } catch (e) { next = Object.create(null); }
     }
     Object.keys(hinted).forEach(function (slug) {
       if (!next[slug] && rowBySlug[slug]) rowBySlug[slug].classList.remove('jx');
@@ -586,7 +630,7 @@ window.BotcData.toolSession().then(function (session) {
     });
   }
   function paintCounts() {
-    var counts = {}, total = 0;
+    var counts = Object.create(null), total = 0;
     rosterChars().forEach(function (c) {
       counts[c.team] = (counts[c.team] || 0) + 1;
       total++;
@@ -597,7 +641,7 @@ window.BotcData.toolSession().then(function (session) {
     var want = sh && window.SBTools ? window.SBTools.shapeTotal(sh) : 0;
     function state(h, w) { return w ? (h === w ? ' ok' : (h > w ? ' over' : ' under')) : ''; }
     var html = '<span class="sbx-cnt sbx-cnt-total' + state(all, want) + '">' + all + (want ? '/' + want : '') +
-      ' character' + (all === 1 && !want ? '' : 's') + '</span>';
+      '<span class="sbx-cnt-w"> character' + (all === 1 && !want ? '' : 's') + '</span></span>';
     TEAMS.forEach(function (t) {
       var h = counts[t[0]] || 0, w = sh ? sh[t[0]] : 0;
       if (!h && !w) return;
@@ -655,14 +699,11 @@ window.BotcData.toolSession().then(function (session) {
       (shortBits.length ? '. Short of ' + shortBits.join(', ') + ' in the panel.' : '.'));
   }
 
-  /* The roster as it is drawn: the arranged sequence, grouped by team. */
-  function displayChars() { return rosterChars(); }
-
   var noteMap = {};   // the script's own notes, likewise
 
   /* slug -> the names it is jinxed with on this script, for the row marks. */
   function jinxMarks() {
-    var map = {};
+    var map = Object.create(null);
     if (view && !view.showJinx) return map;
     scriptJinxes().forEach(function (j) {
       (map[j.a.slug] = map[j.a.slug] || []).push(j.b.name);
@@ -702,7 +743,7 @@ window.BotcData.toolSession().then(function (session) {
     if (jinxedWith && jinxedWith.length) {
       marks += '<span class="sbx-ch-jx" title="Jinxed with ' + esc(jinxedWith.join(', ')) + '">' + ico('jinx') + jinxedWith.length + '</span>';
     }
-    var note = (v.showNotes !== false && noteMap[c.slug]) ? '<span class="sbx-ch-note">' + esc(noteMap[c.slug]) + '</span>' : '';
+    var note = (v.showNotes !== false && ownOf(noteMap, c.slug)) ? '<span class="sbx-ch-note">' + esc(noteMap[c.slug]) + '</span>' : '';
     // Name and ability are ONE paragraph, the way the character sheet
     // prints them — not a name stacked over its ability in a box.
     var arrange = v.arrange
@@ -731,25 +772,63 @@ window.BotcData.toolSession().then(function (session) {
       '</p>' + moves +
       '<span class="sbx-ch-btns">' +
         '<button type="button" class="sbx-ch-x" data-slug="' + esc(c.slug) +
-          '" aria-label="Remove ' + esc(c.name) + '">' + ico('close') + '</button>' +
+          '" title="Remove" aria-label="Remove ' + esc(c.name) + '">' + ico('close') + '</button>' +
         '<button type="button" class="sbx-ch-b" data-ch-peek="' + esc(c.slug) +
           '" aria-label="More about ' + esc(c.name) + '" title="More">' + ico('more') + '</button>' +
       '</span>' +
     '</div>';
   }
 
+  /* The roster is drawn whole on every change, which takes the button that
+     was pressed with it. The focus goes to the same control: on the same
+     character, else on the one now in its place. */
+  var ROW_CONTROLS = ['.sbx-ch-x', '.sbx-ch-b', '[data-move="up"]', '[data-move="down"]', '.sbx-ch-name'];
+  function rosterFocus(box) {
+    var el = document.activeElement;
+    if (!el || !box.contains(el)) return null;
+    var row = el.closest('.sbx-ch');
+    if (row) {
+      return { slug: row.getAttribute('data-slug'), at: [].slice.call(box.querySelectorAll('.sbx-ch')).indexOf(row),
+        sel: ROW_CONTROLS.filter(function (s) { return el.matches(s); })[0] };
+    }
+    var team = el.getAttribute('data-team-fold') || el.getAttribute('data-team');
+    return { team: team, act: el.getAttribute('data-team-act') };
+  }
+  function giveRosterFocus(box, was) {
+    if (!was) return;
+    var to = null;
+    if (was.sel) {
+      var rows = [].slice.call(box.querySelectorAll('.sbx-ch'));
+      var row = rows.filter(function (r) { return r.getAttribute('data-slug') === was.slug; })[0] || rows[Math.min(was.at, rows.length - 1)];
+      if (row) {
+        to = row.querySelector(was.sel);
+        if (to && to.disabled) to = row.querySelector('[data-move]:not(:disabled)') || row.querySelector('.sbx-ch-x');
+      }
+    } else if (was.team) {
+      to = [].slice.call(box.querySelectorAll(was.act ? '[data-team-act="' + was.act + '"]' : '[data-team-fold]')).filter(function (b) {
+        return (b.getAttribute('data-team') || b.getAttribute('data-team-fold')) === was.team;
+      })[0];
+    }
+    to = to || box.querySelector('[data-team-fold], .sbx-empty-acts button:not(.sbx-empty-panel)');
+    if (to) to.focus({ preventScroll: true });
+  }
   function paintRoster() {
-    var chars = displayChars();
-    var box = $('sb-script');
+    var box = $('sb-script'), was = rosterFocus(box);
+    drawRoster(box);
+    giveRosterFocus(box, was);
+  }
+  function drawRoster(box) {
+    var chars = rosterChars();
     var miss = missingSlugs();
     if (!chars.length && !miss.length) {
       box.innerHTML = '<div class="sbx-empty-box">' +
         '<p>Nothing on this script yet.</p>' +
         '<p>Pick characters from the panel, draw a script at random, or start from one published on the wiki.</p>' +
         '<div class="sbx-empty-acts">' +
-          '<button type="button" class="sbx-b" data-empty="panel">' + ico('menu') + ' Open the panel</button>' +
+          '<button type="button" class="sbx-b sbx-empty-panel" data-empty="panel">' + ico('menu') + ' Open the panel</button>' +
           '<button type="button" class="sbx-b" data-empty="random">' + ico('dice') + ' Random script</button>' +
           '<button type="button" class="sbx-b" data-empty="wiki">' + ico('book') + ' Start from a wiki script</button>' +
+          '<button type="button" class="sbx-b" data-empty="import">' + ico('upload') + ' Import a script</button>' +
         '</div></div>';
       return;
     }
@@ -829,7 +908,7 @@ window.BotcData.toolSession().then(function (session) {
   function paintPicks() {
     var host = $('sbx-picks');
     if (!host) return;
-    var seen = {}, html = '';
+    var seen = Object.create(null), html = '';
     function one(slug, pinned) {
       var c = bySlug[slug];
       if (!c || seen[slug]) return;
@@ -851,19 +930,20 @@ window.BotcData.toolSession().then(function (session) {
   //  Keyboard navigation in the panel (from the search box)
   // ══════════════════════════════════════════════════════════════════════
   var hiRow = null;
-  function highlight(row) {
-    if (hiRow) hiRow.classList.remove('hi');
+  function highlight(row, still) {
+    if (hiRow) { hiRow.classList.remove('hi'); hiRow.removeAttribute('id'); }
     hiRow = row || null;
     if (hiRow) {
       hiRow.classList.add('hi');
-      if (hiRow.scrollIntoView) hiRow.scrollIntoView({ block: 'nearest' });
-      $('sb-filter').setAttribute('aria-activedescendant', hiRow.id || '');
+      hiRow.id = 'sbx-hi';
+      if (!still) hiRow.scrollIntoView({ block: 'nearest' });
+      $('sb-filter').setAttribute('aria-activedescendant', 'sbx-hi');
     } else {
       $('sb-filter').removeAttribute('aria-activedescendant');
     }
   }
   function moveHighlight(dir) {
-    var rows = visibleRows(false);
+    var rows = visibleRows();
     if (!rows.length) return;
     var i = hiRow ? rows.indexOf(hiRow) : -1;
     i = i === -1 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
@@ -881,7 +961,7 @@ window.BotcData.toolSession().then(function (session) {
      still be scrolled with a finger), and ▲▼, which work with a keyboard
      and a screen reader. */
   function setTeamOrder(team, slugs) {
-    var cur = order.slice(), next = [], placed = {}, inserted = false;
+    var cur = order.slice(), next = [], placed = Object.create(null), inserted = false;
     cur.forEach(function (s) {
       var c = bySlug[s];
       if (c && c.team === team) {
@@ -984,22 +1064,38 @@ window.BotcData.toolSession().then(function (session) {
   // PANEL_BUDGET caps the whole panel, not just each group: grouped by
   // creator there are 200-odd groups, and 50 each was 2,800 rows again.
   var PANEL_STEP = 50, PANEL_MORE = 200, PANEL_BUDGET = 400;
-  var panelLimit = {};      // group key -> rows to draw
+  var panelLimit = Object.create(null);   // group key -> rows to draw
   var panelChars = [];      // every character the panel can offer
   var panelShown = null;    // the matches, filtered and sorted, or null before the box is up
   var filterCtl = null;     // the CharFilters controller
-  var panelOrder = {};      // slug -> feed position, for "Date added"
-  function rowMarkup(c, i) {
-    var partial = (window.isPartial && window.isPartial(c)) ? '1' : '0';
-    var star = (window.isCurata && window.isCurata(c)) ? '1' : '0';
+  var panelOrder = Object.create(null);   // slug -> feed position, for "Date added"
+  var panelNames = Object.create(null);  // slug -> {name, ability}, folded for the search
+  var panelTwins = Object.create(null);  // folded name -> {by: how many pages per creator, n}
+  function indexPanel() {
+    panelNames = Object.create(null);
+    panelTwins = Object.create(null);
+    panelChars.forEach(function (c) {
+      var n = window.ToolShell.fold(c.name);
+      panelNames[c.slug] = { name: n, ability: null };
+      var t = panelTwins[n] || (panelTwins[n] = { n: 0, by: Object.create(null) });
+      t.n++;
+      t.by[c.creator || ''] = (t.by[c.creator || ''] || 0) + 1;
+    });
+  }
+  /* Whose character it is, under the name: always when another page has the
+     same name (three Accountants look alike otherwise), and the set with it
+     when they are by the same person. */
+  function rowBy(c) {
+    if (c.official) return '';
+    var t = panelTwins[(panelNames[c.slug] || {}).name] || { n: 1, by: {} };
+    var twin = t.n > 1, bits = [];
+    if (c.creator) bits.push('by ' + c.creator);
+    if (twin && t.by[c.creator || ''] > 1) { var set = groupKeyOf(c, 'set'); if (set !== 'No set') bits.push(set); }
+    return bits.length ? '<span class="sbx-add-by' + (twin ? ' twin' : '') + '">' + esc(bits.join(', ')) + '</span>' : '';
+  }
+  function rowMarkup(c) {
     return '<div class="sbx-add-row' + (sel[c.slug] ? ' on' : '') + '" data-team="' + esc(c.team || '') + '"' +
-      ' data-slug="' + esc(c.slug || '') + '"' +
-      ' data-tags="' + esc(c.tags || '') + '"' +
-      ' data-creator="' + esc(c.official ? 'The Pandemonium Institute' : (c.creator || '')) + '"' +
-      ' data-name="' + esc(c.name || '') + '"' +
-      ' data-order="' + (c._ord != null ? c._ord : i) + '"' +
-      ' data-source="' + (c.official ? 'official' : 'homebrew') + '"' +
-      ' data-partial="' + partial + '" data-curata="' + star + '">' +
+      ' data-slug="' + esc(c.slug || '') + '">' +
       '<div class="sbx-add-head-row">' +
         '<button type="button" class="sbx-add-item' + (sel[c.slug] ? ' on' : '') + (hinted[c.slug] ? ' jx' : '') +
           '" data-slug="' + esc(c.slug) + '" aria-pressed="' + (sel[c.slug] ? 'true' : 'false') + '">' +
@@ -1008,8 +1104,7 @@ window.BotcData.toolSession().then(function (session) {
           // The badge sits OUTSIDE the name, which is ellipsised: inside
           // it, a long name would cut the one word saying whose character
           // this is.
-          '<span class="sbx-add-txt"><span class="sbx-add-name">' + nameHTML(c, true) + '</span>' +
-            (!c.official && c.creator ? '<span class="sbx-add-by">by ' + esc(c.creator) + '</span>' : '') + '</span>' +
+          '<span class="sbx-add-txt"><span class="sbx-add-name">' + nameHTML(c, true) + '</span>' + rowBy(c) + '</span>' +
           (c.official ? '<span class="sbx-off">official</span>' : '') +
           '<span class="sbx-add-tick" aria-hidden="true">' + ico('check') + '</span>' +
         '</button>' +
@@ -1018,9 +1113,6 @@ window.BotcData.toolSession().then(function (session) {
               esc(c.name) + '">' + ico('down') + '</button>'
           : '') +
       '</div>' +
-      // The filter box reads SAO's sort key off this element, so a
-      // character with no ability must have no element rather than one
-      // holding a stand-in sentence.
       (c.ability ? '<div class="sbx-add-ab">' + esc(c.ability) + '</div>' : '') +
     '</div>';
   }
@@ -1052,17 +1144,25 @@ window.BotcData.toolSession().then(function (session) {
     return panelShown;
   }
   function computeMatches() {
-    var q = ($('sb-filter').value || '').trim().toLowerCase();
+    var TS = window.ToolShell;
+    var q = TS.fold($('sb-filter').value);
     var ab = q && !!prefs.abilities;
     var scope = view ? view.panelScope : 'all';
     var list = panelChars.filter(function (c) {
       if (scope === 'on' && !sel[c.slug]) return false;
       if (scope === 'off' && sel[c.slug]) return false;
       if (!q) return true;
-      return (c.name || '').toLowerCase().indexOf(q) !== -1 ||
-        (ab && (c.ability || '').toLowerCase().indexOf(q) !== -1);
+      var f = panelNames[c.slug] || (panelNames[c.slug] = { name: TS.fold(c.name), ability: null });
+      if (f.name.indexOf(q) !== -1) return true;
+      if (ab && f.ability === null) f.ability = TS.fold(c.ability);
+      return ab && f.ability.indexOf(q) !== -1;
     });
     panelShown = filterCtl ? filterCtl.apply(list) : list;
+    // The name itself, then names starting with it, ahead of the rest.
+    if (q) {
+      panelShown = panelShown.map(function (c, i) { return { c: c, i: i, r: Math.min(2, TS.rank(c.name, q)) }; })
+        .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.c; });
+    }
     var n = panelShown.length, total = panelChars.length;
     var active = (filterCtl ? filterCtl.activeCount() : 0) + (q ? 1 : 0) + (scope !== 'all' ? 1 : 0);
     var cnt = $('sb-add-count');
@@ -1119,7 +1219,7 @@ window.BotcData.toolSession().then(function (session) {
           '<span class="sbx-add-fold" aria-hidden="true">' + ico('down') + '</span></h3>' +
         '<div class="sbx-add-rows">';
       if (!folded) {
-        for (var i = 0; i < g.chars.length && i < lim; i++) { html += rowMarkup(g.chars[i], i); drawn++; }
+        for (var i = 0; i < g.chars.length && i < lim; i++) { html += rowMarkup(g.chars[i]); drawn++; }
       }
       html += '</div>';
       if (!folded && g.chars.length > lim) {
@@ -1131,15 +1231,36 @@ window.BotcData.toolSession().then(function (session) {
     [].slice.call(list.querySelectorAll('.sbx-add-item')).forEach(function (btn) {
       rowBySlug[btn.getAttribute('data-slug')] = btn;
     });
+    // While a name is being typed, the row Enter would add is marked.
+    var first = document.activeElement === $('sb-filter') && $('sb-filter').value.trim() && enterPick();
+    if (first && rowBySlug[first.slug]) highlight(rowBySlug[first.slug].closest('.sbx-add-row'), true);
     paintPanelNeeds();
+  }
+  /* What Enter in the search box adds: the name typed, else a name starting
+     with it, else the first row shown. */
+  function enterPick() {
+    var q = $('sb-filter').value;
+    var top = q.trim() ? window.ToolShell.best(panelMatches(), q, function (c) { return c.name; }) : null;
+    if (top && window.ToolShell.rank(top.name, q) < 4) return top;
+    var row = visibleRows()[0];
+    return row ? bySlug[row.getAttribute('data-slug')] : null;
   }
   // A new search, filter or Show starts every group at its first rows again.
   var panelTimer = 0;
   function filterPanel(now) {
-    panelLimit = {};
+    panelLimit = Object.create(null);
     cancelAnimationFrame(panelTimer);
+    clearTimeout(searchTimer);
+    searchTimer = 0;
     if (now) { renderPanel(); return; }
     panelTimer = requestAnimationFrame(renderPanel);
+  }
+  // Typing: once it pauses. Rows redrawn on every key would cut the box's
+  // own undo up letter by letter.
+  var searchTimer = 0;
+  function searchSoon() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { filterPanel(true); }, 130);
   }
   function groupMatches(key) {
     var g = panelGroups(panelMatches()).filter(function (x) { return x.key === key; })[0];
@@ -1149,8 +1270,9 @@ window.BotcData.toolSession().then(function (session) {
      again over the new list, keeping whatever the reader had chosen in it. */
   function buildAddList(done) {
     panelChars = allChars.concat(officialChars);
-    panelOrder = {};
+    panelOrder = Object.create(null);
     panelChars.forEach(function (c, i) { panelOrder[c.slug] = i; });
+    indexPanel();
     mountAddFilters();
     filterPanel(true);
     if (done) done();
@@ -1198,24 +1320,17 @@ window.BotcData.toolSession().then(function (session) {
   // ══════════════════════════════════════════════════════════════════════
   //  Tabs, and the two panes that are built lazily
   // ══════════════════════════════════════════════════════════════════════
+  var tabs = window.ToolShell.tabs($('sbx-tablist'), {
+    panels: document.querySelectorAll('.sbx-pane'), select: showTab
+  });
   function showTab(name) {
+    if (tabs.names.indexOf(name) === -1) name = 'script';
     activeTab = name;
     hidePeek();
-    [].slice.call(document.querySelectorAll('.sbx-tab')).forEach(function (b) {
-      var on = b.getAttribute('data-tab') === name;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-      // a phone's tab strip scrolls sideways: the tab picked comes into view
-      if (on && b.parentNode && b.parentNode.scrollWidth > b.parentNode.clientWidth) {
-        b.parentNode.scrollLeft = Math.max(0, b.offsetLeft - (b.parentNode.clientWidth - b.offsetWidth) / 2);
-      }
-    });
-    [].slice.call(document.querySelectorAll('.sbx-pane')).forEach(function (p) {
-      p.classList.toggle('on', p.getAttribute('data-tab') === name);
-    });
+    tabs.show(name);
     scrollPaneTop();
-    prefs.tab = name;
-    savePrefs();
+    // Import is a way in, not a place to come back to.
+    if (name !== 'import') { prefs.tab = name; savePrefs(); }
     ensurePane();
   }
 
@@ -1285,6 +1400,8 @@ window.BotcData.toolSession().then(function (session) {
       }
     } else if (activeTab === 'analyse') {
       if (analyseDirty) { paintAnalysis(); analyseDirty = false; }
+    } else if (activeTab === 'import') {
+      wikiPick.load();
     } else if (activeTab === 'meta') {
       paintCredits();
       paintEditNote();
@@ -1363,7 +1480,7 @@ window.BotcData.toolSession().then(function (session) {
     html += '</div>';
 
     // what is missing, and who could fill it
-    var gaps = T.gapSuggestions(chars, visibleSidebarChars());
+    var gaps = T.gapSuggestions(chars, panelMatches());
     if (gaps.length) {
       html += '<div class="sbx-an-sec wide"><h3 class="sbx-an-head">Nobody on this script&hellip;</h3>';
       gaps.forEach(function (g) {
@@ -1465,23 +1582,40 @@ window.BotcData.toolSession().then(function (session) {
      a library switch. A run of typing in one field is one step (markTyped),
      so Ctrl+Z takes back the sentence and not the last letter. Snapshots
      are a few hundred bytes of JSON; 80 are kept. */
-  var hist = { undo: [], redo: [], last: null };   // entries: {s, label}
+  var hist = { undo: [], redo: [] };   // entries: {s, label}
   var HIST_MAX = 80;
   var typingUntil = 0;
 
-  function snap() { return JSON.stringify({ o: order, m: getMeta() }); }
+  /* `k` says WHICH script a snapshot is of: the same through every edit, a
+     new one when another script is opened, imported or started. A saved
+     script gets its id a moment after it is made, and that id belongs on
+     its own snapshots only: put on the one before, undoing an import wrote
+     the old script over the new. */
+  var openKey = uid();
+  function anotherScript() { openKey = uid(); }
+  function snap() { return JSON.stringify({ o: order, m: getMeta(), k: openKey }); }
+  // Bookkeeping, not a step: this script's snapshots learn its new id.
+  function retag(from, to) {
+    [hist.undo, hist.redo].forEach(function (list) {
+      list.forEach(function (e) {
+        var st;
+        try { st = JSON.parse(e.s); } catch (err) { return; }
+        if (st.k !== openKey || ((st.m && st.m.libId) || '') !== from) return;
+        st.m = st.m || {};
+        st.m.libId = to;
+        e.s = JSON.stringify(st);
+      });
+    });
+  }
   /* `label` names the change ABOUT to happen ("add Zhen"), so the undo
      button can say what it takes back. */
   function mark(label) {
     var s = snap();
-    // Not hist.last: after an undo that IS the state on screen, and the
-    // step before the next change would never be recorded.
     var top = hist.undo[hist.undo.length - 1];
     if (top && top.s === s) return;
     hist.undo.push({ s: s, label: label || '' });
     if (hist.undo.length > HIST_MAX) hist.undo.shift();
     hist.redo.length = 0;
-    hist.last = s;
     typingUntil = 0;
     paintHistory();
   }
@@ -1493,11 +1627,11 @@ window.BotcData.toolSession().then(function (session) {
   function restore(s) {
     var st;
     try { st = JSON.parse(s); } catch (e) { return; }
+    openKey = (st && st.k) || uid();
     setMeta(st && st.m ? st.m : {});
     primeForm();
     replaceOrder(Array.isArray(st && st.o) ? st.o : [], true);
     paintLibrary();
-    hist.last = s;
     typingUntil = 0;
     paintHistory();
   }
@@ -1599,8 +1733,8 @@ window.BotcData.toolSession().then(function (session) {
 
   /* The panel rows ON THE PAGE, in list order: what the arrow keys walk
      and Enter takes. panelMatches() is every match, drawn or not. */
-  function visibleRows(homebrewOnly) {
-    var q = '#sb-add-list .sbx-add-row' + (homebrewOnly ? '[data-source="homebrew"]' : '');
+  function visibleRows() {
+    var q = '#sb-add-list .sbx-add-row';
     var scope = view ? view.panelScope : 'all';
     var out = [];
     [].slice.call(document.querySelectorAll(q)).forEach(function (row) {
@@ -1660,39 +1794,18 @@ window.BotcData.toolSession().then(function (session) {
   // ══════════════════════════════════════════════════════════════════════
   //  Loading a page published on this wiki
   // ══════════════════════════════════════════════════════════════════════
-  /* The picker fills itself the first time it is opened — two small feeds
-     nobody should pay for on a page they came to for the panel. A pick
-     fetches /api/page-json, the same export the page's own Download JSON
-     button saves, and hands it to the ordinary importer. */
-  var wikiPickLoaded = false;
-  function loadWikiPick() {
-    if (wikiPickLoaded) return Promise.resolve();
-    wikiPickLoaded = true;
-    var sel2 = $('sb-wiki-pick');
-    return Promise.all([
-      fetch('scripts.json').then(function (r) { return r.json(); }).catch(function () { return []; }),
-      fetch('collections.json').then(function (r) { return r.json(); }).catch(function () { return []; })
-    ]).then(function (both) {
-      function group(label, rows, type, keyOf, nameOf) {
-        rows = (rows || []).filter(function (r) { return r && keyOf(r); })
-          .sort(function (a, b) { return String(nameOf(a)).localeCompare(String(nameOf(b))); });
-        if (!rows.length) return '';
-        return '<optgroup label="' + esc(label) + '">' + rows.map(function (r) {
-          return '<option value="' + esc(type + ':' + keyOf(r)) + '">' + esc(nameOf(r)) + '</option>';
-        }).join('') + '</optgroup>';
-      }
-      sel2.innerHTML = '<option value="">Pick a published script or collection…</option>' +
-        group('Scripts', both[0], 'script', function (r) { return r.slug; }, function (r) { return r.name || r.slug; }) +
-        group('Collections', both[1], 'collection', function (r) { return r.id || r.slug; }, function (r) { return r.displayName || r.name || r.id || r.slug; });
-    });
-  }
+  /* ToolShell.wikiPicker finds the page (the list is fetched when the Import
+     tab is opened). A pick fetches /api/page-json, the same export the
+     page's own Download JSON button saves, and hands it to the ordinary
+     importer. */
+  var wikiPick = null;
   function loadFromWiki(type, key, btn) {
     if (!type || !key) return;
-    if (btn) flash(btn, 'Loading…');
+    if (btn) btn.classList.add('busy');
     fetch('api/page-json?type=' + encodeURIComponent(type) + '&slug=' + encodeURIComponent(key))
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-      .then(function (text) { importScript(text); })
-      .catch(function () { alert('That page could not be loaded. It may be a draft, or the wiki may be unreachable.'); });
+      .then(function (text) { if (btn) btn.classList.remove('busy'); importScript(text, { wiki: true }); })
+      .catch(function () { if (btn) btn.classList.remove('busy'); alert('That page could not be loaded. It may be a draft, or the wiki may be unreachable.'); });
   }
   /* A pasted link to a script or collection page on this wiki. */
   function wikiLinkIn(text) {
@@ -1902,11 +2015,10 @@ window.BotcData.toolSession().then(function (session) {
       { credits: creditsFabled() });
   }
   /* What Download and Copy write. */
-  function exportText() { return buildExport(); }
   function paintJsonPreview() {
     var d = $('sb-json-details'), box = $('sb-json-preview');
     if (!d || !box || !d.open) return;
-    box.value = !order.length ? '' : (cardReady ? exportText() : 'Loading the character details…');
+    box.value = !order.length ? '' : (cardReady ? buildExport() : 'Loading the character details…');
     box.placeholder = order.length ? '' : 'Add characters and the JSON appears here.';
   }
   var paintJsonSoon = debounce(paintJsonPreview, 120);
@@ -1925,7 +2037,7 @@ window.BotcData.toolSession().then(function (session) {
       getSet: function () { var m = getMeta(); return m.editSlug || (m.name || '').trim(); },
       onChange: function (v) {
         patchMeta(function (m) { if (v) m.exportIds = v; else delete m.exportIds; }, 'typed');
-        paintJsonPreview();
+        paintJsonSoon();
       }
     });
   }
@@ -1957,11 +2069,11 @@ window.BotcData.toolSession().then(function (session) {
     return false;
   }
 
-  function doExport() { if (notEmpty()) withCards(function () { download(fileName(), exportText()); }); }
+  function doExport() { if (notEmpty()) withCards(function () { download(fileName(), buildExport()); }); }
   function doCopy(btn) {
     if (!notEmpty()) return;
     if (!cardReady) { withCards(function () { doCopy(btn); }); return; }
-    var text = exportText();
+    var text = buildExport();
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text).then(function () { flash(btn, 'Copied'); },
         function () { window.prompt('Copy the script JSON:', text); });
@@ -2061,7 +2173,7 @@ window.BotcData.toolSession().then(function (session) {
      ability and team) matches nothing, so it is kept as written. */
   function matchEntry(entry, ix, setName, used) {
     var abilityKey = window.OfficialRoles ? window.OfficialRoles.abilityKey : slugify;
-    used = used || {};
+    used = used || Object.create(null);
     var free = function (c) { return c && !used[c.slug]; };
     if (typeof entry === 'string') {
       var k = slugify(entry), o = ix.off[k];
@@ -2092,7 +2204,9 @@ window.BotcData.toolSession().then(function (session) {
   /* The import's two questions in one dialog with real buttons. They were
      two confirm() boxes where Cancel meant "add to it" and "let the wiki
      build the JSON": the button that reads as stop did something instead. */
-  function importChoices(hasScript) {
+  function importChoices(hasScript, wiki) {
+    // A page of this wiki into an empty builder: nothing to ask.
+    if (wiki && !hasScript) return Promise.resolve({ add: false, keepJson: false });
     return new Promise(function (resolve) {
       var d = document.createElement('dialog');
       d.className = 'sbx-dlg';
@@ -2101,13 +2215,13 @@ window.BotcData.toolSession().then(function (session) {
           ? '<label class="sbx-dlg-opt"><input type="radio" name="sbx-imp" value="replace" checked> Replace the script you have open</label>' +
             '<label class="sbx-dlg-opt"><input type="radio" name="sbx-imp" value="add"> Add these characters to it</label>'
           : '') +
-        '<label class="sbx-dlg-opt" id="sbx-imp-json-row"><input type="checkbox" id="sbx-imp-json"> <span>Use this file as the script\'s JSON' +
+        '<label class="sbx-dlg-opt" id="sbx-imp-json-row"' + (wiki ? ' hidden' : '') + '><input type="checkbox" id="sbx-imp-json"> <span>Use this file as the script\'s JSON' +
           '<small>When you publish, the page\'s JSON is exactly this file.</small></span></label>' +
         '<div class="sbx-dlg-btns"><button type="button" class="sbx-b-sm" data-v="cancel">Cancel</button>' +
         '<button type="button" class="sbx-b-sm sbx-dlg-go" data-v="ok">Import</button></div>';
       document.body.appendChild(d);
       function addOn() { var a = d.querySelector('input[value=add]'); return !!(a && a.checked); }
-      d.addEventListener('change', function () { d.querySelector('#sbx-imp-json-row').hidden = addOn(); });
+      d.addEventListener('change', function () { d.querySelector('#sbx-imp-json-row').hidden = !!wiki || addOn(); });
       function done(v) {
         var out = v === 'ok' ? { add: addOn(), keepJson: d.querySelector('#sbx-imp-json').checked } : null;
         d.close(); d.remove(); resolve(out);
@@ -2262,7 +2376,11 @@ window.BotcData.toolSession().then(function (session) {
       if (!target.open) syncLibrary();       // keep whatever is open
       mark('update from Fancy Scripts');
       var tm = target.meta;
-      if (!target.open) tm.libId = target.entry.id;
+      if (!target.open) {
+        anotherScript();
+        tm.libId = target.entry.id;
+        noteSeen(tm.libId, contentKey(target.entry.chars, target.entry.meta));
+      }
       fileMetaInto(tm, meta, slugOfId, true);
       var keepOwn = {};
       slugs.forEach(function (sl) {
@@ -2278,7 +2396,7 @@ window.BotcData.toolSession().then(function (session) {
       return;
     }
 
-    importChoices(order.length > 0).then(function (choice) {
+    importChoices(order.length > 0, !!opts.wiki).then(function (choice) {
       if (!choice) return;
       var replace = !choice.add;
       var next = replace ? [] : order.slice();
@@ -2297,6 +2415,7 @@ window.BotcData.toolSession().then(function (session) {
         // A different script is a different script: its name, its author and
         // its official-app options come with it, and it is NOT an edit of
         // whatever published page happened to be open before.
+        anotherScript();
         var m = {};
         fileMetaInto(m, meta, slugOfId, false);
         // A new script may keep the file itself as its JSON: publish-script's
@@ -2312,6 +2431,7 @@ window.BotcData.toolSession().then(function (session) {
         setMeta(m2);
       }
       replaceOrder(next, true);
+      showTab('script');
 
       var offCount = added.filter(function (s) { return s.indexOf('off-') === 0; }).length;
       report('Imported ' + added.length + ' character' + (added.length === 1 ? '' : 's') +
@@ -2331,7 +2451,7 @@ window.BotcData.toolSession().then(function (session) {
      keeps the account's stamps of the entry it replaces, and a logged-in
      list is sent to the account a moment after it changes. */
   function setLib(a) {
-    var before = {};
+    var before = Object.create(null);
     getLib().forEach(function (e) { if (e && e.id) before[e.id] = e; });
     a.forEach(function (e) {
       var o = e && before[e.id];
@@ -2369,7 +2489,7 @@ window.BotcData.toolSession().then(function (session) {
       if (put.length >= 60 || (put.length && size + n > 2e6)) { cloud.again = true; return; }
       put.push(one); size += n;
     });
-    var gone = readJSON(LIB_GONE_KEY, []);
+    var gone = goneList();
     if (!put.length && !gone.length) return;
     cloud.busy = true;
     var body = JSON.stringify({ put: put, remove: gone });
@@ -2398,21 +2518,31 @@ window.BotcData.toolSession().then(function (session) {
         }
       });
       writeJSON(LIB_KEY, lib);
-      var left = readJSON(LIB_GONE_KEY, []).filter(function (id) { return gone.indexOf(id) === -1; });
-      writeJSON(LIB_GONE_KEY, left);
+      writeJSON(LIB_GONE_KEY, goneList().filter(function (g) { return !gone.some(function (x) { return x.id === g.id; }); }));
+      // Deleted here, but saved again somewhere else since: the account
+      // keeps it, and the list read below brings it back.
+      var kept = j.keptScripts || (j.kept && j.script ? [j.script] : []);
+      if (kept.length) toast('"' + ((((kept[0] && kept[0].meta) || {}).name || '').trim() || 'A script') + '" was changed on another device, so it was kept.', 4500);
       if ((j.full || j.tooBig) && !cloud.warned) {
         cloud.warned = true;
         toast(j.full ? 'Your account holds ' + (j.max || LIB_MAX) + ' scripts. Delete one to save more there.'
                      : 'A script is too large to save to your account. It is still kept in this browser.', 4500);
       }
       paintLibrary();
-      if (j.conflicts) cloudPull();
+      if (j.conflicts || kept.length) cloudPull();
       else if (cloud.again) {
         cloud.again = false;
         // Don't keep resubmitting a whole batch the account can't accept.
         if (Object.keys(j.saved || {}).length || (!j.full && !j.tooBig)) cloudPush();
       }
     }).catch(function () { cloud.busy = false; cloudRetry(); });
+  }
+  // [{id, base}]: base is the account's stamp when it was deleted here (an
+  // older browser copy of this list holds bare ids).
+  function goneList() {
+    var a = readJSON(LIB_GONE_KEY, []);
+    return (Array.isArray(a) ? a : []).map(function (g) { return typeof g === 'string' ? { id: g } : g; })
+      .filter(function (g) { return g && g.id; });
   }
   function cloudRetry() {
     cloud.tries = (cloud.tries || 0) + 1;
@@ -2434,6 +2564,7 @@ window.BotcData.toolSession().then(function (session) {
         if (!j || !Array.isArray(j.scripts)) return;
         if (String(j.owner) !== session.owner) { location.reload(); return; }
         var who = 'id:' + session.owner;
+        syncLibrary();   // what is open, as it stands, before the two lists meet
         var local = getLib(), openId = getMeta().libId;
         var stash = readJSON(LIB_STASH_KEY, {});
         if (!stash || typeof stash !== 'object' || Array.isArray(stash)) stash = {};
@@ -2445,10 +2576,10 @@ window.BotcData.toolSession().then(function (session) {
           delete stash[k];
         });
         writeJSON(LIB_STASH_KEY, stash);
-        var gone = readJSON(LIB_GONE_KEY, []);
-        var byId = {};
+        var gone = goneList().map(function (g) { return g.id; });
+        var byId = Object.create(null);
         local.forEach(function (e) { byId[e.id] = e; });
-        var srvIds = {}, out = [], reopen = null;
+        var srvIds = Object.create(null), out = [], reopen = null;
         j.scripts.forEach(function (sv) {
           srvIds[sv.id] = 1;
           if (gone.indexOf(sv.id) !== -1) return; // deleted here; the delete goes up with the next push
@@ -2462,20 +2593,15 @@ window.BotcData.toolSession().then(function (session) {
         local.forEach(function (e) {
           if (srvIds[e.id]) return;
           // Agreed with the account once and unchanged since: deleted there.
-          if (e.saved != null && !libDirty(e)) { if (e.id === openId) patchMeta(function (m) { delete m.libId; }, 'silent'); return; }
+          if (e.saved != null && !libDirty(e)) return;
           out.push(e);
         });
         out.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
         writeJSON(LIB_KEY, out);
         cloud.ok = true;
-        if (reopen) {
-          // The open script changed on another device and not here: show it.
-          var m = JSON.parse(JSON.stringify(reopen.meta || {}));
-          m.libId = reopen.id;
-          setMeta(m);
-          primeForm();
-          replaceOrder(reopen.chars.slice(), true);
-        }
+        // The open script changed on another device and not here: show it. One
+        // deleted there is not written back (syncLibrary says so).
+        if (reopen) takeNewer(reopen); else syncLibrary();
         paintLibrary();
         cloudPush();
       }).catch(function () { cloud.pulling = null; /* the browser's copy carries on */ });
@@ -2511,49 +2637,89 @@ window.BotcData.toolSession().then(function (session) {
     savedTimer = setTimeout(function () { el.classList.remove('on'); }, 1600);
   }
   /* What a confirm says happens to the open script: with My Scripts full
-     and this one not in it yet, it is NOT kept, and saying it was loses it. */
+     and this one not in it yet, or when it was deleted there, it is NOT
+     kept, and saying it was loses it. */
   function keptNote() {
     var id = getMeta().libId, lib = getLib();
-    var kept = lib.length < LIB_MAX || lib.some(function (e) { return e.id === id; });
-    return kept ? 'What you have open is kept in My Scripts.'
-                : 'My Scripts is full (' + LIB_MAX + '), so what you have open will not be kept. Undo brings it back.';
+    if (lib.some(function (e) { return e.id === id; })) return 'What you have open is kept in My Scripts.';
+    if (id && seenVer[id] && seenVer[id].keys[contentKey(order, getMeta())]) return 'What you have open was deleted from My Scripts. Undo brings it back.';
+    return lib.length < LIB_MAX ? 'What you have open is kept in My Scripts.'
+      : 'My Scripts is full (' + LIB_MAX + '), so what you have open will not be kept. Undo brings it back.';
   }
-  function syncLibrary() {
-    var m = getMeta();
-    var lib = getLib();
-    if (m.libId) {
-      for (var i = 0; i < lib.length; i++) {
-        if (lib[i].id === m.libId) {
-          var snap = snapshot(m.libId);
-          // Nothing changed: no new edit time, so opening a script is never
-          // an edit that could outrank one made on another device.
-          if (JSON.stringify([lib[i].chars, lib[i].meta]) === JSON.stringify([snap.chars, snap.meta])) return;
-          lib[i] = snap;
+  /* The saved copy moved on without this tab, and this tab has nothing of
+     its own on top: show the newer one. */
+  function takeNewer(e) {
+    var m = JSON.parse(JSON.stringify(e.meta || {}));
+    m.libId = e.id;
+    mark('the newer copy');
+    setMeta(m);
+    primeForm();
+    replaceOrder((e.chars || []).slice(), true);
+    noteSeen(e.id, contentKey(order, m));
+    toast('Updated to the newer copy of this script.');
+  }
+  var goneSaid = Object.create(null);
+  /* The open script into its saved copy. `force` is Save itself: a script
+     deleted from My Scripts is put back by that and by a change to it,
+     never by just being open. */
+  function syncLibrary(force) {
+    var m = getMeta(), lib = getLib(), id = m.libId || '';
+    var ver = id && seenVer[id], mine = contentKey(order, m), said = '';
+    if (id) {
+      var at = -1;
+      for (var i = 0; i < lib.length; i++) if (lib[i].id === id) { at = i; break; }
+      if (at === -1) {
+        if (ver && ver.keys[mine] && !force) {
+          if (!goneSaid[id]) toast('This script was deleted from My Scripts. It is saved again if you change it.', 4500);
+          goneSaid[id] = 1;
+          return;
+        }
+        if (ver && !force) said = 'This script was deleted from My Scripts. Yours is kept as a new one.';
+      } else {
+        var theirs = contentKey(lib[at].chars, lib[at].meta);
+        // Nothing changed: no new edit time, so opening a script is never
+        // an edit that could outrank one made on another device.
+        if (mine === theirs) { noteSeen(id, mine); return; }
+        if (!ver || ver.keys[theirs]) {
+          lib[at] = snapshot(id);
           setLib(lib);
+          noteSeen(id, mine);
           paintLibrary();
           flashSaved();
           return;
         }
+        // Saved by somebody else since this tab last looked.
+        if (ver.clean === mine) {
+          var own = shareOwner();
+          // Another tab is writing this same script: its changes come
+          // through the shared copy (shareChanged).
+          if (own.tab && own.tab !== TAB_ID && own.lib === id) return;
+          takeNewer(lib[at]);
+          return;
+        }
+        // Changed in both places: theirs stays, this one becomes its own
+        // entry. Like any copy it is not an edit of the published page.
+        if (lib.length >= LIB_MAX) {
+          if (!goneSaid[id]) toast('This script was changed elsewhere, and My Scripts is full. Yours is not saved.', 4500);
+          goneSaid[id] = 1;
+          return;
+        }
+        m.name = ((m.name || 'Untitled Script') + ' (copy)').slice(0, 90);
+        delete m.editSlug;
+        delete m.handoffId;
+        said = 'This script was changed elsewhere. Yours is kept as "' + m.name + '".';
       }
-      // its entry was deleted underneath us — fall through and make a new one
     }
     if (!order.length && !(m.name || '').trim()) return;
     if (lib.length >= LIB_MAX) { paintLibrary(); return; }
-    var id = uid();
-    m.libId = id;
+    var nid = uid();
+    retag(id, nid);
+    m.libId = nid;
     setMeta(m);
-    // Bookkeeping, not a step: the snapshot on the stack has no libId and
-    // would otherwise look like a change to undo.
-    if (hist.last) {
-      try {
-        var st = JSON.parse(hist.last); st.m.libId = id;
-        var fixed = JSON.stringify(st);
-        if (hist.undo.length && hist.undo[hist.undo.length - 1].s === hist.last) hist.undo[hist.undo.length - 1].s = fixed;
-        hist.last = fixed;
-      } catch (e) { /* fine */ }
-    }
-    lib.unshift(snapshot(id));
+    lib.unshift(snapshot(nid));
     setLib(lib);
+    noteSeen(nid, contentKey(order, m));
+    if (said) { paintBarName(); paintEditNote(); toast(said, 4500); }
     paintLibrary();
     flashSaved();
   }
@@ -2564,11 +2730,11 @@ window.BotcData.toolSession().then(function (session) {
       alert('Nothing to save yet. Add a character or name the script.');
       return;
     }
-    if (!m.libId && getLib().length >= LIB_MAX) {
+    if (!libEntry(m.libId) && getLib().length >= LIB_MAX) {
       alert('My Scripts holds ' + LIB_MAX + '. Delete one to save another.');
       return;
     }
-    syncLibrary();
+    syncLibrary(true);
     showSide('lib');
   }
 
@@ -2581,11 +2747,13 @@ window.BotcData.toolSession().then(function (session) {
     }
     syncLibrary();                       // keep whatever is open
     mark('open ' + ((e.meta && e.meta.name) || 'a saved script'));
+    anotherScript();
     var m = e.meta && typeof e.meta === 'object' ? e.meta : {};
     m.libId = e.id;
     setMeta(m);
     primeForm();
     replaceOrder(Array.isArray(e.chars) ? e.chars : [], true);
+    noteSeen(e.id, contentKey(e.chars, e.meta));
     paintLibrary();
     if (window.innerWidth <= 900) closeSide();
   }
@@ -2596,6 +2764,7 @@ window.BotcData.toolSession().then(function (session) {
       syncLibrary();
     }
     mark('new script');
+    anotherScript();
     setMeta({});
     primeForm();
     replaceOrder([], true);
@@ -2610,14 +2779,16 @@ window.BotcData.toolSession().then(function (session) {
     var name = (e.meta && e.meta.name) || 'this script';
     if (!confirm('Delete "' + name + '" from My Scripts?\n\nThis cannot be undone.')) return;
     if (e.saved != null) {
-      var gone = readJSON(LIB_GONE_KEY, []);
-      if (gone.indexOf(id) === -1) { gone.push(id); writeJSON(LIB_GONE_KEY, gone); }
+      var gone = goneList();
+      if (!gone.some(function (g) { return g.id === id; })) { gone.push({ id: id, base: e.saved }); writeJSON(LIB_GONE_KEY, gone); }
     }
     setLib(getLib().filter(function (x) { return x.id !== id; }));
     // The open script: close it too, or the next autosave puts it straight
     // back. Undo still reopens it.
+    delete seenVer[id];
     if (getMeta().libId === id) {
       mark('delete script');
+      anotherScript();
       setMeta({});
       primeForm();
       replaceOrder([], true);
@@ -2629,6 +2800,8 @@ window.BotcData.toolSession().then(function (session) {
     if (!e) return;
     var name = window.prompt('Name for this script:', (e.meta && e.meta.name) || '');
     if (name == null) return;
+    var open = getMeta().libId === id;
+    if (open) syncLibrary();   // the last keystrokes first
     var lib = getLib();
     lib.forEach(function (x) {
       if (x.id !== id) return;
@@ -2637,7 +2810,8 @@ window.BotcData.toolSession().then(function (session) {
       x.updated = Date.now();
     });
     setLib(lib);
-    if (getMeta().libId === id) {
+    if (open && getMeta().libId === id) {
+      noteSeen(id, contentKey(libEntry(id).chars, libEntry(id).meta));
       patchMeta(function (m) { m.name = name.slice(0, 90); });
       primeForm();
     }
@@ -2684,7 +2858,7 @@ window.BotcData.toolSession().then(function (session) {
     try { data = JSON.parse(text); } catch (e) { alert('That is not a My Scripts backup file.'); return; }
     var list = Array.isArray(data) ? data : (data && Array.isArray(data.scripts) ? data.scripts : null);
     if (!list) { alert('That is not a My Scripts backup file.'); return; }
-    var lib = getLib(), have = {};
+    var lib = getLib(), have = Object.create(null);
     lib.forEach(function (e) { have[e.id] = 1; });
     var added = 0, skipped = 0, full = 0;
     list.forEach(function (e) {
@@ -2724,7 +2898,7 @@ window.BotcData.toolSession().then(function (session) {
     });
     var plain = lib.length - copies;
     $('sbx-lib-n').textContent = lib.length ? '(' + plain + ')' : '';
-    var synced = cloud.ok && !lib.some(libDirty) && !readJSON(LIB_GONE_KEY, []).length;
+    var synced = cloud.ok && !lib.some(libDirty) && !goneList().length;
     var bits = [plain + ' of ' + LIB_MAX + ' scripts'];
     if (copies) bits.push(copies + ' older ' + (copies === 1 ? 'copy' : 'copies'));
     if (localOnly) bits.push(localOnly + ' only in this browser');
@@ -2839,6 +3013,9 @@ window.BotcData.toolSession().then(function (session) {
   // the app's own title is switched off in the same step.
   function uploadExportData(dataP, key, btn, made) {
     var label = btn.innerHTML;
+    // Another script may be open by the time it arrives: it belongs to this one.
+    syncLibrary();
+    var forKey = openKey, forId = getMeta().libId;
     btn.disabled = true;
     btn.textContent = 'Uploading…';
     function done() { btn.disabled = false; btn.innerHTML = label; }
@@ -2853,6 +3030,19 @@ window.BotcData.toolSession().then(function (session) {
         done();
         if (!res.ok || !res.j.path) { toast((res.j && res.j.error) || 'The upload failed.', 4000); return; }
         var url = SITE_ASSETS + res.j.path;
+        if (openKey !== forKey && (!forId || getMeta().libId !== forId)) {
+          var lib = getLib(), e = lib.filter(function (x) { return x.id === forId; })[0];
+          if (!e) { toast('Uploaded, but the script it was for is gone.', 4000); return; }
+          e.meta = e.meta || {};
+          e.meta[key] = url;
+          if (made) e.meta.hideTitle = true;
+          e.updated = Date.now();
+          setLib(lib);
+          noteSeen(forId, contentKey(e.chars, e.meta));
+          paintLibrary();
+          toast('Uploaded to "' + ((e.meta.name || '').trim() || 'Untitled Script') + '".', 4000);
+          return;
+        }
         patchMeta(function (m) { m[key] = url; if (made) m.hideTitle = true; }, null, key === 'exportLogo' ? 'set the logo' : 'set the background');
         if (made) $('sb-hidetitle').checked = true;
         paintExportImages(true);
@@ -2891,7 +3081,7 @@ window.BotcData.toolSession().then(function (session) {
      The icon goes to the account like the logo (/api/my-scripts/image), so
      it needs a login; the rest does not. */
   function openOwnChar(slug) {
-    var cur = slug ? ownChars()[slug] : null;
+    var cur = slug ? ownOf(ownChars(), slug) : null;
     if (slug && !cur) return;
     var d = ownEntry(cur || { name: '', team: 'townsfolk' });
     var img = d.image || '', busy = false;
@@ -3112,51 +3302,22 @@ window.BotcData.toolSession().then(function (session) {
   // ══════════════════════════════════════════════════════════════════════
   //  The panel: which side, how wide, drawer on a phone
   // ══════════════════════════════════════════════════════════════════════
-  function showSide(which) {
-    ['chars', 'lib'].forEach(function (k) {
-      $('sbx-pane-' + k).classList.toggle('on', k === which);
-      var seg = $('sbx-seg-' + k);
-      seg.classList.toggle('on', k === which);
-      seg.setAttribute('aria-selected', k === which ? 'true' : 'false');
-    });
+  var segs = window.ToolShell.tabs($('sbx-segs'), {
+    attr: 'data-side', panels: document.querySelectorAll('.sbx-side-pane'), select: showSide
+  });
+  // `still`: put it back as it was on load, without opening a phone's drawer.
+  function showSide(which, still) {
+    segs.show(which);
     prefs.side = which;
     savePrefs();
     if (which === 'lib') paintLibrary();
-    if (window.innerWidth <= 900) openSide();
+    if (side.narrow() && still !== true) side.open();
   }
-  /* On a narrow screen the panel is a drawer: shut, it is out of the tab
-     order (inert) as well as off screen. Opened from its button, focus goes
-     into it, and closing it gives focus back to that button. */
-  var sideOpener = null;
-  function syncDrawer() {
-    var side = $('sbx-side');
-    var shut = window.innerWidth <= 900 && !side.classList.contains('on');
-    side.inert = shut;
-    if (shut) side.setAttribute('aria-hidden', 'true'); else side.removeAttribute('aria-hidden');
-  }
-  function openSide(focus) {
-    var side = $('sbx-side');
-    if (focus === true && !side.classList.contains('on')) sideOpener = document.activeElement;
-    side.classList.add('on');
-    $('sbx-scrim').classList.add('on');
-    document.documentElement.classList.add('sbx-locked');
-    syncDrawer();
-    if (focus === true && window.innerWidth <= 900) $('sbx-close').focus();
-  }
-  function closeSide() {
-    var side = $('sbx-side');
-    var wasOpen = side.classList.contains('on');
-    var inside = side.contains(document.activeElement);
-    side.classList.remove('on');
-    $('sbx-scrim').classList.remove('on');
-    document.documentElement.classList.remove('sbx-locked');
-    syncDrawer();
-    if (wasOpen && window.innerWidth <= 900 && (inside || document.activeElement === document.body)) {
-      var back = sideOpener && sideOpener.isConnected ? sideOpener : $('sbx-open');
-      if (back && back.focus) back.focus();
-    }
-    sideOpener = null;
-  }
+  // On a narrow screen the panel is a drawer (ToolShell.drawer).
+  var side = window.ToolShell.drawer({
+    side: $('sbx-side'), scrim: $('sbx-scrim'), opener: $('sbx-open'), closer: $('sbx-close'), lock: 'sbx-locked'
+  });
+  function closeSide() { side.close(); }
 
   var SIDE_MIN = 240;
   function sideMax() { return Math.max(SIDE_MIN + 60, Math.min(window.innerWidth - 300, 1100)); }
@@ -3205,7 +3366,7 @@ window.BotcData.toolSession().then(function (session) {
   //  Wiring
   // ══════════════════════════════════════════════════════════════════════
   function wire() {
-    // ── the add list: one delegated listener for ~1,900 rows ──
+    // ── the add list: one delegated listener for every row ──
     $('sb-add-list').addEventListener('click', function (e) {
       if (Date.now() < suppressClickUntil) { e.preventDefault(); return; }
       var die = e.target.closest('[data-group-random]');
@@ -3246,21 +3407,20 @@ window.BotcData.toolSession().then(function (session) {
       if (!item) return;
       toggle(item.getAttribute('data-slug'));
     });
-    // Enter in the search box adds the first character it is showing, so a
-    // script can be typed in: name, Enter, name, Enter. ↑↓ walk the list
-    // first when the first match is not the one wanted.
+    // Enter in the search box adds the marked row (enterPick), so a script
+    // can be typed in: name, Enter, name, Enter. ↑↓ walk the list first when
+    // that is not the one wanted.
     $('sb-filter').addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveHighlight(e.key === 'ArrowDown' ? 1 : -1); return; }
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      var row = hiRow && hiRow.isConnected && hiRow.style.display !== 'none' ? hiRow : visibleRows(false)[0];
-      if (!row) { toast('Nothing matches that.'); return; }
-      var btn = row.querySelector('.sbx-add-item');
-      var slug = btn && btn.getAttribute('data-slug');
-      if (!slug || !bySlug[slug]) return;
+      if (searchTimer) filterPanel(true);
+      var pick = hiRow && hiRow.isConnected ? bySlug[hiRow.getAttribute('data-slug')] : enterPick();
+      if (!pick) { toast('Nothing matches that.'); return; }
+      var slug = pick.slug;
       if (!toggle(slug)) toast((sel[slug] ? 'Added ' : 'Removed ') + bySlug[slug].name);
     });
-    $('sb-filter').addEventListener('input', function () { highlight(null); filterPanel(); });
+    $('sb-filter').addEventListener('input', searchSoon);
     $('sb-filter').addEventListener('blur', function () { highlight(null); });
     $('sbx-picks').addEventListener('click', function (e) {
       if (Date.now() < suppressClickUntil) { e.preventDefault(); return; }
@@ -3294,7 +3454,7 @@ window.BotcData.toolSession().then(function (session) {
       toast('Added ' + slugs.length + ' character' + (slugs.length === 1 ? '' : 's') + '.');
     });
     $('sb-remove-all').addEventListener('click', function () {
-      var shown = {};
+      var shown = Object.create(null);
       panelMatches().forEach(function (c) { shown[c.slug] = 1; });
       var keep = order.filter(function (x) { return !shown[x]; });
       var n = order.length - keep.length;
@@ -3312,13 +3472,9 @@ window.BotcData.toolSession().then(function (session) {
         if (what === 'random') randomize();
         else if (what === 'panel') focusSearch();
         else if (what === 'wiki') {
-          showTab('meta');
-          loadWikiPick().then(function () {
-            var pk = $('sb-wiki-pick');
-            pk.scrollIntoView({ block: 'center' });
-            pk.focus();
-          });
-        }
+          showTab('import');
+          wikiPick.focus();
+        } else if (what === 'import') showTab('import');
         return;
       }
       var oe = e.target.closest('[data-own-edit]');
@@ -3390,15 +3546,8 @@ window.BotcData.toolSession().then(function (session) {
     });
     $('sb-text-copy').addEventListener('click', function () { copyText(this); });
     // from this wiki
-    var pick = $('sb-wiki-pick');
-    ['focus', 'pointerdown', 'touchstart'].forEach(function (ev) {
-      pick.addEventListener(ev, function () { loadWikiPick(); }, { passive: true, once: true });
-    });
-    $('sb-wiki-load').addEventListener('click', function () {
-      var v = pick.value;
-      if (!v) { loadWikiPick(); toast('Pick a script or collection first.'); return; }
-      var i = v.indexOf(':');
-      loadFromWiki(v.slice(0, i), v.slice(i + 1), this);
+    wikiPick = window.ToolShell.wikiPicker($('sb-wiki'), {
+      onPick: function (p, btn) { loadFromWiki(p.type, p.key, btn); }
     });
     // the peek card
     wirePeek($('sb-add-list'));
@@ -3453,26 +3602,19 @@ window.BotcData.toolSession().then(function (session) {
     });
 
     // ── tabs ──
-    $('sbx-tabs').addEventListener('click', function (e) {
-      var b = e.target.closest('.sbx-tab');
-      if (!b) return;
-      // The last "tab" is a way out: it hands the script to Fancy Scripts.
-      if (b.getAttribute('data-open') === 'fancy') { doFancy(); return; }
-      showTab(b.getAttribute('data-tab'));
-    });
+    // Beside the tabs, a way out: it hands the script to Fancy Scripts.
+    $('sbx-fancy').addEventListener('click', doFancy);
 
     // ── panel: characters vs saved scripts, width, drawer ──
-    [].slice.call(document.querySelectorAll('.sbx-seg')).forEach(function (b) {
-      b.addEventListener('click', function () { showSide(b.getAttribute('data-side')); });
-    });
     $('sbx-wide').addEventListener('click', function () { applyWide(!prefs.wide); });
-    $('sbx-open').addEventListener('click', function () { openSide(true); });
-    window.addEventListener('resize', syncDrawer);
-    $('sbx-close').addEventListener('click', closeSide);
-    $('sbx-scrim').addEventListener('click', closeSide);
     wireResize();
 
     // ── name + author: typed in Details, shown in the bar ──
+    var nameSoon = debounce(function () {
+      document.title = ((getMeta().name || '').trim() || 'Script Builder') + ' — BOTC HomeBrew Wiki';
+      paintBarName();
+      paintLibrary();
+    }, 250);
     function bindName(id, key, max) {
       $(id).addEventListener('input', function () {
         var v = this.value;
@@ -3480,11 +3622,10 @@ window.BotcData.toolSession().then(function (session) {
           var t = v.slice(0, max);
           if (t) m[key] = t; else delete m[key];
         }, 'typed');
-        if (key === 'name') {
-          document.title = (v.trim() || 'Script Builder') + ' — BOTC HomeBrew Wiki';
-          paintLibrary();
-        }
-        paintBarName();
+        // The twin box, the list and the page title follow once the typing
+        // pauses: anything redrawn on a key, another box's value included,
+        // cuts the box's own undo up letter by letter.
+        nameSoon();
       });
     }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitBarBox('sb-name'); fitBarBox('sb-author'); });
@@ -3607,6 +3748,8 @@ window.BotcData.toolSession().then(function (session) {
       // a ticked box or a dragged slider is not typing: Ctrl+Z still undoes
       var typing = t && ((t.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(t.type)) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       var mod = e.ctrlKey || e.metaKey;
+      // A dialog over the page has the keyboard to itself.
+      if (document.querySelector('dialog[open], .starlit-picker')) return;
       if (e.key === 'Escape') {
         if (peekSlug) { hidePeek(); return; }
         if (openPopId) { closePops(); return; }
@@ -3620,10 +3763,9 @@ window.BotcData.toolSession().then(function (session) {
       if (mod && !typing && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); redo(); return; }
       if (mod && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); focusSearch(); return; }
       if (!typing && !mod && !e.altKey && e.key === '/') { e.preventDefault(); focusSearch(); return; }
-      if (!typing && !mod && !e.altKey && /^[1-5]$/.test(e.key)) {
-        var tabs = [].slice.call(document.querySelectorAll('.sbx-tab'));
-        var tb = tabs[Number(e.key) - 1];
-        if (tb) { e.preventDefault(); showTab(tb.getAttribute('data-tab')); }
+      if (!typing && !mod && !e.altKey && /^[1-9]$/.test(e.key)) {
+        var tb = tabs.names[Number(e.key) - 1];
+        if (tb) { e.preventDefault(); showTab(tb); }
       }
     });
     menu.addEventListener('click', function (e) {
@@ -3639,7 +3781,7 @@ window.BotcData.toolSession().then(function (session) {
     $('sb-share-notes').addEventListener('change', paintShareWhat);
     paintShareWhat();
     $('sb-fancy').addEventListener('click', function () { doFancy(); });
-    $('sb-import').addEventListener('click', function () { ACTIONS.import(this); });
+    $('sb-import').addEventListener('click', function () { $('sb-import-file').click(); });
     $('sb-randomize').addEventListener('click', randomize);
     $('sb-sort').addEventListener('click', function () {
       if (order.length) replaceOrder(window.sortRosterSAO(order, bySlug), false, 'sort');
@@ -3687,7 +3829,7 @@ window.BotcData.toolSession().then(function (session) {
     });
 
     // ── the library panel ──
-    $('sbx-lib-q').addEventListener('input', paintLibrary);
+    $('sbx-lib-q').addEventListener('input', debounce(paintLibrary, 130));
     $('sbx-lib-save').addEventListener('click', saveCurrentToLibrary);
     $('sbx-lib-new').addEventListener('click', newScript);
     $('sbx-lib-backup').addEventListener('click', backupLibrary);
@@ -3738,7 +3880,7 @@ window.BotcData.toolSession().then(function (session) {
     });
 
     window.addEventListener('storage', function (e) {
-      if (e.key === LIB_KEY) { paintLibrary(); return; }
+      if (e.key === LIB_KEY) { paintLibrary(); settle(); return; }
       if (e.key === SCRIPT_KEY || e.key === META_KEY) shareChanged(e.key);
     });
     // Back to this tab: the shared copy is this tab's script again, so a
@@ -3786,6 +3928,7 @@ window.BotcData.toolSession().then(function (session) {
       if (own.lib && cur.libId && own.lib === cur.libId) {
         if (JSON.stringify(m) === metaStr && list.join('\n') === order.join('\n')) return;
         adoptShared(m, list, 'changes from another tab', 'Updated from another tab.');
+        noteSeen(cur.libId, contentKey(list, m));   // the other tab saves it
         return;
       }
       // A different script: this tab keeps its own, and says so once.
@@ -3805,8 +3948,11 @@ window.BotcData.toolSession().then(function (session) {
       adoptShared(m, order.slice(), 'changes from another page', 'The script changed on another page.');
     }
   }
+  var adoptUntil = 0;
   function adoptShared(m, list, label, msg) {
-    mark(label);
+    // A sentence typed in the other tab arrives letter by letter: one step.
+    if (Date.now() > adoptUntil) mark(label);
+    adoptUntil = Date.now() + 5000;
     metaStr = JSON.stringify(m);
     syncOwnChars(m);
     primeForm();
@@ -3847,7 +3993,10 @@ window.BotcData.toolSession().then(function (session) {
       catch (e) { alert('The browser blocked storage.'); return; }
       window.open('tokens?from=' + key, '_blank');
     },
-    'import': function () { $('sb-import-file').click(); },
+    'import': function () { showTab('import'); },
+    sort: function () { $('sb-sort').click(); },
+    arrange: function () { $('sbx-arrange').click(); },
+    fancy: function () { doFancy(); },
     save: function () { saveCurrentToLibrary(); },
     'new': function () { newScript(); },
     clear: function () {
@@ -3910,6 +4059,7 @@ window.BotcData.toolSession().then(function (session) {
       // the old one goes to its saved copy and only the shape carries over.
       syncLibrary();
       mark('random script');
+      anotherScript();
       var was = getMeta();
       setMeta(was.shape ? { shape: was.shape } : {});
       primeForm();
@@ -3982,7 +4132,9 @@ window.BotcData.toolSession().then(function (session) {
       // so the Jinxes tab lists them like any other (official-roles.js).
       firstOf(cachedJSON('assets/official-jinxes.json')).catch(function () { return null; })
     ]).then(function (both) {
+      var tags = window.OFFICIAL_TAGS || {};   // official-tags.js, what the character lists show
       window.OfficialRoles.buildOfficialRoles(both[0], both[1], both[2]).forEach(function (c) {
+        c.tags = (Object.prototype.hasOwnProperty.call(tags, c.id) && tags[c.id]) || '';
         officialChars.push(c);
         bySlug[c.slug] = c;
       });
@@ -4077,7 +4229,7 @@ window.BotcData.toolSession().then(function (session) {
       nightDirty = jinxDirty = analyseDirty = true;
       ensurePane();
       settle();
-      /* The panel is ~1,900 rows and takes a beat to build, so it is left
+      /* The panel is a few hundred rows and takes a beat to build, so it is left
          until after the browser has painted: what the reader came back for
          is their script, and it is on screen before the list starts. rAF
          then setTimeout, because an rAF callback alone still runs before
@@ -4118,13 +4270,17 @@ window.BotcData.toolSession().then(function (session) {
       Object.keys(have).forEach(function (k) { if (k.charAt(0) !== '_' && !(k in row)) delete have[k]; });
       Object.assign(have, row);
     }
-    function reconcile(list) {
-      var fresh = {}, added = [], removed = [], changed = 0;
+    // `thin`: the page was drawn from the last visit's GRID feed, whose rows
+    // have no night order or reminders, so every row takes the card fields
+    // even when its version has not moved.
+    function reconcile(list, thin) {
+      var fresh = Object.create(null), added = [], removed = [], changed = 0;
       (list || []).forEach(function (r) { if (r && r.slug) fresh[r.slug] = r; });
       allChars.forEach(function (c) {
         var row = fresh[c.slug];
         if (!row) { removed.push(c.slug); return; }
         if (rowChanged(c, row)) { changed++; replaceInto(c, row); }
+        else if (thin) Object.assign(c, row);
       });
       (list || []).forEach(function (row) {
         if (!row || !row.slug || bySlug[row.slug]) return;
@@ -4134,11 +4290,11 @@ window.BotcData.toolSession().then(function (session) {
         added.push(row.slug);
       });
       if (removed.length) {
-        var gone = {};
+        var gone = Object.create(null);
         removed.forEach(function (sl) { gone[sl] = 1; delete bySlug[sl]; });
         allChars = allChars.filter(function (c) { return !gone[c.slug]; });
       }
-      if (!added.length && !removed.length && !changed) { perfMark('reconcile-same'); return; }
+      if (!added.length && !removed.length && !changed) { perfMark('reconcile-same'); if (thin) detailsIn(); return; }
       perfMark('reconcile-changed');
       registries();
       rosterCache = null;
@@ -4175,7 +4331,7 @@ window.BotcData.toolSession().then(function (session) {
     }
     function upgrade(list) {
       // The card rows, merged into the objects the page already holds.
-      var known = {};
+      var known = Object.create(null);
       allChars.forEach(function (c) { known[c.slug] = c; });
       (list || []).forEach(function (row) {
         if (!row || !row.slug) return;
@@ -4187,6 +4343,10 @@ window.BotcData.toolSession().then(function (session) {
         bySlug[row.slug] = row;
         known[row.slug] = row;
       });
+      detailsIn();
+    }
+    // The card fields are on the objects the page holds: draw what reads them.
+    function detailsIn() {
       registries();
       rosterCache = null;
       paintRoster();
@@ -4219,7 +4379,7 @@ window.BotcData.toolSession().then(function (session) {
       perfMark('feed-card');
       var list = both[1] || [];
       if (!painted) { if (firstPaint(list) === false) return; }
-      else if (feedSource === 'cache') reconcile(list);
+      else if (feedSource === 'cache') reconcile(list, !paintedFromCard);
       else upgrade(list);
       releaseWaiters();
     }).catch(function () {
@@ -4240,6 +4400,18 @@ window.BotcData.toolSession().then(function (session) {
     });
   }
 
+  /* The id style of a shared script, as the Worker cleans it on a save
+     (sanitizeExportIds): the default is stored as nothing. */
+  function cleanExportIds(v) {
+    if (!v || typeof v !== 'object') return null;
+    var out = {};
+    out.mode = (window.EXPORT_ID_MODES || []).some(function (m) { return m.key === v.mode; }) ? v.mode : 'short';
+    ['prefix', 'suffix'].forEach(function (k) {
+      var a = window.exportAffix(v[k]);
+      if (a) out[k] = a;
+    });
+    return out.mode === 'short' && !out.prefix && !out.suffix ? null : out;
+  }
   function applyShare(raw) {
     try {
       var sh = decodeShare(raw);
@@ -4259,20 +4431,16 @@ window.BotcData.toolSession().then(function (session) {
            confirm('Load the shared script (' + incoming.length + ' characters)?\n\n' + keptNote()))) {
         if (order.length) syncLibrary();
         mark('load the shared script');
+        anotherScript();
         var m = {};
         if (sh.n) m.name = String(sh.n).slice(0, 90);
         if (sh.a) m.author = String(sh.a).slice(0, 70);
         if (sh.m && typeof sh.m === 'object') {
-          ['hideTitle', 'creatorMarks', 'exportIds', 'almanac', 'bootlegger', 'exportLogo', 'exportBg', 'nightOrder', 'jinxEdits', 'shape', 'notes', 'charNotes', 'abilities', 'ownChars'].forEach(function (k) {
+          SHARE_KEYS.concat(['notes', 'charNotes']).forEach(function (k) {
             if (sh.m[k] != null) m[k] = sh.m[k];
           });
-          if (m.exportIds && typeof m.exportIds === 'object') {
-            var ids = m.exportIds;
-            m.exportIds = {
-              mode: ['full', 'creator', 'set', 'name'].indexOf(ids.mode) >= 0 ? ids.mode : 'full',
-              prefix: window.exportAffix(ids.prefix), suffix: window.exportAffix(ids.suffix)
-            };
-          } else delete m.exportIds;
+          m.exportIds = cleanExportIds(m.exportIds);
+          if (!m.exportIds) delete m.exportIds;
           if (m.creatorMarks !== true) delete m.creatorMarks;
           if (m.charNotes && typeof m.charNotes !== 'object') delete m.charNotes;
           if (m.abilities && typeof m.abilities !== 'object') delete m.abilities;
@@ -4286,10 +4454,7 @@ window.BotcData.toolSession().then(function (session) {
         }
         setMeta(m);
         primeForm();
-        order = incoming;
-        sel = Object.create(null);
-        order.forEach(function (s) { sel[s] = 1; });
-        commitOrder();
+        replaceOrder(incoming, true);
       }
     } catch (e) { /* a malformed share payload just leaves the builder alone */ }
     history.replaceState(null, '', location.pathname);
@@ -4299,14 +4464,16 @@ window.BotcData.toolSession().then(function (session) {
   function restoreLayout() {
     if (prefs.side_w) setSideWidth(prefs.side_w, false);
     if (prefs.wide) applyWide(true);
-    if (prefs.side === 'lib') showSide('lib');
+    if (prefs.side === 'lib') showSide('lib', true);
     if (prefs.tab && prefs.tab !== 'script') showTab(prefs.tab);
-    // showSide opens the drawer on a phone; on load it should stay shut.
-    if (window.innerWidth <= 900) closeSide();
-    syncDrawer();
   }
 
   loadCurrent();
+  // What the shared copy was last saved as (see seenVer).
+  (function () {
+    var own = shareOwner(), id = getMeta().libId;
+    if (id && own.lib === id && own.base) noteSeen(id, own.base);
+  })();
   applyView();
   primeForm();
   wire();

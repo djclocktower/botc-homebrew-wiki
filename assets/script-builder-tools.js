@@ -96,7 +96,7 @@
 
   /* ── counting ── */
   function countTeams(chars) {
-    var c = {};
+    var c = Object.create(null);
     TEAMS.forEach(function (t) { c[t] = 0; });
     (chars || []).forEach(function (ch) {
       if (ch && c[ch.team] != null) c[ch.team]++;
@@ -121,7 +121,7 @@
   function fillPlan(pool, current, shape, rng) {
     shape = normShape(shape);
     var have = countTeams(current);
-    var on = {};
+    var on = Object.create(null);   // keyed by slug, and 'constructor' is one
     (current || []).forEach(function (c) { if (c) on[c.slug] = 1; });
     var byTeam = {};
     (pool || []).forEach(function (c) {
@@ -234,10 +234,10 @@
       .map(function (k) { return byName[k][0].name; });
 
     // jinxes with somebody NOT on the script — the ones worth adding
-    var on = {};
+    var on = Object.create(null);
     chars.forEach(function (c) { on[c.slug] = 1; });
     var suggest = [];
-    var seen = {};
+    var seen = Object.create(null);
     if (ctx.allBySlug && typeof global.resolveJinxTarget === 'function') {
       chars.forEach(function (c) {
         (c.jinxes || []).forEach(function (j) {
@@ -307,14 +307,14 @@
     chars = (chars || []).filter(Boolean);
     each = each || 4;
     if (chars.length < 5) return [];
-    var on = {};
+    var on = Object.create(null);
     chars.forEach(function (c) { on[c.slug] = 1; });
     var out = [];
     FAMILIES.forEach(function (f) {
       var have = chars.filter(function (c) { return hasTag(c, f.tags) || (f.key === 'setup' && isSetup(c)); }).length;
       if (have) return;
       var cands = (pool || []).filter(function (c) {
-        return c && !on[c.slug] && !c.official && (hasTag(c, f.tags) || (f.key === 'setup' && isSetup(c)));
+        return c && !on[c.slug] && (hasTag(c, f.tags) || (f.key === 'setup' && isSetup(c)));
       });
       if (!cands.length) return;
       out.push({ key: f.key, label: f.label, candidates: shuffle(cands.slice(), rng).slice(0, each) });
@@ -388,14 +388,6 @@
     return lines.join('\n');
   }
 
-  /* ── a share-friendly summary line, for the library and the toasts ── */
-  function summary(chars) {
-    var c = countTeams(chars);
-    var bits = [];
-    TEAMS.forEach(function (t) { if (c[t]) bits.push(c[t] + ' ' + TEAM_LABEL[t]); });
-    return bits.join(', ');
-  }
-
   global.SBTools = {
     TEAMS: TEAMS, TEAM_LABEL: TEAM_LABEL,
     SHAPES: SHAPES, DEFAULT_SHAPE: DEFAULT_SHAPE,
@@ -406,6 +398,6 @@
     analyse: analyse, isSetup: isSetup, tagsOf: tagsOf,
     PLAYER_TABLE: PLAYER_TABLE, setups: setups,
     FAMILIES: FAMILIES, gapSuggestions: gapSuggestions,
-    textExport: textExport, summary: summary
+    textExport: textExport
   };
 })(typeof window !== 'undefined' ? window : this);
