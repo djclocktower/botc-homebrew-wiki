@@ -375,6 +375,20 @@
   text-align: center; margin: 6px 0 0;
 }
 
+/* Similar characters (ability-match.js) */
+.am-row { display: flex; gap: 10px; padding: 10px 6px; color: var(--ink); text-decoration: none; border-top: 1px solid var(--bd-b4a078-a45); }
+.am-row:first-child { border-top: none; }
+.am-row:hover, .am-row:focus-visible { background: var(--bg-efe7d3); }
+.am-ico { width: 48px; height: 48px; object-fit: contain; flex: none; }
+.am-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.am-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--maroon); }
+.am-tag {
+  font-family: 'Roboto',sans-serif; font-weight: 600; font-size: .7rem;
+  color: var(--fg-f3ead4); background: var(--maroon-bg); padding: 1px 7px;
+}
+.am-meta { display: block; font-size: .8rem; color: var(--fg-6b5640); }
+.am-ability { display: block; margin-top: 2px; font-size: .92rem; line-height: 1.45; }
+
 @media (max-width: 600px) {
   .gf-card { padding: 15px 14px 14px; }
   .gf-meter { justify-content: flex-start; }
@@ -506,8 +520,6 @@
             <button type="button" class="sb-btn sb-btn-clear" id="gf-clear">Clear</button>
           </span>
         </div>
-        <button type="button" class="am-open" id="am-open">Find similar characters</button>
-        <div class="am-out" id="am-out" hidden></div>
 
         <div class="gf-sub" id="gf-summary">Issues will appear here as you type.</div>
 
@@ -545,6 +557,13 @@
           <button type="button" class="gf-mini gf-mini-dismiss" id="gf-restore">Restore dismissed</button>
         </div>
       </div>
+    </section>
+
+    <!-- ── SIMILAR CHARACTERS (assets/ability-match.js) ─────── -->
+    <section class="landing-section">
+      <h2 class="type-header">Similar Characters</h2>
+      <div class="type-rule"></div>
+      <div class="gf-card" id="gf-similar"><p class="gf-hint" style="margin:0">Characters with a similar ability will appear here.</p></div>
     </section>
 
     <!-- ── SCAN A WHOLE SET ─────────────────────────────────── -->
@@ -649,10 +668,9 @@
     var highlightBox = $('gf-highlight');
     var nameBox = $('gf-name');
     var teamBox = $('gf-team');
-    // Apply All Fixes, Undo and the rest write to the box without an input
-    // event, so run() refreshes this too.
+    // run() refreshes it: every change to the ability goes through there.
     var similar = window.AbilityMatch ? window.AbilityMatch.mount({
-      input: input, name: nameBox, team: teamBox, button: $('am-open'), out: $('am-out')
+      input: input, name: nameBox, team: teamBox, out: $('gf-similar')
     }) : { refresh: function () {} };
 
     /* Text: ?a= from the character editor wins, otherwise whatever was left

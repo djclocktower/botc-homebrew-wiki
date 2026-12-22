@@ -515,8 +515,7 @@ assets/
                        Used by site.js (the top-bar preview, loaded on first
                        touch) and search-page.js. See "Site search".
   search-page.js       The /search page: tabs, sections, tiles, URL state.
-  ability-match.js     "Find similar characters" beside the ability box in
-                       create.html, edit.html and Grimoire Forge: which
+  ability-match.js     Grimoire Forge's "Similar Characters" panel: which
                        characters (published pages and officials) already do
                        what this ability does. See "Similar abilities".
   did-you-mean.js      The 404 page's "Did you mean…" matcher (edit distance,
@@ -3838,9 +3837,10 @@ extra deaths).
 ## Similar abilities (`assets/ability-match.js`)
 
 "Has somebody made this already?", asked while the ability is being written.
-One file holds the matching (`build(rows).find(ability, {name, skip})`, no DOM)
-and the button with its list (`mount()`), used by both character editors and
-Grimoire Forge.
+One file holds the matching (`build(rows).find(ability, {name})`, no DOM) and
+the list (`mount()`). It is a panel of its own on Grimoire Forge, always
+showing, and **nowhere else**: the owner had it taken out of the two character
+editors, where it was a button.
 
 - **It compares, it does not search.** An ability becomes word stems plus
   neighbouring pairs, the game's synonyms folded together (`SAME`: kill, slay
@@ -3850,9 +3850,10 @@ Grimoire Forge.
 - **"Same ability"** is word for word (punctuation, "the" and the character's
   own name aside) and always sorts first; **"Very close"** is a score of
   `CLOSE` or more; under `FLOOR` nothing is listed.
-- All in the browser, from the grid feed and `BotcData.officials()`, fetched on
-  the first press. The feed is published pages only, so no draft is revealed.
-  It never blocks a save.
+- All in the browser, from the grid feed and `BotcData.officials()`, fetched
+  once the ability box has something in it and built in slices
+  (`buildAsync()`), because somebody is typing. The feed is published pages
+  only, so no draft is revealed. The page's `run()` refreshes the panel.
 - **After changing `SAME`, `STOP` or a number**, run
   `migration/tests/ability-match.test.mjs`: reworded official abilities have to
   find the original. Add a rewording there when a miss is reported.

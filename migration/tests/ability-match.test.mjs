@@ -1,4 +1,4 @@
-// "Find similar characters" (assets/ability-match.js): the matching, against
+// Grimoire Forge's "Similar Characters" panel (assets/ability-match.js): the matching, against
 // the official roster and the committed character backup.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { build, CLOSE } = require('../../assets/ability-match.js');
+const { build, buildAsync, CLOSE } = require('../../assets/ability-match.js');
 const file = p => JSON.parse(readFileSync(new URL('../../' + p, import.meta.url), 'utf8'));
 const officials = file('assets/roles.json').filter(r => r.ability).map(r => ({ slug: 'off-' + r.id, name: r.name, ability: r.ability }));
 const index = build(officials.concat(file('characters.json')));
@@ -55,11 +55,13 @@ test('the same ability is the same whatever the punctuation, and whoever it name
   assert.ok(three.score >= CLOSE);
 });
 
-test('the page being edited never matches itself, and a list is short and sorted', () => {
+test('a list is short and sorted, and the same built in slices', async () => {
   const imp = officials.find(r => r.slug === 'off-imp');
   assert.equal(index.find(imp.ability, { name: 'Imp' })[0].row.slug, 'off-imp');
-  const rest = index.find(imp.ability, { name: 'Imp', skip: 'off-imp' });
-  assert.ok(rest.length <= 6 && rest.every(h => h.row.slug !== 'off-imp'));
+  const rest = index.find(imp.ability, { name: 'Imp' });
+  assert.ok(rest.length <= 6);
+  const sliced = await buildAsync(officials.concat(file('characters.json')));
+  assert.deepEqual(sliced.find(imp.ability, { name: 'Imp' }), rest);
   assert.deepEqual(rest.map(h => h.score), rest.map(h => h.score).sort((a, b) => b - a));
 });
 

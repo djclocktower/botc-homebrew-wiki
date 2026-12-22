@@ -135,29 +135,6 @@
 .tag-suggest-btn:disabled { opacity: .6; cursor: default; }
 .tag-suggest-note { font-family: 'Libre Franklin',sans-serif; font-size: .78rem; font-style: italic; color: var(--fg-6b5640); }
 
-/* "Find similar characters" under an ability box (ability-match.js). */
-.am-open {
-  font: inherit; font-size: .78rem; color: var(--fg-2f6fb8); background: none; border: 0; padding: 0;
-  margin-left: 14px; line-height: normal; border-bottom: 1px solid var(--bd-2f6fb8-a35); border-radius: 0; cursor: pointer;
-}
-.am-open:hover { color: var(--maroon); border-bottom-color: var(--maroon-bd); }
-.gf-meter + .am-open { margin: 14px 0 0; }
-.am-out { clear: both; margin-top: 10px; border: 1px solid var(--bd-d9cba6); background: var(--bg-fffdf8); }
-.am-out[hidden] { display: none; }
-.am-row { display: flex; gap: 10px; padding: 9px 11px; color: var(--ink); text-decoration: none; }
-.am-row + .am-row { border-top: 1px solid var(--bd-d9cba6); }
-.am-row:hover, .am-row:focus-visible { background: var(--bg-efe7d3); }
-.am-ico { width: 44px; height: 44px; object-fit: contain; flex: none; }
-.am-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.am-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--maroon); }
-.am-tag {
-  font-family: 'Roboto',sans-serif; font-weight: 600; font-size: .7rem;
-  color: var(--fg-f3ead4); background: var(--maroon-bg); padding: 1px 7px;
-}
-.am-meta { display: block; font-size: .78rem; color: var(--fg-6b5640); }
-.am-ability { display: block; margin-top: 2px; font-size: .88rem; line-height: 1.4; }
-.am-note { margin: 0; padding: 10px 11px; font-size: .88rem; color: var(--fg-6b5640); }
-
 /* ─── The formatting callout in the two character editors ────────
    create.html and edit.html are the same form, so this is written once here
    rather than into each page's own <style> — the same reasoning as the tag

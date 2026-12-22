@@ -1,6 +1,6 @@
-/* "Find similar characters": which characters already do what this ability
-   does. Mounted beside the ability box in create.html, edit.html (the same
-   form) and Grimoire Forge; the matching is here once for all three.
+/* "Similar Characters" on Grimoire Forge: which characters already do what
+   this ability does. The page keeps the panel; the matching and the list are
+   here.
 
    Search needs every word typed to be on the page, so it cannot answer this:
    the same idea is written as "dies", "is killed" and "choose a player to
@@ -10,9 +10,8 @@
    bags (0 = nothing shared, 1 = the same).
 
    It runs in the browser over the grid feed and the official roster, fetched
-   on the first press. The feed is published pages only, so a draft is never
-   shown to anybody. Nothing here blocks a save: two characters may do the
-   same thing.
+   once there is an ability to compare. The feed is published pages only, so a
+   draft is never shown to anybody.
 
    The engine half (build, find) has no DOM and runs in Node for the tests. */
 (function () {
@@ -84,15 +83,35 @@
   }
 
   /* rows: feed rows ({slug, name, ability, ...}); anything without an
-     ability is left out. */
+     ability is left out. buildAsync() is the same work a few milliseconds at a
+     time: the panel builds while somebody is typing. */
   function build(rows) {
-    var df = new Map();
-    var docs = (rows || []).filter(function (r) { return r && r.ability; }).map(function (r) {
-      var d = read(r.ability, r.name);
-      d.row = r;
-      d.bag.forEach(function (_, k) { df.set(k, (df.get(k) || 0) + 1); });
-      return d;
+    var s = steps(rows), r;
+    do { r = s.next(); } while (!r.done);
+    return r.value;
+  }
+  function buildAsync(rows) {
+    var s = steps(rows);
+    return new Promise(function (resolve, reject) {
+      (function go() {
+        try {
+          var end = Date.now() + 8, r;
+          do { r = s.next(); } while (!r.done && Date.now() < end);
+          if (r.done) resolve(r.value); else setTimeout(go, 0);
+        } catch (e) { reject(e); }
+      })();
     });
+  }
+  function* steps(rows) {
+    var df = new Map(), docs = [], i, d;
+    rows = (rows || []).filter(function (r) { return r && r.ability; });
+    for (i = 0; i < rows.length; i++) {
+      d = read(rows[i].ability, rows[i].name);
+      d.row = rows[i];
+      d.bag.forEach(function (_, k) { df.set(k, (df.get(k) || 0) + 1); });
+      docs.push(d);
+      if (i % 25 === 24) yield;
+    }
     function rare(k) { return Math.sqrt(Math.log(1 + docs.length / (1 + (df.get(k) || 0)))); }
     function weigh(d) {
       var sum = 0;
@@ -100,11 +119,14 @@
       d.size = Math.sqrt(sum) || 1;
       return d;
     }
-    docs.forEach(weigh);
+    for (i = 0; i < docs.length; i++) {
+      weigh(docs[i]);
+      if (i % 25 === 24) yield;
+    }
     return {
       size: docs.length,
       /* The closest characters, best first: [{row, score, same}]. opts.name is
-         the name being written, opts.skip the identity being edited. */
+         the name being written. */
       find: function (ability, opts) {
         opts = opts || {};
         var q = read(ability, opts.name);
@@ -115,7 +137,6 @@
         if (!q.bag.size) return [];
         var out = [];
         docs.forEach(function (d) {
-          if (opts.skip && d.row.slug === opts.skip) return;
           var dot = 0;
           q.bag.forEach(function (w, k) { var v = d.bag.get(k); if (v) dot += w * v; });
           var same = d.key === q.key, score = same ? 1 : dot / (q.size * d.size);
@@ -126,7 +147,7 @@
     };
   }
 
-  /* ---- the button and its list ---- */
+  /* ---- the panel ---- */
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -139,32 +160,27 @@
         window.BotcData.json('characters.json?fields=grid'), window.BotcData.officials(),
         window.BotcData.script('char-filters.js')
       ]).then(function (r) {
-        // Officials first: on a tie, the one everybody knows leads.
-        var index = build(r[1].concat(r[0]));
         // officials() answers [] when it could not load. Usable, not kept.
         if (!r[1].length) indexP = null;
-        return index;
+        // Officials first: on a tie, the one everybody knows leads.
+        return buildAsync(r[1].concat(r[0]));
       }).catch(function (e) { indexP = null; throw e; });
     }
     return indexP;
   }
 
-  /* opts: input (the ability box), button, out (an empty element the list is
-     drawn in), name (the name box), team (its <select>, read for the labels),
-     skip() (the identity of the page being edited).
-     Returns {refresh}, for a page that writes to the box itself. */
+  /* opts: input (the ability box), out (the panel's box, holding what it says
+     while there is no ability), name (the name box), team (its <select>, read
+     for the labels). Returns {refresh}, called after every change to the
+     ability. Nothing is fetched until there is an ability to compare. */
   function mount(opts) {
-    var btn = opts.button, out = opts.out, timer = null, turn = 0, drawn = null;
-    var label = btn.textContent;
-    out.hidden = true;
-    out.setAttribute('aria-live', 'polite');
-    btn.setAttribute('aria-expanded', 'false');
+    var out = opts.out, timer = null, turn = 0, empty = out.innerHTML, drawn = empty;
 
     function team(v) {
       var o = Array.prototype.filter.call(opts.team.options, function (x) { return x.value === v; })[0];
       return o ? o.text : v;
     }
-    // New tab: the form behind this has unsaved work in it.
+    // New tab: the ability being written stays where it is.
     function row(hit) {
       var c = hit.row, tag = hit.same ? 'Same ability' : hit.score >= CLOSE ? 'Very close' : '';
       return '<a class="am-row" href="' + esc(c.page || 'c/' + c.slug) + '" target="_blank" rel="noopener">' +
@@ -179,37 +195,28 @@
     // Drawn only when it changed: a redraw while somebody types ends Chrome's
     // undo step (see "Never rewrite page markup on every keystroke").
     function draw(html) { if (html !== drawn) { drawn = html; out.innerHTML = html; } }
-    function note(text) { draw('<p class="am-note">' + text + '</p>'); }
+    function note(text) { draw('<p class="gf-hint" style="margin:0">' + text + '</p>'); }
     function show() {
-      clearTimeout(timer);
-      var mine = ++turn;
-      if (!opts.input.value.trim()) return note('Write the ability first.');
-      if (drawn === null) note('Looking\u2026');
+      var mine = ++turn, text = opts.input.value;
+      if (!text.trim()) return draw(empty);
+      if (drawn === empty) note('Looking\u2026');
       load().then(function (index) {
-        if (mine !== turn || out.hidden) return;
-        var hits = index.find(opts.input.value, { name: opts.name.value, skip: opts.skip ? opts.skip() : '' });
+        if (mine !== turn) return;
+        var hits = index.find(text, { name: opts.name.value });
         if (hits.length) draw(hits.map(row).join('')); else note('Nothing similar found.');
       }).catch(function () {
-        if (mine === turn) note('Could not load the characters. Try again.');
+        if (mine === turn) note('Could not load the characters.');
       });
     }
     function refresh() {
-      if (out.hidden) return;
       clearTimeout(timer);
-      timer = setTimeout(show, 600);
+      timer = setTimeout(show, 300);
     }
-    btn.addEventListener('click', function () {
-      out.hidden = !out.hidden;
-      btn.setAttribute('aria-expanded', String(!out.hidden));
-      btn.textContent = out.hidden ? label : 'Hide similar characters';
-      if (!out.hidden) { drawn = null; show(); }
-    });
-    opts.input.addEventListener('input', refresh);
     opts.name.addEventListener('input', refresh);
     return { refresh: refresh };
   }
 
-  var api = { build: build, mount: mount, CLOSE: CLOSE };
+  var api = { build: build, buildAsync: buildAsync, mount: mount, CLOSE: CLOSE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AbilityMatch = api;
 })();
