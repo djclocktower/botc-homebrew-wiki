@@ -39,8 +39,11 @@
  *   POST /api/admin/creator-mark -> assign/move/clear an account's mark
  *   GET  /api/account/badges  -> badges you were given, hidden ones included
  *   POST /api/account/badges  -> show or hide one on your profile ({id, hidden})
+ *   POST /api/badge-event     -> something only the browser sees, counted
+ *                                 towards an automatic badge ({badge})
  *   GET/POST /api/admin/badges -> the badges, who has them; award, remove,
- *                                 add, edit and delete them (see "badges")
+ *                                 add, edit, delete, or hand out the
+ *                                 automatic ones now (see "badges")
  *   GET/POST /api/admin/banned-marks -> symbols nobody may hold as a mark
  *                                   ({username, glyph?, show?, move?})
  *   POST /api/account/password-> change (or set) password
@@ -408,6 +411,7 @@ function loadBloodstar() {
 }
 import { homeData } from './home-data.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
+import { AUTO_BADGES, BADGE_ART_V, BADGE_LEVELS, autoBadge, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
 import { LIST_PAGES, serveListPage } from './list-pages.js';
@@ -7504,19 +7508,19 @@ async function cachedCreatorsBody(env, ctx, flags = {}) {
 }
 
 // ---- badges ----
-// What an admin gives a member, shown on their profile. A badge has three
-// pictures, one per level, and an account holds it once: a new level replaces
-// the old one. Accounts only, since a credited name with no login can neither
-// be told about it nor hide it. Pictures are committed files or R2 objects
-// under badges/, always at a key of their own, so ?v=1 can be cached for good.
-const BADGE_LEVELS = ['bronze', 'silver', 'gold'];   // stored as 1, 2, 3
-const BADGE_SEED = ['Storyteller', 'Artist', 'Contributor', 'Founder', 'Playtester'];
+// What a member earns, or an admin gives them, shown on their profile. A
+// badge has a picture per level (one badge may have fewer than three) and an
+// account holds it once: a new level replaces the old one. Accounts only,
+// since a credited name with no login can neither be told about it nor hide
+// it. Pictures are committed files or R2 objects under badges/, always at a
+// key of their own, so a versioned address can be cached for good. What the
+// automatic ones take is worker/badges.js.
 const BADGE_NAME_MAX = 40, BADGE_TEXT_MAX = 140, BADGE_SIDE_MAX = 1024, BADGE_BYTES = 400 * 1024;
 const BADGE_OWN_KEY_RE = /^badges\/[0-9a-f]{20}-/;    // uploaded, not committed
 let _badgesReady = false;
 async function ensureBadgeTables(env) {
   if (_badgesReady) return;
-  if (await schemaHas(env, { tables: { badges: ['gold'], badge_awards: ['hidden'] } })) { _badgesReady = true; return; }
+  if (await schemaHas(env, { tables: { badges: ['gold'], badge_awards: ['hidden'], badge_counts: [] } })) { _badgesReady = true; return; }
   const unseeded = "WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='badges_seeded')";
   // One batch, so the first set goes in once and a deleted badge stays deleted.
   await env.DB.batch([
@@ -7525,11 +7529,12 @@ async function ensureBadgeTables(env) {
          id         TEXT PRIMARY KEY,
          name       TEXT NOT NULL,
          about      TEXT NOT NULL DEFAULT '',
-         bronze     TEXT NOT NULL,
-         silver     TEXT NOT NULL,
-         gold       TEXT NOT NULL,
+         bronze     TEXT NOT NULL DEFAULT '',
+         silver     TEXT NOT NULL DEFAULT '',
+         gold       TEXT NOT NULL DEFAULT '',
          created_at TEXT NOT NULL DEFAULT (datetime('now'))
        )`),
+    // level 0: an automatic badge an admin took away, so it is not given back.
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS badge_awards (
          user_id    INTEGER NOT NULL,
@@ -7540,16 +7545,23 @@ async function ensureBadgeTables(env) {
          awarded_at TEXT NOT NULL DEFAULT (datetime('now')),
          PRIMARY KEY (user_id, badge_id)
        )`),
-    ...BADGE_SEED.map(name => {
-      const id = name.toLowerCase();
-      return env.DB.prepare(`INSERT OR IGNORE INTO badges (id, name, bronze, silver, gold) SELECT ?, ?, ?, ?, ? ${unseeded}`)
-        .bind(id, name, ...BADGE_LEVELS.map(l => 'badges/' + id + '-' + l + '.webp'));
-    }),
+    // What only the reader's browser can see happen (/api/badge-event).
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS badge_counts (
+         user_id  INTEGER NOT NULL,
+         badge_id TEXT NOT NULL,
+         n        INTEGER NOT NULL DEFAULT 0,
+         PRIMARY KEY (user_id, badge_id)
+       )`),
+    ...AUTO_BADGES.map(b => env.DB.prepare(`INSERT OR IGNORE INTO badges (id, name, bronze, silver, gold) SELECT ?, ?, ?, ?, ? ${unseeded}`)
+      .bind(b.id, b.name, ...BADGE_LEVELS.map(l => (b.steps[l] ? 'badges/' + b.id + '-' + l + '.webp' : '')))),
     env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('badges_seeded', '1')")
   ]);
   _badgesReady = true;
 }
-const badgeImage = key => '/assets/' + key + '?v=1';
+const badgeImage = key => '/assets/' + key + '?v=' + (BADGE_OWN_KEY_RE.test(key) ? 1 : BADGE_ART_V);
+// The condition a badge was met by, unless an admin wrote a description.
+const badgeAbout = (row, level) => row.about || ((autoBadge(row.id) || {}).text || {})[level] || '';
 // An account's badges, gold first. `own` adds the ones it hides.
 async function badgesOf(env, userId, own) {
   let rows;
@@ -7557,46 +7569,130 @@ async function badgesOf(env, userId, own) {
     rows = (await env.DB.prepare(
       `SELECT b.id, b.name, b.about, b.bronze, b.silver, b.gold, a.level, a.reason, a.hidden, a.awarded_at
          FROM badge_awards a JOIN badges b ON b.id = a.badge_id
-        WHERE a.user_id=? ${own ? '' : 'AND a.hidden=0'}
-        ORDER BY a.level DESC, a.awarded_at, b.id`
+        WHERE a.user_id=? AND a.level>0 ${own ? '' : 'AND a.hidden=0'}
+        ORDER BY a.level DESC, a.awarded_at, b.rowid`
     ).bind(userId).all()).results || [];
   } catch (e) { if (isMissingSchema(e)) return []; throw e; }
-  return rows.map(r => {
-    const level = BADGE_LEVELS[r.level - 1] || BADGE_LEVELS[0];
-    const out = { id: r.id, name: r.name, about: r.about, level, reason: r.reason, at: r.awarded_at, image: badgeImage(r[level]) };
+  return rows.filter(r => r[BADGE_LEVELS[r.level - 1]]).map(r => {
+    const level = BADGE_LEVELS[r.level - 1];
+    const out = { id: r.id, name: r.name, about: badgeAbout(r, level), level, reason: r.reason, at: r.awarded_at, image: badgeImage(r[level]) };
     if (own) out.hidden = !!r.hidden;
     return out;
   });
 }
 async function badgeAdminList(env) {
-  const [badges, awards] = await Promise.all([
+  const [badges, awards, launched] = await Promise.all([
     env.DB.prepare('SELECT * FROM badges ORDER BY created_at, rowid').all(),
     env.DB.prepare(
-      `SELECT u.username, u.display_name, a.badge_id, a.level, a.reason, a.hidden, a.awarded_at
-         FROM badge_awards a JOIN users u ON u.id = a.user_id ORDER BY a.awarded_at DESC, a.rowid DESC`).all()
+      `SELECT u.username, a.badge_id, a.level, a.reason, a.hidden, a.awarded_at
+         FROM badge_awards a JOIN users u ON u.id = a.user_id WHERE a.level>0 ORDER BY a.awarded_at DESC, a.rowid DESC`).all(),
+    badgesLaunched(env)
   ]);
   return {
+    launched,
     badges: (badges.results || []).map(b => ({
-      id: b.id, name: b.name, about: b.about,
-      images: Object.fromEntries(BADGE_LEVELS.map(l => [l, badgeImage(b[l])]))
+      id: b.id, name: b.name, about: b.about, auto: !!autoBadge(b.id),
+      images: Object.fromEntries(BADGE_LEVELS.filter(l => b[l]).map(l => [l, badgeImage(b[l])]))
     })),
     awards: (awards.results || []).map(a => ({
-      username: a.username, displayName: a.display_name || a.username, badge: a.badge_id,
+      username: a.username, badge: a.badge_id,
       level: BADGE_LEVELS[a.level - 1], reason: a.reason, hidden: !!a.hidden, at: a.awarded_at
     }))
   };
 }
 // Told in their wiki inbox, the way a comment is. Not on a block list's say:
 // this is the wiki speaking, not the admin.
-async function notifyBadge(env, sess, u, text) {
-  if (Number(u.id) === Number(sess.userId)) return false;
+async function notifyBadge(env, fromId, userId, text) {
+  if (fromId == null || Number(userId) === Number(fromId)) return false;
   try {
     await ensureDmTables(env);
     await env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)')
-      .bind(sess.userId, u.id, text).run();
+      .bind(fromId, userId, text).run();
     return true;
   } catch { return false; /* the badge is given either way */ }
 }
+async function badgesLaunched(env) {
+  return !!(await env.DB.prepare("SELECT 1 AS x FROM settings WHERE key='badges_launched'").first());
+}
+// A script with colours, fonts, a background or CSS of its own.
+function isFancyScript(theme, slug) {
+  const t = PageRender.sanitizeTheme(theme, 'scripts/' + slug);
+  return !!t && (PageRender.ownsColours(t) || ['font', 'bodyFont', 'gFont', 'gBodyFont', 'background'].some(k => t[k]));
+}
+/* Give everybody (or one account) the automatic badges they have earned.
+   A level only ever goes up, and one an admin took away stays away. Until the
+   first pass over everybody has finished nobody is messaged: that pass hands
+   out years of badges at once. `dryRun` only counts. */
+async function awardBadges(env, { userId = null, only = null, dryRun = false } = {}) {
+  await ensureBadgeTables(env);
+  const [rows, held, users, launched] = await Promise.all([
+    env.DB.prepare('SELECT id, name, bronze, silver, gold FROM badges').all(),
+    env.DB.prepare('SELECT user_id, badge_id, level FROM badge_awards' + (userId == null ? '' : ' WHERE user_id=?')).bind(...(userId == null ? [] : [userId])).all(),
+    env.DB.prepare('SELECT * FROM users' + (userId == null ? '' : ' WHERE id=?')).bind(...(userId == null ? [] : [userId])).all(),
+    badgesLaunched(env)
+  ]);
+  const badges = (rows.results || []).filter(b => autoBadge(b.id));
+  const has = new Map((held.results || []).map(h => [h.user_id + ' ' + h.badge_id, h.level]));
+  const people = new Map((users.results || []).filter(u => !u.banned).map(u => [Number(u.id), u]));
+  // One account with nothing left to earn here is not worth counting.
+  const top = b => BADGE_LEVELS.reduce((n, l, i) => (b[l] ? i + 1 : n), 0);
+  const open = badges.filter(b => (!only || only.includes(b.id)) &&
+    (userId == null || !(has.has(userId + ' ' + b.id) && (has.get(userId + ' ' + b.id) === 0 || has.get(userId + ' ' + b.id) >= top(b)))));
+  const given = [];
+  if (open.length) {
+    const counts = await countBadges(env, {
+      parseData, isFancy: isFancyScript, isCurata: Classify.isCurata, isPartial: Classify.isPartial,
+      lendCurata: chars => applyCollectionCurata(env, chars)
+    }, { userId, only: open.map(b => b.id) });
+    for (const [id, n] of counts) {
+      if (!people.has(id)) continue;
+      for (const b of open) {
+        let level = levelFor(autoBadge(b.id), n[b.id] || 0);
+        while (level && !b[BADGE_LEVELS[level - 1]]) level--;   // no picture for it
+        const cur = has.get(id + ' ' + b.id);
+        if (level && cur !== 0 && level > (cur || 0)) given.push({ id, badge: b, level });
+      }
+    }
+  }
+  const tally = {};
+  for (const g of given) {
+    const t = tally[g.badge.id] = tally[g.badge.id] || { name: g.badge.name, bronze: 0, silver: 0, gold: 0 };
+    t[BADGE_LEVELS[g.level - 1]]++;
+  }
+  const summary = { given: given.length, people: new Set(given.map(g => g.id)).size, tally: Object.values(tally), launched };
+  if (dryRun) return summary;
+  const earned = new Map();
+  for (let i = 0; i < given.length; i += 50) {
+    const part = given.slice(i, i + 50);
+    const res = await env.DB.batch(part.map(g => env.DB.prepare(
+      `INSERT INTO badge_awards (user_id, badge_id, level) VALUES (?,?,?)
+       ON CONFLICT(user_id, badge_id) DO UPDATE SET level=excluded.level, awarded_at=excluded.awarded_at
+         WHERE badge_awards.level>0 AND badge_awards.level<excluded.level`).bind(g.id, g.badge.id, g.level)));
+    // Two saves at once: only the one that wrote it says so.
+    part.forEach((g, k) => { if (res[k].meta.changes) earned.set(g.id, (earned.get(g.id) || []).concat(g)); });
+  }
+  if (earned.size) await bumpContentVersion(env, 'badge');
+  if (launched && earned.size) {
+    const from = await env.DB.prepare('SELECT id FROM users WHERE is_admin=1 ORDER BY id LIMIT 1').first();
+    for (const [id, list] of earned) {
+      const names = list.map(g => g.badge.name + (Object.values(autoBadge(g.badge.id).steps).length > 1 ? ' (' + BADGE_LEVELS[g.level - 1] + ')' : ''));
+      await notifyBadge(env, from && from.id, id, 'You earned ' + (names.length === 1 ? 'the ' + names[0] + ' badge.' : names.length + ' badges: ' + names.join(', ') + '.') +
+        '\n\nSee ' + (names.length === 1 ? 'it' : 'them') + ' on your profile: ' + canonicalOrigin(env) + '/u/' + encodeURIComponent(people.get(id).username));
+    }
+  }
+  if (userId == null && !launched) {
+    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('badges_launched', datetime('now'))").run();
+  }
+  return summary;
+}
+// After a save: has this account just earned something? The nightly pass picks
+// up whatever this does not see (a collection made Curata, a bulk action).
+function checkBadges(env, ctx, userId, only) {
+  if (userId == null) return;
+  ctx.waitUntil(awardBadges(env, { userId, only }).catch(e => console.error('badges', (e && e.message) || e)));
+}
+const PAGE_BADGES = ['almanac', 'curata', 'matchmaker', 'editor', 'helping-hand'];
+const SCRIPT_BADGES = ['scriptwriter', 'showman', 'editor', 'helping-hand'];
 
 // ---- creator marks ----
 // A member's own symbol, drawn beside their name (assets/creators.js says how
@@ -14925,6 +15021,7 @@ const app = {
         await run('DELETE FROM fav_lists WHERE user_id=?', id).catch(() => {});
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM badge_awards WHERE user_id=?', id);
+        await run('DELETE FROM badge_counts WHERE user_id=?', id);
         await run('DELETE FROM dm_blocks WHERE user_id=? OR blocked_id=?', id, id);
         // An admin link from a creator name to this handle would hand those
         // pages to whoever registers the name next.
@@ -15057,6 +15154,22 @@ const app = {
         return jsonResponse({ ok: true, avatarUrl });
       }
 
+      // ---- something only the browser sees, counted towards a badge ----
+      // Body: {badge}. `done` tells the page it need not report it again.
+      if (path === '/api/badge-event') {
+        const b = await request.json().catch(() => ({}));
+        const def = AUTO_BADGES.find(x => x.event && x.id === b.badge);
+        if (!def) return jsonResponse({ error: 'Unknown badge.' }, { status: 400 });
+        if (await rateLimited(env, request, 'badge-event', 200, 3600, { sess })) return tooManyResponse('Too many.', 3600);
+        await ensureBadgeTables(env);
+        const row = await env.DB.prepare(
+          `INSERT INTO badge_counts (user_id, badge_id, n) VALUES (?,?,1)
+           ON CONFLICT(user_id, badge_id) DO UPDATE SET n=n+1 RETURNING n`).bind(sess.userId, def.id).first();
+        const done = row.n >= Math.max(...Object.values(def.steps));
+        if (levelFor(def, row.n)) checkBadges(env, ctx, sess.userId, [def.id]);
+        return jsonResponse({ ok: true, done });
+      }
+
       // ---- show or hide one of your badges ----
       if (path === '/api/account/badges') {
         if (await rateLimited(env, request, 'badge', 60, 3600, { sess })) {
@@ -15064,7 +15177,7 @@ const app = {
         }
         const b = await request.json().catch(() => ({}));
         await ensureBadgeTables(env);
-        const done = await env.DB.prepare('UPDATE badge_awards SET hidden=? WHERE user_id=? AND badge_id=?')
+        const done = await env.DB.prepare('UPDATE badge_awards SET hidden=? WHERE user_id=? AND badge_id=? AND level>0')
           .bind(b.hidden ? 1 : 0, sess.userId, String(b.id || '')).run();
         if (!done.meta.changes) return jsonResponse({ error: 'You do not have that badge.' }, { status: 404 });
         await bumpContentVersion(env, 'badge');   // the profile is cached
@@ -16093,6 +16206,7 @@ const app = {
         ).bind(type, target.slug, sess.userId, body, parentId, packAttachments(images)).run();
         await logActivity(env, sess, parentId ? 'comment-reply' : 'comment',
           type, target.slug, body.slice(0, 60));
+        checkBadges(env, ctx, sess.userId, ['chatterbox']);
         // Tell the page's owner (and whoever is being replied to) about it.
         // An image-only comment quotes as the picture count, or the
         // notification would arrive as an empty pair of quotation marks.
@@ -16501,6 +16615,7 @@ const app = {
         const { address, movedFrom } = await refreshCharAddress(
           env, c.slug, c, existing ? existing.owner_id : sess.userId, existing);
         await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name);
+        checkBadges(env, ctx, sess.userId, PAGE_BADGES);
         if (tagLog) ctx.waitUntil(recordTagFeedback(env, sess, c.slug, tagLog, splitTags(c.tags)).catch(e => console.error('tag-feedback', e)));
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -16798,6 +16913,7 @@ const app = {
           `UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?`
         ).bind(JSON.stringify(d), row.slug).run();
         await logActivity(env, sess, 'update', 'character', row.slug, row.name);
+        checkBadges(env, ctx, sess.userId, PAGE_BADGES);
         return jsonResponse({ ok: true, slug: row.slug, jinxes: d.jinxes || [] });
       }
 
@@ -16935,6 +17051,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'collections', pkSlug);
         const urlDone = await commitCustomUrl(env, 'collection', pkSlug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName);
+        checkBadges(env, ctx, sess.userId, ['editor', 'helping-hand']);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing.owner_id, type: 'collection', slug: pkSlug,
@@ -17062,6 +17179,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'scripts', s.slug);
         const urlDone = await commitCustomUrl(env, 'script', s.slug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug);
+        checkBadges(env, ctx, sess.userId, SCRIPT_BADGES);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing.owner_id, type: 'script', slug: s.slug,
@@ -17237,6 +17355,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'pages', slug);
         const urlDone = await commitCustomUrl(env, 'wikipage', slug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'wikipage', slug, title);
+        checkBadges(env, ctx, sess.userId, ['editor']);
         if (access !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing ? existing.owner_id : parent.ownerId,
@@ -17300,6 +17419,7 @@ const app = {
         }
         if (row.status === 'draft' && status === 'published') await markNewlyLive(env, t.table, row.slug);
         await logActivity(env, sess, status === 'published' ? 'publish' : 'unpublish', type, row.slug, row.name);
+        if (status === 'published') checkBadges(env, ctx, row.owner_id, type === 'script' ? SCRIPT_BADGES : PAGE_BADGES);
         return jsonResponse({ ok: true, slug: row.slug, status });
       }
 
@@ -17511,8 +17631,10 @@ const app = {
       //                                   again only changes the reason
       //   {action: 'remove', username, badge}
       //   {action: 'save', id?, name, about, images: {bronze, silver, gold}}
-      //                                   a new badge needs all three
+      //                                   a picture per level it has
       //   {action: 'delete', id}          takes it off everybody
+      //   {action: 'sweep', dryRun}       the automatic ones, for everybody
+      //                                   now rather than tonight
       // Every answer carries the fresh lists.
       if (path === '/api/admin/badges') {
         const b = await request.json().catch(() => ({}));
@@ -17520,6 +17642,12 @@ const app = {
         await ensureBadgeTables(env);
         const done = async extra => jsonResponse({ ok: true, ...extra, ...(await badgeAdminList(env)) });
         const line = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+        if (action === 'sweep') {
+          const res = await awardBadges(env, { dryRun: b.dryRun !== false });
+          if (b.dryRun !== false) return jsonResponse({ ok: true, dryRun: true, ...res });
+          await logActivity(env, sess, 'badge-sweep', 'wiki', null, res.given + ' given');
+          return done({ given: res.given, people: res.people });
+        }
         const id = String((action === 'award' || action === 'remove' ? b.badge : b.id) || '');
         const badge = id ? await env.DB.prepare('SELECT * FROM badges WHERE id=?').bind(id).first() : null;
         if (!badge && (id || action !== 'save')) return jsonResponse({ error: 'That badge is not on the list any more.' }, { status: 404 });
@@ -17527,16 +17655,17 @@ const app = {
         if (action === 'award' || action === 'remove') {
           const u = await selectUserByName(env, 'id, username', String(b.username || ''));
           if (!u) return jsonResponse({ error: 'No such user.' }, { status: 404 });
-          const had = await env.DB.prepare('SELECT level, hidden FROM badge_awards WHERE user_id=? AND badge_id=?').bind(u.id, id).first();
+          const had = await env.DB.prepare('SELECT level, hidden FROM badge_awards WHERE user_id=? AND badge_id=? AND level>0').bind(u.id, id).first();
           if (action === 'remove') {
             if (!had) return done({ removed: false });
-            await env.DB.prepare('DELETE FROM badge_awards WHERE user_id=? AND badge_id=?').bind(u.id, id).run();
+            await env.DB.prepare(autoBadge(id) ? 'UPDATE badge_awards SET level=0 WHERE user_id=? AND badge_id=?'
+              : 'DELETE FROM badge_awards WHERE user_id=? AND badge_id=?').bind(u.id, id).run();
             await bumpContentVersion(env, 'badge');
             await logActivity(env, sess, 'badge-remove', 'user', u.username, badge.name);
             return done({ removed: true });
           }
           const level = BADGE_LEVELS.indexOf(String(b.level || '')) + 1;
-          if (!level) return jsonResponse({ error: 'Pick bronze, silver or gold.' }, { status: 400 });
+          if (!level || !badge[BADGE_LEVELS[level - 1]]) return jsonResponse({ error: 'That badge has no such level.' }, { status: 400 });
           const reason = line(b.reason);
           if (reason.length > BADGE_TEXT_MAX) return jsonResponse({ error: 'The reason is too long (' + BADGE_TEXT_MAX + ' characters at most).' }, { status: 400 });
           await env.DB.prepare(
@@ -17549,7 +17678,7 @@ const app = {
           await logActivity(env, sess, 'badge-award', 'user', u.username, badge.name + ' (' + word + ')');
           let notified = false;
           if (!had || level > had.level) {
-            notified = await notifyBadge(env, sess, u,
+            notified = await notifyBadge(env, sess.userId, u.id,
               (had ? 'Your ' + badge.name + ' badge is now ' + word + '.' : 'You were given the ' + badge.name + ' badge (' + word + ').') +
               (reason ? '\n\n\u201c' + reason + '\u201d' : '') +
               (had && had.hidden ? '' : '\n\nSee it on your profile: ' + url.origin + '/u/' + encodeURIComponent(u.username)));
@@ -17582,10 +17711,7 @@ const app = {
           // Every picture is checked before any is stored.
           const images = {};
           for (const l of BADGE_LEVELS) {
-            if (!files[l]) {
-              if (!badge) return jsonResponse({ error: 'Pick the ' + l + ' picture.' }, { status: 400 });
-              continue;
-            }
+            if (!files[l]) continue;
             const img = starlitImage(files[l], ['image/png', 'image/webp'], BADGE_BYTES);
             if (img.error) return jsonResponse({ error: img.error }, { status: 400 });
             const dims = imageDims(img.bytes);
@@ -17594,8 +17720,9 @@ const app = {
             }
             images[l] = img;
           }
+          if (!badge && !Object.keys(images).length) return jsonResponse({ error: 'Pick a picture.' }, { status: 400 });
           if (Object.keys(images).length && !env.ART) return jsonResponse({ error: 'Image storage is not available.' }, { status: 503 });
-          const row = { bronze: badge && badge.bronze, silver: badge && badge.silver, gold: badge && badge.gold };
+          const row = Object.fromEntries(BADGE_LEVELS.map(l => [l, (badge && badge[l]) || '']));
           const old = [];
           for (const [l, img] of Object.entries(images)) {
             const key = 'badges/' + randomToken().slice(0, 20) + '-' + l + '.' + img.ext;
@@ -18556,6 +18683,7 @@ const app = {
         await env.DB.prepare(`UPDATE ${t.table} SET data=?, updated_at=datetime('now') WHERE slug=?`)
           .bind(JSON.stringify(d), row.slug).run();
         await logActivity(env, sess, on ? 'curata' : 'uncurata', type, row.slug, row.name);
+        if (on && type === 'character') checkBadges(env, ctx, row.owner_id, ['curata', 'almanac']);
         return jsonResponse({ ok: true, slug: row.slug, curata: on, optOut });
       }
 
@@ -19998,6 +20126,14 @@ const app = {
         if (r.changed) console.log('[cron] creator mark names refreshed:', r.changed);
       } catch (e) {
         console.error('[cron] creator mark refresh threw:', (e && e.message) || e);
+      }
+
+      // Automatic badges, for everything no save noticed.
+      try {
+        const r = await awardBadges(env);
+        if (r.given) console.log('[cron] badges given:', r.given, 'to', r.people);
+      } catch (e) {
+        console.error('[cron] badges threw:', (e && e.message) || e);
       }
 
       // Retention. page_views(day) is indexed now, so this is a range delete

@@ -247,6 +247,8 @@ worker/bloodstar.js    Reading a Bloodstar project (script.json + almanac.html)
                        DOMParser, so the almanac is scanned rather than parsed.
                        Also reads a pasted script JSON into the same bundle.
                        See "Mass Import" below.
+worker/badges.js       What earns each automatic badge, and the counting. See
+                       "Badges".
 worker/rules.js        The wiki's rules: the defaults, what a save accepts, the
                        list and the /rules page. See "The wiki's rules".
 worker/home-page.js    The server-rendered homepage: tile/card markup and the
@@ -1009,7 +1011,8 @@ assets/
                        are the Classic logo; the Worker answers their
                        addresses with whichever version is in use. See "The
                        wiki logo".
-  badges/              The first five badges' pictures, one per level (480px).
+  badges/              The automatic badges' pictures (480px). Generated:
+                       migration/make-badges.py. See "Badges".
   badges-admin.js      The dashboard's "Badges" card. See "Badges".
   rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
                        rules".
@@ -4345,37 +4348,56 @@ the rules and `markHTML()`, the one way a mark is drawn (a CSS tooltip,
   script tool prints it). A name with the mark already typed in is not given
   it twice.
 
-## Badges (given to people by admins)
+## Badges
 
-Dashboard -> Users -> **Badges**: an admin gives an account a badge at bronze,
-silver or gold, with an optional short reason. Asked for by the owner
-(2026-12), who chose accounts only (never a credited name with no login) and
-that a member may hide one.
+Dashboard -> Users -> **Badges**. A badge has a picture per level (bronze,
+silver, gold; one with a single step has gold alone), its condition printed on
+it like a token's ability. Asked for by the owner (2026-12), who chose accounts
+only (never a credited name with no login) and that a member may hide one.
 
-- Two lazy tables. `badges`: id, name, `about`, and one picture key per level
-  in columns named after the levels. `badge_awards`: PK (`user_id`,
-  `badge_id`), `level` 1-3, `reason`, `hidden`. **An account holds a badge
-  once**: another level replaces it, and the same level again only changes the
-  reason.
-- The five it starts with (`BADGE_SEED`) are rows written once, marked by
-  `settings.badges_seeded` so a deleted one stays deleted; their pictures are
-  committed at `assets/badges/{id}-{level}.webp`. Any other picture is in R2 as
+- Lazy tables. `badges`: id, name, `about`, and one picture key per level in
+  columns named after the levels, `''` where it has none. `badge_awards`: PK
+  (`user_id`, `badge_id`), `level` 1-3, `reason`, `hidden`. **An account holds
+  a badge once**: another level replaces it. `badge_counts`: what only the
+  browser can report.
+- **`worker/badges.js` is the automatic ones**: the eleven rules
+  (`AUTO_BADGES`, `steps` per level and the `text` drawn on the picture) and
+  `countBadges()`, one account or everybody. A row in `badges` whose id is
+  listed there is automatic. "Complete" is `Classify` (not Partial); an edit is
+  one page on one day; Helping Hand leaves out pages the member created; Showman
+  is a published script with colours, a font, a background or CSS of its own.
+- **`awardBadges()` gives them.** `checkBadges(env, ctx, userId, ids)` after a
+  save, comment, publish or Curata grant counts only what that could have
+  earned and what is still open; the nightly cron does everybody. A level only
+  goes up, and stays when a page is deleted. **An admin's Remove on an
+  automatic badge stores `level` 0**, so it is not handed back; every read
+  filters `level > 0`.
+- **The first pass over everybody tells nobody** (`settings.badges_launched`
+  marks it done). The dashboard's "Give out the automatic badges" runs it by
+  hand, counts first; otherwise the first night does. After that an earned
+  badge sends the usual `dms` row, from the first admin account.
+- Regular, Nothing Left and Icon Smith come from the reader's browser:
+  `BotcData.badgeEvent(id)` -> `POST /api/badge-event`, signed in only,
+  counted per account, never which pages were read. The browser stops
+  reporting once it is earned.
+- **Changing a condition**: edit `worker/badges.js`, run
+  `python3 migration/make-badges.py` (prints the wording on the art in
+  `migration/badge-art/`, in Dumbledor, which has no apostrophe), raise
+  `BADGE_ART_V`, run the asset build. The pictures are cached for a year.
+- The first set is written once, marked by `settings.badges_seeded`, so a
+  deleted badge stays deleted. A badge an admin adds has its pictures in R2 as
   `badges/{token}-{level}.{ext}`, minted by the Worker and shrunk to 480px in
-  the admin's browser (`assets/badges-admin.js`). A changed picture is a new
-  key, so `?v=1` is safe to cache for a year. Not in `R2_PREFIXES`.
+  the admin's browser (`assets/badges-admin.js`); not in `R2_PREFIXES`.
 - **Profile**: `badgesOf()` rides `/api/user` as `profile.badges`, gold first,
-  hidden ones left out. profile.html draws the row under "Member since"; a tap
-  opens the picture large with its reason and date. No badges, no row.
-- **Telling them**: a first award or a step up sends the usual `dms` row
-  (`notifyBadge()`); a step down, a changed reason or a removal sends nothing.
+  hidden ones left out. A tap opens the picture large. No badges, no row.
 - **Hiding**: "Your Badges" on the account page (`GET/POST
   /api/account/badges`). Moving a hidden badge up leaves it hidden.
 - Every change bumps the `badge` cache scope, which no feed depends on; only
   the anonymous profile copy, keyed on the global counter, rolls.
-- `GET/POST /api/admin/badges`: `award`, `remove`, `save`, `delete`; every
-  answer carries the fresh lists. Awards are in the account backup and go with
-  the account.
-- Left out on purpose: badges beside names in comments, and automatic awards.
+- `GET/POST /api/admin/badges`: `award`, `remove`, `save`, `delete`, `sweep`
+  (a dry run unless `dryRun: false`); every answer carries the fresh lists.
+  Awards are in the account backup and go with the account.
+- Left out on purpose: badges beside names in comments.
 
 ## The wiki logo (switchable versions)
 

@@ -1,6 +1,6 @@
 /* The "Badges" card on the admin dashboard (Users tab): give a member a badge
    at bronze, silver or gold, see who has what, and keep the list of badges.
-   A badge is three finished pictures, one per level; they are shrunk to SIDE
+   A badge has a finished picture per level it has; they are shrunk to SIDE
    here because the Worker has no image encoder. All through
    /api/admin/badges. The award form's markup is dashboard.html's, so its
    username box gets the page's type-ahead. Browser only; styles are .bdg-*. */
@@ -75,9 +75,13 @@
 
     /* ---- who has what ---- */
     function preview() {
-      var b = badge($('bdg-badge').value), box = $('bdg-preview');
+      var b = badge($('bdg-badge').value), box = $('bdg-preview'), sel = $('bdg-level');
       box.textContent = '';
-      if (b) box.appendChild(picture(b.images[$('bdg-level').value], 96));
+      if (!b) return;
+      // Only the levels this badge has.
+      Array.prototype.forEach.call(sel.options, function (o) { o.hidden = o.disabled = !b.images[o.value]; });
+      if (!b.images[sel.value]) sel.value = LEVELS.filter(function (l) { return b.images[l]; })[0];
+      box.appendChild(picture(b.images[$('bdg-level').value], 96));
     }
     function awardRow(a) {
       var b = badge(a.badge), li = el('li', 'bdg-row');
@@ -92,7 +96,7 @@
       var acts = el('span', 'bdg-acts');
       acts.appendChild(button('Edit', false, function () {
         $('bdg-user').value = a.username; $('bdg-badge').value = a.badge;
-        $('bdg-level').value = a.level; $('bdg-reason').value = a.reason;
+        preview(); $('bdg-level').value = a.level; $('bdg-reason').value = a.reason;
         preview(); $('bdg-user').scrollIntoView({ block: 'center' });
       }));
       acts.appendChild(button('Remove', true, function (btn) {
@@ -108,9 +112,10 @@
     /* ---- the badges themselves ---- */
     function tile(b) {
       var t = el('div', 'bdg-tile'), pics = el('div', 'bdg-pics'), acts = el('div', 'bdg-acts');
-      LEVELS.forEach(function (l) { pics.appendChild(picture(b.images[l], 56)); });
+      LEVELS.filter(function (l) { return b.images[l]; }).forEach(function (l) { pics.appendChild(picture(b.images[l], 56)); });
       t.appendChild(pics);
       t.appendChild(el('div', 'bdg-name', b.name));
+      if (b.auto) t.appendChild(el('div', 'bdg-reason', 'Automatic'));
       if (b.about) t.appendChild(el('div', 'bdg-reason', b.about));
       acts.appendChild(button('Edit', false, function () { edit(b); }));
       acts.appendChild(button('Delete', true, function (btn) {
@@ -131,6 +136,7 @@
       if (badge(was)) sel.value = was;
       $('bdg-award').disabled = !state.badges.length;
       $('bdg-count').textContent = state.awards.length;
+      $('bdg-sweep-row').hidden = state.launched;
       var ul = el('ul', 'feed bdg-list');
       state.awards.forEach(function (a) { ul.appendChild(awardRow(a)); });
       $('bdg-awards').textContent = '';
@@ -180,6 +186,24 @@
       send({ action: 'award', username: user, badge: b.id, level: level, reason: $('bdg-reason').value }, 'bdg-toast', this, function (d) {
         say('bdg-toast', true, '@' + d.username + ' has ' + b.name + ', ' + level + '.' + (d.notified ? ' They were sent a message.' : ''));
         $('bdg-user').value = ''; $('bdg-reason').value = '';
+      });
+    });
+
+    // The first hand-out: who has already earned one. It also runs by itself
+    // overnight, so this row is only there until it has.
+    $('bdg-sweep').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true;
+      api({ action: 'sweep', dryRun: true }).then(function (res) {
+        btn.disabled = false;
+        if (!res.ok) { say('bdg-toast', false, res.body.error || 'Failed.'); return; }
+        var t = res.body.tally.map(function (b) {
+          return b.name + ': ' + LEVELS.filter(function (l) { return b[l]; }).map(function (l) { return b[l] + ' ' + l; }).join(', ');
+        });
+        if (!confirm('Give ' + res.body.given + ' badges to ' + res.body.people + ' people?\n\n' + t.join('\n') + '\n\nNobody is messaged.')) return;
+        send({ action: 'sweep', dryRun: false }, 'bdg-toast', btn, function (d) {
+          say('bdg-toast', true, 'Gave ' + d.given + ' badges to ' + d.people + ' people.');
+        });
       });
     });
 

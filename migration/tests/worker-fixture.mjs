@@ -129,6 +129,8 @@ export async function fixture() {
     // reader's request does.
     request(path, options) { return worker.hooks.app.fetch(new Request('https://botchomebrew.wiki' + path, options), env, ctx); },
     safeRequest(path, options) { return worker.default.fetch(new Request('https://botchomebrew.wiki' + path, options), env, ctx); },
+    // Let what the routes left running (ctx.waitUntil) finish.
+    async settle() { while (background.length) await Promise.allSettled(background.splice(0)); },
     async finish() {
       await Promise.all(background);
       db.close();
