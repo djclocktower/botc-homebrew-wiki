@@ -193,7 +193,7 @@
  *   GET  /u/{username}        -> creator page (serves profile.html)
  *   GET  /author?a={name}     -> same page; 302 to /u/{username} when the name
  *                                belongs to an account
- *   POST /api/admin/creator-alias -> admin: link a creator name to an account
+ *   POST /api/admin/creator-alias -> admin: link a creator name to an account, and hand it the name's unowned pages
  *   GET  /random              -> 302 to a random published character page
  *   GET  /krita/*             -> the Krita web port test page, from R2 krita/ (cross-origin isolated)
  *   GET  /sitemap.xml         -> built live from D1
@@ -5471,6 +5471,30 @@ async function adminUserIds(env, cache) {
   return ids;
 }
 
+/* A set's custom wiki pages (/p/) go with the set on the same terms as its
+   characters: nobody's or an admin's, never a member's. They have to — the
+   set's sharing choice reaches only pages owned by the set's owner
+   (wikiPageAccess), so a new owner handed the set without them could not edit
+   its rules page at all. A collection's pages may name it by PK slug or by
+   kebab id. Returns how many moved. */
+async function claimSetWikiPages(env, type, row, ownerId, admins) {
+  const adminQ = admins.map(() => '?').join(',');
+  try {
+    await ensurePagesTable(env);
+    const keys = [...new Set([row.slug, type === 'collection' ? parseData(row).id : null].filter(Boolean))];
+    const res = await env.DB.prepare(
+      `UPDATE pages SET owner_id=?, updated_at=datetime('now')
+       WHERE parent_type=? AND parent_slug IN (${keys.map(() => '?').join(',')})
+         AND (owner_id IS NULL` + (adminQ ? ` OR owner_id IN (${adminQ})` : '') + `)`
+    ).bind(ownerId, type, ...keys, ...admins).run();
+    return (res && res.meta && res.meta.changes) || 0;
+  } catch (err) {
+    console.log('claimSetWikiPages: failed on ' + type + ' ' + (row && row.slug) +
+      ': ' + ((err && err.message) || err));
+    return 0;
+  }
+}
+
 /* Returns {claimed, held, failed}: how many characters this assignment picked
    up, how many were left with the members who own them, and how many it could
    not read or write at all. */
@@ -5483,24 +5507,7 @@ async function waterfallOwner(env, sess, type, row, ownerId, cache) {
   // the claim falls back to unowned-only — the safe half of the rule.
   const admins = await adminUserIds(env, cache);
   const adminQ = admins.length ? admins.map(() => '?').join(',') : '';
-  /* The set's custom wiki pages (/p/) come along on the same terms: nobody's
-     or an admin's, never a member's. They have to — the set's sharing choice
-     reaches only pages owned by the set's owner (wikiPageAccess), so a new
-     owner handed the set without them could not edit its rules page at all.
-     A collection's pages may name it by PK slug or by kebab id. */
-  try {
-    await ensurePagesTable(env);
-    const keys = [...new Set([row.slug, type === 'collection' ? parseData(row).id : null].filter(Boolean))];
-    const res = await env.DB.prepare(
-      `UPDATE pages SET owner_id=?, updated_at=datetime('now')
-       WHERE parent_type=? AND parent_slug IN (${keys.map(() => '?').join(',')})
-         AND (owner_id IS NULL` + (adminQ ? ` OR owner_id IN (${adminQ})` : '') + `)`
-    ).bind(ownerId, type, ...keys, ...admins).run();
-    out.pages = (res && res.meta && res.meta.changes) || 0;
-  } catch (err) {
-    console.log('waterfallOwner: wiki pages failed on ' + type + ' ' + (row && row.slug) +
-      ': ' + ((err && err.message) || err));
-  }
+  out.pages = await claimSetWikiPages(env, type, row, ownerId, admins);
   const slugs = [...new Set(await rosterCharacterSlugs(env, type, row, cache))].slice(0, OWNER_WATERFALL_MAX);
   if (!slugs.length) return out;
   // Both statements below bind the new owner and every admin id beside the
@@ -5546,6 +5553,95 @@ async function waterfallOwner(env, sess, type, row, ownerId, cache) {
     await logActivity(env, sess, 'assign-owner', 'character', null,
       out.claimed + ' character page' + (out.claimed === 1 ? '' : 's') +
       ' with ' + type + ' ' + row.slug);
+  }
+  return out;
+}
+
+/* Linking a creator NAME to an account (the admin box on the creator page,
+   POST /api/admin/creator-alias) also hands the account the pages credited to
+   it. The alias alone only made the profile LIST them: the first creator
+   linked that way opened all 95 of her characters as a guest, because
+   canEditRow() reads nothing but owner_id.
+
+   The rule is waterfallOwner's: a page with no owner, or an admin's (the bulk
+   import's leftovers), never one an ordinary member owns. Those are counted
+   as `held`. So is an admin's page whose credit also names that admin: a page
+   they wrote with somebody is theirs, not a leftover.
+
+   By credit, not by roster: a collection credited to the name comes across
+   with its wiki pages, its members credited to somebody else do not. A
+   co-credited page goes to the first of its names to be linked. Re-runnable,
+   which is how a name linked before this existed is fixed. Unlinking never
+   moves a page. */
+async function claimCreditedPages(env, sess, name, ownerId) {
+  const out = { characters: 0, scripts: 0, collections: 0, pages: 0, held: 0, failed: 0 };
+  const key = normCreator(name);
+  if (!key || ownerId == null) return out;
+  const owner = Number(ownerId);
+  // Each admin's own names. If they cannot be read, only unowned pages move.
+  const adminNames = new Map();
+  try {
+    const { results } = await env.DB.prepare(
+      'SELECT id, username, display_name, discord_username FROM users WHERE COALESCE(is_admin,0)=1'
+    ).all();
+    for (const u of results || []) {
+      if (Number(u.id) === owner) continue;
+      adminNames.set(Number(u.id), [u.username, u.display_name, u.discord_username]
+        .map(normCreator).filter(n => n && n !== key));
+    }
+  } catch { adminNames.clear(); }
+  const admins = [...adminNames.keys()];
+  const claimable = `(owner_id IS NULL` +
+    (admins.length ? ` OR owner_id IN (${admins.map(() => '?').join(',')})` : '') + `)`;
+  const per = Math.max(1, D1_MAX_BINDS - 1 - admins.length);
+  for (const [table, type, col] of [['characters', 'character', 'creator'],
+    ['scripts', 'script', 'author'], ['collections', 'collection', null]]) {
+    let rows;
+    try {
+      // SQL only narrows; creditHas decides (see creditProbe). A collection's
+      // author is in its JSON, and there are only a few dozen of them.
+      const stmt = col
+        ? env.DB.prepare(`SELECT slug, owner_id, ${col} AS c FROM ${table}
+            WHERE status IS NOT 'deleted' AND ${creditProbeSQL(col)}`).bind(creditProbe(name))
+        : env.DB.prepare(`SELECT slug, owner_id, data FROM ${table} WHERE status IS NOT 'deleted'`);
+      rows = (await stmt.all()).results || [];
+    } catch (err) {
+      out.failed++;
+      console.log('claimCreditedPages: could not read ' + table + ': ' + ((err && err.message) || err));
+      continue;
+    }
+    const take = [];
+    for (const r of rows) {
+      const credit = col ? r.c : parseData(r).author;
+      if (!creditHas(credit, [key])) continue;
+      const oid = r.owner_id == null ? null : Number(r.owner_id);
+      if (oid === owner) continue;
+      if (oid !== null && (!adminNames.has(oid) || creditHas(credit, adminNames.get(oid)))) { out.held++; continue; }
+      take.push(r);
+    }
+    for (let i = 0; i < take.length; i += per) {
+      const chunk = take.slice(i, i + per);
+      try {
+        const res = await env.DB.prepare(
+          `UPDATE ${table} SET owner_id=?, updated_at=datetime('now')
+           WHERE slug IN (${chunk.map(() => '?').join(',')}) AND ${claimable}`
+        ).bind(owner, ...chunk.map(r => r.slug), ...admins).run();
+        out[table] += (res && res.meta && res.meta.changes) || 0;
+      } catch (err) {
+        out.failed += chunk.length;
+        console.log('claimCreditedPages: chunk failed on ' + table + ': ' + ((err && err.message) || err));
+        continue;
+      }
+      if (type !== 'character') {
+        for (const r of chunk) out.pages += await claimSetWikiPages(env, type, r, owner, admins);
+      }
+    }
+  }
+  const total = out.characters + out.scripts + out.collections + out.pages;
+  if (total) {
+    // In FEED_CHANGING_ACTIONS: every permission check reads owner_id.
+    await logActivity(env, sess, 'assign-owner', 'creator', key,
+      total + ' page' + (total === 1 ? '' : 's') + ' credited to ' + name);
   }
   return out;
 }
@@ -17350,6 +17446,9 @@ const app = {
         if (!c.editors || !c.editors.length) delete c.editors;
         // Admin-only flag: keep whatever is stored, ignore the client.
         c.curata = existing ? !!parseData(existing).curata : false;
+        // Declining the mark is a character's choice; on a set a posted one would
+        // be a guest switching the admins' mark off.
+        delete c.curataOptOut;
         // The MegaSupaUltra award is set in D1 by hand; same rule.
         if (existing && parseData(existing).megaAward) c.megaAward = true; else delete c.megaAward;
         // The owner's "this credit isn't mine" tick — see CREDIT_UNLINKED_SQL.
@@ -17480,6 +17579,9 @@ const app = {
         if (!s.editors || !s.editors.length) delete s.editors;
         // Admin-only flag: keep whatever is stored, ignore the client.
         s.curata = existing ? !!parseData(existing).curata : false;
+        // Declining the mark is a character's choice; on a set a posted one would
+        // be a guest switching the admins' mark off.
+        delete s.curataOptOut;
         // The owner's "this credit isn't mine" tick — see CREDIT_UNLINKED_SQL.
         setCreditUnlinked(s, storedScript, perm);
         // A new script never lands on somebody's custom address: the slug
@@ -17994,7 +18096,9 @@ const app = {
       // as deliberately unlinked, {name, clear: true} to go back to deciding by
       // ownership. This is what covers bulk-imported pages, which have no owner
       // and so can never prove who made them. The control lives on the creator
-      // page itself, where you notice the problem.
+      // page itself, where you notice the problem. Linking also hands the
+      // account the name's unowned pages (claimCreditedPages); the other two
+      // branches move nothing.
       if (path === '/api/admin/creator-alias') {
         const b = await request.json().catch(() => ({}));
         const name = String(b.name || '').trim();
@@ -18020,7 +18124,10 @@ const app = {
             'INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
           ).bind(key, u.username).run();
           await logActivity(env, sess, 'update', 'creator', name, u.username);
-          return jsonResponse({ ok: true, username: u.username });
+          // The pages go with the name — see claimCreditedPages. The counts
+          // come back so the creator page can say what actually moved.
+          const claimed = await claimCreditedPages(env, sess, name, u.id);
+          return jsonResponse({ ok: true, username: u.username, claimed });
         }
         // Empty value = "this name has no account", overruling any ownership match.
         await env.DB.prepare(

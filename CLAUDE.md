@@ -2833,6 +2833,7 @@ the bulk tool asks for it — an editor re-fitting a freshly picked file
 wants the answer either way. Adding a future standard means appending the
 one being retired to `LEGACY_FILLS`, or every icon it fitted will read as
 placed and stay where it is.
+
 **Placed by hand has a ceiling: `PLACED_MAX` (0.70).** A 591 square whose
 figure is longer than that is re-fitted however it got there — Icon Forge
 used to save at ~0.90 and every one of those read as "placed", so the bulk
@@ -3123,6 +3124,14 @@ and an account are the same person, and decides it two ways
    unlinked, overruling a wrong ownership match. This is the only way to attach
    bulk-imported pages, which can never prove anything. Set from the admin box
    on the creator page itself (`POST /api/admin/creator-alias`).
+   **Linking a name also hands the account the pages credited to it**
+   (`claimCreditedPages()`), or the profile lists pages its owner can only open
+   as a guest: `canEditRow()` reads nothing but `owner_id`. It takes pages with
+   no owner or an admin's, never a member's (`held`), and leaves an admin's
+   page whose credit also names that admin. By credit, not roster: a collection
+   comes with its wiki pages, not with members credited to somebody else.
+   Re-runnable (Link again), and unlinking moves nothing. The box prints what
+   moved after the reload (`botc_cl_result` in sessionStorage).
 
 A creator page then shows the union of *pages the account owns* and *pages
 credited to any name it has claimed*, so a page counts either way round.
@@ -4853,7 +4862,8 @@ somebody over their objection. Three rules:
   opt-out would only work on pages no collection happened to cover.
 - **It is the OWNER's field**, so `/api/character` treats it exactly as it
   treats `curata`: set from the form only for `perm === 'owner'`, carried
-  forward from the stored row for a public, approved or suggested edit.
+  forward from the stored row for a public, approved or suggested edit. A
+  script or collection has no such control, so its save drops the field.
 - The grant is still stored, so an admin's decision is not lost — and
   `/api/admin/curata` and the dashboard's page list both report the opt-out,
   or an admin who granted the mark and saw nothing change would just re-grant
@@ -5373,6 +5383,8 @@ seeded with whole collections whose characters all arrived unowned.
   because the silent catch above is what hid that bug for as long as it lived:
   a chunk that cannot be written is now counted, logged and reported instead of
   reading as a clean success.
+- **The creator page's "Link" box is the other door**, and claims by CREDIT
+  rather than by roster (`claimCreditedPages()`; see "Creator identity").
 
 ## Frontend conventions
 
