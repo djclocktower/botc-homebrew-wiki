@@ -55,7 +55,12 @@
        gallery's team can replace the line in its Settings. */
     fridgeTitle: 'The Fridge Gallery',
     fridgeDescription: 'The Fridge Gallery is a free to use icon collection by @blubber-nibble.',
-    fridgeIntro: 'The Fridge Gallery is a free to use icon collection by'
+    fridgeIntro: 'The Fridge Gallery is a free to use icon collection by',
+
+    /* The rules on /rules and the homepage (worker/rules.js). The rules
+       themselves are written on the dashboard. {date} is the last change. */
+    rulesUpdated: 'Updated {date}',
+    rulesUnavailable: 'The rules could not be loaded. Please refresh.'
   };
 
   if (typeof window !== 'undefined') window.SystemText = SYSTEM_TEXT;

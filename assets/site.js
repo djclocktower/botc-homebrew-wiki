@@ -262,7 +262,7 @@
     '.sv-night-text', '.sv-credits-list', '.sv-info-author',
     // wiki pages, articles, news
     '.wiki-title', '.wiki-subtitle', '.wiki-meta', '.wiki-body', '.wiki-infobox',
-    '.wiki-pagelink-title', '.wiki-pagelink-blurb', '.news-body', '.news-meta',
+    '.rules-list', '.wiki-pagelink-title', '.wiki-pagelink-blurb', '.news-body', '.news-meta',
     '.news-article-head h1', '.news-card-title', '.news-card-summary',
     // cards, tiles and rows that repeat a page's own words
     '.char-card-name', '.char-card-ability', '.search-result-name',

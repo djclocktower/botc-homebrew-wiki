@@ -291,6 +291,14 @@
   .gate { text-align: center; padding: 60px 20px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; color: var(--fg-ece1c8-a90); }
   .gate a { color: var(--fg-9fc4ee); }
   .loading { text-align: center; padding: 50px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; color: var(--fg-ece1c8-a75); }
+  /* ---- wiki rules (assets/rules-admin.js) ---- */
+  .ra-rule { border: 1px solid var(--bd-cdbfa0); padding: 10px; margin: 0 0 10px; }
+  .ra-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+  .ra-num { font-family: 'Roboto',sans-serif; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; color: var(--maroon); margin-right: auto; }
+  .ra-title { display: block; width: 100%; box-sizing: border-box; font: inherit; font-weight: 700; color: var(--fg-241a12); background: var(--bg-fffdf8); border: 1px solid var(--bd-cdbfa0); padding: 8px 12px; margin: 0 0 8px; }
+  .ra-body { display: block; border-radius: 0; field-sizing: content; }
+  .ra-ask { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .92rem; cursor: pointer; }
+  .ra-view { color: var(--maroon); font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; }
   /* ---- wiki logo (assets/logo-admin.js) ---- */
   .lg-list { display: flex; flex-wrap: wrap; gap: 10px; }
   .lg-tile { flex: 1 1 200px; max-width: 280px; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8); padding: 8px; }
@@ -756,6 +764,10 @@
         <div class="toast" id="ann-toast"></div>
       </section>
       <section class="panel">
+        <h3>Wiki rules</h3>
+        <div id="rules-admin"></div>
+      </section>
+      <section class="panel">
         <h3>Wiki logo</h3>
         <div id="logo-admin"></div>
       </section>
@@ -923,7 +935,7 @@
               <option>reset-link</option>
             </optgroup>
             <optgroup label="Site">
-              <option>lock</option><option>unlock</option><option>announce</option>
+              <option>lock</option><option>unlock</option><option>announce</option><option>rules</option>
               <option>backup</option><option>restore-backup</option><option>purge-images</option>
             </optgroup>
           </select>
@@ -3931,5 +3943,7 @@
   <script src="assets/art-thumb.js"></script>
   <script src="assets/site.js"></script>
   <script src="assets/logo-admin.js"></script>
+  <script src="assets/unsaved.js"></script>
+  <script src="assets/rules-admin.js"></script>
 </body>
 </html>

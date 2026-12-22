@@ -68,7 +68,7 @@
     'assets/card-filters.js', 'assets/charpage.js', 'assets/comments.js',
     'assets/editor-notices.js', 'assets/grimforge.js', 'assets/pageview.js',
     'assets/night-order-picker.js', 'assets/redesign-create.js',
-    'assets/rules.js', 'assets/rules-gate.js', 'assets/sao.js',
+    'assets/rules-gate.js', 'assets/sao.js',
     'assets/theme-editor.js', 'assets/token-tool.js', 'assets/wiki-editor.js',
     'assets/wikipage.js', 'assets/art-normalize.js',
     'assets/search-core.js', 'assets/search-page.js', 'assets/char-filters.js'
