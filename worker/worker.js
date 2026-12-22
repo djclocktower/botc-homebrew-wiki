@@ -283,6 +283,11 @@
  *   POST /api/admin/announce  -> set/clear the site-wide announcement banner
  *   POST /api/admin/rules     -> save the wiki's rules ({rules, base, ask});
  *                                `ask` has everyone agree to them again
+ *   GET  /api/play-access     -> is the Grimoire's online play on, and who is
+ *                                asking (read by the rooms Worker, rooms/)
+ *   *    /api/play/*          -> answered by the rooms Worker; here only the
+ *                                "not set up yet" it falls back to
+ *   POST /api/admin/play      -> online play: {mode: off | test | on}
  *   GET  /api/admin/site-text -> every saved system-text override, with who
  *                                changed it and when (/text-editor)
  *   POST /api/admin/site-text -> rewrite or remove one of the site's own strings, or
@@ -3909,6 +3914,14 @@ async function announcementValue(env) { return (await bootSettings(env)).ann; }
    admin added on the dashboard, whose files are in R2 under logo/{id}/.
    Switching is one settings row, so nothing that draws the logo ever changes.
    See "The wiki logo" in CLAUDE.md. */
+/* Online play in the Grimoire: 'off' (what an unset or unread setting means),
+   'test' (admins can open rooms, anyone they invite can join) or 'on'. */
+const PLAY_KEY = 'play_online', PLAY_MODES = ['off', 'test', 'on'];
+async function playMode(env) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(PLAY_KEY).first().catch(() => null);
+  return row && PLAY_MODES.includes(row.value) ? row.value : 'off';
+}
+
 const LOGO_KEY = 'site_logo';
 const LOGO_PREFIX = 'logo/';
 const LOGO_VERSIONS_MAX = 24;
@@ -12710,6 +12723,22 @@ const app = {
       return jsonResponse({ ok: true }, { 'Set-Cookie': clearCookie() });
     }
 
+    // ---------- THE GRIMOIRE'S ONLINE ROOMS ----------
+    // The rooms are a Worker of their own (rooms/), on a route in front of
+    // this one. It asks here who a reader is and whether online play is on.
+    if (method === 'GET' && path === '/api/play-access') {
+      const sess = await getSession(env, request), mode = await playMode(env);
+      if (!sess) return jsonResponse({ mode, user: null });
+      const u = await env.DB.prepare('SELECT username, display_name, is_admin FROM users WHERE id=?').bind(sess.userId).first();
+      const flags = await getAccountFlags(env, sess.userId);
+      if (!u || !flags) return jsonResponse({ mode, user: null });
+      return jsonResponse({ mode, banned: !!flags.banned, user: { id: sess.userId, name: u.display_name || u.username, admin: !!u.is_admin } });
+    }
+    // Only reached while the rooms Worker is not deployed.
+    if (path.startsWith('/api/play/')) {
+      return jsonResponse({ ready: false, mode: 'off', error: 'Online play is not set up yet.' }, path === '/api/play/status' ? {} : { status: 503 });
+    }
+
     if (method === 'GET' && path === '/api/me') {
       const sess = await getSession(env, request);
       // A session cookie (or login hint) whose session is gone: clear both,
@@ -15138,6 +15167,9 @@ const app = {
     if (method === 'GET' && path === '/api/admin/logo') {
       return jsonResponse(logoOut(await readLogoState(env)));
     }
+
+    // Whether the Grimoire's online play is on.
+    if (method === 'GET' && path === '/api/admin/play') return jsonResponse({ mode: await playMode(env) });
 
     // ---------- ADMIN: SYSTEM TEXT OVERRIDES ----------
     // The full rows, with who changed what and when. The catalogue of every
@@ -19933,6 +19965,17 @@ const app = {
         return jsonResponse({ ok: true, announcement: ann });
       }
 
+      // ---- admin: online play off, for admins to test, or on ----
+      if (path === '/api/admin/play') {
+        const b = await request.json().catch(() => ({}));
+        const mode = String(b.mode || '');
+        if (!PLAY_MODES.includes(mode)) return jsonResponse({ error: 'Pick off, test or on.' }, { status: 400 });
+        await env.DB.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+          .bind(PLAY_KEY, mode).run();
+        await logActivity(env, sess, 'play', 'wiki', null, 'online play: ' + mode);
+        return jsonResponse({ ok: true, mode });
+      }
+
       // ---- admin: the wiki's rules ----
       // {rules: [{title, body}], base, ask}. `base` is the `at` the dashboard
       // loaded: a save over somebody else's newer one is refused. `ask` moves
@@ -20557,6 +20600,9 @@ function crossSiteWrite(request, url, env) {
    - nosniff: a file is only ever treated as the type it was served as.
    - Referrer-Policy: other sites see which site a reader came from, never the
      full address (which can carry a reset or verification token).
+   - Permissions-Policy: no page may use the camera or microphone. The one
+     exception is /grimoire (voice in an online room), a static page, so its
+     rule is in _headers.
    - CSP (HTML only): no <base> hijacking, no plugins, forms only post here.
      A route that set a stricter CSP of its own (uploaded images) keeps it. */
 const SECURITY_HEADERS = {

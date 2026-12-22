@@ -1,7 +1,8 @@
 /* Grimoire (/grimoire): the page. A virtual grimoire for playing in person
    or running a text game: seats, characters, reminders, deaths, votes, the
-   night sheet. No server and no live session; the game is kept in this
-   browser (localStorage botc_grimoire).
+   night sheet. The game is kept in this browser (localStorage
+   botc_grimoire). Playing online is assets/grimoire-live.js on top of this
+   file: LIVE marks every place it reaches in.
 
    The RULES are not here. They are assets/grimoire-logic.js, a port of Town
    Square (clocktower.live) that a test compares with the original. The DATA
@@ -18,6 +19,13 @@
     ['traveller', 'Travellers'], ['fabled', 'Fabled'], ['loric', 'Loric'], ['other', 'Other']];
   var EDITIONS = [['tb', 'Trouble Brewing'], ['bmr', 'Bad Moon Rising'], ['snv', 'Sects & Violets'], ['all', 'Every official character']];
   var ROOT = (window.BotcData && window.BotcData.root) ? window.BotcData.root() : '';
+
+  /* An online room, or null (assets/grimoire-live.js, handed the API at the
+     end of this file). LIVE.guest: this browser is a player in somebody
+     else's game. It draws what it is sent, changes nothing, and saves
+     nothing over the visitor's own game. */
+  var LIVE = null;
+  function guest() { return !!(LIVE && LIVE.guest); }
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -47,7 +55,8 @@
     var icon = '';
     try { icon = PR && (c.art || c.official) ? PR.thumbSrc(c, ROOT) : ''; } catch (e) {}
     if (!icon && typeof img === 'string' && /^https:\/\//i.test(img)) icon = img;
-    var page = c.page || (c.slug && !c.isCustom ? 'c/' + c.slug : '');
+    // A script file or an online room can name any page: only the wiki's own is linked.
+    var page = c.official ? c.page || '' : /^c\/[\w\-./%]+$/.test(c.page || '') ? c.page : (c.slug && !c.isCustom && !c.page ? 'c/' + c.slug : '');
     return {
       id: c.slug, name: c.name || c.slug, team: fixTeam(c.team), ability: c.ability || '',
       firstNight: Number(c.firstNight) || 0, otherNight: Number(c.otherNight) || 0,
@@ -284,6 +293,7 @@
   // says so once, and the menu then offers the file.
   var unsaved = false;
   function save() {
+    if (guest()) return;
     try {
       localStorage.setItem(STORE, JSON.stringify(gameData()));
       unsaved = false;
@@ -384,7 +394,7 @@
      one undo step. */
   var STAMPS = 'botc_grimoire_stamps', STAMPS_MAX = 40, stamps = [];
   try { stamps = (JSON.parse(localStorage.getItem(STAMPS)) || []).filter(function (x) { return x && x.name && x.d; }).slice(-STAMPS_MAX); } catch (e) { stamps = []; }
-  function keepStamps() { try { localStorage.setItem(STAMPS, JSON.stringify(stamps)); } catch (e) {} }
+  function keepStamps() { if (guest()) return; try { localStorage.setItem(STAMPS, JSON.stringify(stamps)); } catch (e) {} }
   function stamp() {
     var d = gameData(); delete d.isPublic; delete d.script;
     stamps.push({ name: phaseName(), d: d });
@@ -900,7 +910,7 @@
   var geo = { d: 90, cw: 150 };
   function measure() {
     var app = $('gm-app'), b = $('gm-board');
-    app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY, 520) + 'px';
+    app.style.height = Math.max(window.innerHeight - app.getBoundingClientRect().top - window.scrollY - (LIVE ? LIVE.height() : 0), 520) + 'px';
     var pw = sheet.id && wide() ? (sheet.full ? 520 : 250) : 0;
     [b, $('gm-hands')].forEach(function (el) {
       // A phone's tabs are in the top bar and the corner, not on the edges.
@@ -994,9 +1004,9 @@
         '<div class="gm-pips' + (count >= need ? ' pass' : '') + '" aria-hidden="true">' + Array.apply(null, Array(Math.min(Math.max(need, count), 24))).map(function (_, k) {
           return '<i class="' + (k < count ? 'on' : '') + (k >= need ? ' over' : '') + '"></i>';
         }).join('') + '</div>' +
-        '<div class="gm-acts">' + (sweep ? btn('resetvote', 'Reset', 'gm-purple') : btn('startvote', 'Start', 'gm-gold')) +
+        (guest() ? LIVE.voteHTML() : '<div class="gm-acts">' + (sweep ? btn('resetvote', 'Reset', 'gm-purple') : btn('startvote', 'Start', 'gm-gold')) +
         (exile ? '' : btn('block', marked ? 'Unmark' : 'Mark', 'gm-purple' + (marked ? ' on' : ''), ' aria-pressed="' + marked + '"')) +
-        btn('finish', 'Close', sweep ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>' };
+        btn('finish', 'Close', sweep ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>') };
     }
     if (!S.isPublic && !S.day && !S.isNight && !hasRoles()) {
       var enough = L.nonTravellers(S.players) >= 5;
@@ -1073,23 +1083,25 @@
         if (!L.canVote(p, nominee)) cls.push('cantvote');
         if (sweep && sweepOrder()[sweep.k] === i) cls.push('swept');
       }
+      var live = LIVE ? LIVE.seat(p, i) : null;
+      if (live) { cls = cls.concat(live.cls); state = state.concat(live.state); }
       var label = esc(p.name) + (state.length ? ', ' + state.join(', ') : '');
       html += '<div class="' + cls.join(' ') + '" data-key="s' + p.k + '" style="left:' + at.x.toFixed(1) + 'px;top:' + at.y.toFixed(1) +
         'px;width:' + geo.d.toFixed(1) + 'px;--d:' + geo.d.toFixed(1) + 'px" data-i="' + i + '">' +
         '<button type="button" class="gm-token" data-act="token" data-i="' + i + '" aria-label="' + label + '"' +
-        (state.length ? ' title="' + state.join(', ') + '"' : '') + '>' + tokenHTML(p.role, !grim) +
+        (state.length ? ' title="' + state.join(', ') + '"' : '') + '>' + (live && live.face ? tokenHTML(live.face) : tokenHTML(p.role, !grim)) + (live ? live.badge : '') +
         (S.marked === i ? '<span class="gm-badge gm-b-mark" data-key="mark">' + ICON.skull + '</span>' : '') +
         (grim && p.note ? '<span class="gm-badge gm-b-note" data-key="note">' + MI.rename + '</span>' : '') +
         (S.nomination && S.votes[i] ? '<span class="gm-badge gm-b-hand" data-key="hand">' + ICON.hand + '</span>'
           : passed[i] && i !== S.nomination[1] ? '<span class="gm-badge gm-b-miss" data-key="miss">' + ICON.cross + '</span>' : '') +
         '</button>' +
         '<button type="button" class="gm-shroud" data-act="shroud" data-i="' + i + '" aria-label="' +
-        (p.isDead ? (S.isPublic && !p.isVoteless ? 'Vote token used' : 'Bring back to life') : 'Mark as dead') + '" title="' +
-        (p.isDead ? (p.isVoteless ? 'dead without vote' : 'dead with vote') : 'Mark as dead') + '"><i></i>' +
+        (guest() ? esc(p.name) : p.isDead ? (S.isPublic && !p.isVoteless ? 'Vote token used' : 'Bring back to life') : 'Mark as dead') + '" title="' +
+        (p.isDead ? (p.isVoteless ? 'dead without vote' : 'dead with vote') : guest() ? '' : 'Mark as dead') + '"><i></i>' +
         (p.isDead && !p.isVoteless ? '<b></b>' : '') + '</button>' +
         (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" data-key="n1" title="First night">' + n.first + '</span>' : '') +
         (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" data-key="n2" title="Other nights">' + n.other + '</span>' : '') +
-        '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '" aria-label="Rename ' + esc(p.name) + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
+        '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '" aria-label="' + (guest() ? '' : 'Rename ') + esc(p.name) + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
         (p.pronouns ? '<small data-user-content>' + esc(p.pronouns) + '</small>' : '') + '</span></button></div>';
       if (!grim) return;
       // Reminders run from the token towards the middle of the table.
@@ -1328,6 +1340,7 @@
     react();
     clearTimeout(tidy.timer);
     tidy.timer = setTimeout(tidy, 900);
+    if (LIVE) LIVE.drawn();
   }
   /* Redraws only ever add to the table, so after moves and swaps the order
      of the elements is not the order of the seats, which is the order the
@@ -1489,11 +1502,12 @@
     $('gm-view').innerHTML = (S.isPublic ? ICON.eye + '<span>Town Square</span>' : ICON.book + '<span>Grimoire</span>');
     $('gm-view').setAttribute('aria-label', S.isPublic ? 'Town Square. Show the Grimoire' : 'Grimoire. Show the Town Square');
     $('gm-view').title = S.isPublic ? 'Show the Grimoire' : 'Show the Town Square';
+    $('gm-view').parentNode.hidden = guest();
     $('gm-undo').disabled = !undos.length;
     $('gm-redo').disabled = !redos.length;
-    morph($('gm-footer'), '<div class="gm-phase"><button type="button" data-act="phaseback" aria-label="Previous phase"' +
-      (!S.day && !S.isNight ? ' disabled' : '') + '>' + ICON.prev + '</button><span class="gm-pname" data-key="' + esc(phaseName()) + '">' + (S.isNight ? ICON.moon : S.day ? ICON.sun : '') + phaseName() +
-      '</span><button type="button" data-act="phase" aria-label="Next phase">' + ICON.next + '</button></div>' +
+    morph($('gm-footer'), '<div class="gm-phase">' + (guest() ? '' : '<button type="button" data-act="phaseback" aria-label="Previous phase"' +
+      (!S.day && !S.isNight ? ' disabled' : '') + '>' + ICON.prev + '</button>') + '<span class="gm-pname" data-key="' + esc(phaseName()) + '">' + (S.isNight ? ICON.moon : S.day ? ICON.sun : '') + phaseName() +
+      '</span>' + (guest() ? '' : '<button type="button" data-act="phase" aria-label="Next phase">' + ICON.next + '</button>') + '</div>' +
       (n ? '<div class="gm-alive"><b data-key="l' + t.alive + '">' + t.alive + '</b> / ' + n + ' players alive, <b data-key="v' + t.votes + '">' + t.votes + '</b>' + (t.votes === 1 ? ' vote' : ' votes') + '</div>' : ''));
     Array.prototype.forEach.call(document.querySelectorAll('.gm-tab'), function (el) {
       var on = el.dataset.act === 'sheet' ? sheet.id === el.dataset.id : tray === el.dataset.id;
@@ -1506,6 +1520,7 @@
     drawTray();
     drawPaper();
     document.body.classList.toggle('gm-public', S.isPublic);
+    document.body.classList.toggle('gm-guest', guest());
   }
   function drawTray() {
     var el = $('gm-tray'), html = '';
@@ -1517,8 +1532,8 @@
         (S.bluffs.some(Boolean) ? '<button type="button" class="gm-btn gm-gold gm-tshow" data-key="show" data-act="showbluffs">' + ICON.eye + '<span>Show</span></button>' : '');
     } else if (tray === 'fabled') {
       html = '<h2>Fabled</h2>' + S.fabled.map(function (r, i) {
-        return '<button type="button" class="gm-token gm-slot" data-key="f' + esc(r.id) + '" data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(r.name) + '">' + tokenHTML(r) + '</button>';
-      }).join('') + '<button type="button" class="gm-token gm-slot gm-empty" data-key="fadd" data-act="fable" aria-label="Add a Fabled or Loric">' + ICON.plus + '</button>';
+        return '<button type="button" class="gm-token gm-slot" data-key="f' + esc(r.id) + '" ' + (guest() ? 'data-act="about" data-id="' + esc(r.id) + '" aria-label="' : 'data-act="unfable" data-i="' + i + '" title="Remove" aria-label="Remove ') + esc(r.name) + '">' + tokenHTML(r) + '</button>';
+      }).join('') + (guest() ? (S.fabled.length ? '' : '<p class="gm-none">None</p>') : '<button type="button" class="gm-token gm-slot gm-empty" data-key="fadd" data-act="fable" aria-label="Add a Fabled or Loric">' + ICON.plus + '</button>');
     }
     if (html) morph(el, '<div class="gm-trayin" data-key="' + tray + '">' + html + '</div>');
     el.classList.toggle('open', !!tray);
@@ -1705,7 +1720,7 @@
       '<div class="gm-cardroles">' + card.roles.map(function (r, k) {
         return '<button type="button" class="gm-pick ' + teamClass(r) + '" data-act="c-unrole" data-k="' + k + '" title="Take off"><span class="gm-token gm-small">' + tokenHTML(r) + '</span><span>' + esc(r.name) + '</span></button>';
       }).join('') + (card.roles.length < 3 ? btn('c-role', 'Add a character', 'gm-purple') : '') + '</div>' +
-      '<p class="gm-foot">' + btn('c-show', 'Show', 'gm-gold') + btn('c-clear', 'Clear') + '</p></div>');
+      '<p class="gm-foot">' + btn('c-show', 'Show', 'gm-gold') + (LIVE ? LIVE.cardButton() : '') + btn('c-clear', 'Clear') + '</p></div>');
     $('gm-cardtext').addEventListener('input', function () { card.text = this.value; });
     // On a phone the keyboard would cover the phrases: the box takes focus only when tapped.
     if (!fine.matches) $('gm-cardtext').blur();
@@ -1833,6 +1848,7 @@
   /* The menu for a seat says what can be done to it right now, and leaves
      out what cannot. */
   function openSeat(index) {
+    if (guest()) return LIVE.openSeat(index);
     target = index;
     var p = S.players[index], grim = !S.isPublic, it = menuItem, many = S.players.length > 1;
     var give = grim && H && p.role ? H.picks(p.role) : [];
@@ -1852,6 +1868,7 @@
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
         p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
         !S.nomination && many ? it('m-nominate', 'nominate', 'Nominate') : ''],
+      LIVE ? LIVE.seatRows(index) : [],
       [it('m-rename', 'name', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
       [it('m-remove', 'remove', 'Remove seat', 'gm-danger')]
     ]), 'gm-narrow');
@@ -2006,19 +2023,27 @@
     pass = { i: -1, as: {}, pick: -1 };
     if (S.players.some(unaware)) openPassPrep(); else passGo();
   }
+  /* The same questions, then `send({seat key: role shown})` instead of a phone
+     going round. `seats` keeps it to some of them. */
+  function startSend(send, seats) {
+    pass = { i: -1, as: {}, pick: -1, send: send, seats: seats || null };
+    if (S.players.some(asked)) openPassPrep(); else passGo();
+  }
+  function asked(p) { return unaware(p) && (!pass.seats || pass.seats.indexOf(p.k) >= 0); }
   function openPassPrep() {
     var rows = '', ready = true;
     S.players.forEach(function (p, i) {
-      if (!unaware(p)) return;
+      if (!asked(p)) return;
       var as = pass.as[p.k];
       if (!as) ready = false;
       rows += '<li><span><b data-user-content>' + esc(p.name) + '</b> is the ' + esc(p.role.name) + '</span>' +
         '<button type="button" class="gm-btn gm-tshow" data-act="p-as" data-i="' + i + '">' + (as ? 'Sees ' + esc(as.name) : 'Choose what they see') + '</button></li>';
     });
-    openModal('Pass the phone round', '<ul class="gm-ws gm-passprep">' + rows + '</ul><p class="gm-foot">' +
-      btn('p-go', 'Start', 'gm-gold', ready ? '' : ' disabled') + '</p>', 'gm-narrow');
+    openModal(pass.send ? 'Send the characters' : 'Pass the phone round', '<ul class="gm-ws gm-passprep">' + rows + '</ul><p class="gm-foot">' +
+      btn('p-go', pass.send ? 'Send' : 'Start', 'gm-gold', ready ? '' : ' disabled') + '</p>', 'gm-narrow');
   }
   function passGo() {
+    if (pass.send) { var send = pass.send, as = pass.as; pass = null; closeModal(); return send(as); }
     if (!S.isPublic) { S.isPublic = true; changed(); }
     passNext();
   }
@@ -2047,14 +2072,17 @@
     var body = '<p class="gm-foot gm-revside">' + ['Good', 'Evil'].map(function (w) {
       return btn('x-reveal', w + ' wins', side === w ? (w === 'Good' ? 'gm-purple on' : 'gm-gold on') : '', ' data-id="' + w + '" aria-pressed="' + (side === w) + '"');
     }).join('') + '</p>';
-    if (side) body += '<h3 class="gm-revwin gm-rev-' + side.toLowerCase() + '">' + side + ' wins</h3>';
-    body += '<ul class="gm-reveal">' + S.players.map(function (p) {
+    body += revealHTML(side, S.players, S.bluffs) +
+      '<p class="gm-foot">' + (LIVE ? btn('l-reveal', 'Show everyone', 'gm-gold', ' data-id="' + side + '"') : '') + btn('x-copyreveal', 'Copy as text', '', side ? ' data-id="' + side + '"' : '') + '</p>';
+    openModal('The game is over', body);
+  }
+  function revealHTML(side, players, bluffs) {
+    return (side ? '<h3 class="gm-revwin gm-rev-' + side.toLowerCase() + '">' + side + ' wins</h3>' : '') +
+      '<ul class="gm-reveal">' + players.map(function (p) {
       var r = p.role;
       return '<li class="' + (p.isDead ? 'dead ' : '') + (r ? teamClass(r) : '') + '"><span class="gm-token gm-small">' + (r ? tokenHTML(r) : '') + '</span><div><b data-user-content>' + esc(p.name) + '</b>' +
         '<small data-user-content>' + (r ? esc(r.name) : 'No character') + (p.isDead ? ' (dead)' : '') + '</small></div></li>';
-    }).join('') + '</ul>' + (S.bluffs.some(Boolean) ? '<p class="gm-revbluffs" data-user-content>Bluffs: ' + esc(S.bluffs.filter(Boolean).map(function (r) { return r.name; }).join(', ')) + '</p>' : '') +
-      '<p class="gm-foot">' + btn('x-copyreveal', 'Copy as text', '', side ? ' data-id="' + side + '"' : '') + '</p>';
-    openModal('The game is over', body);
+    }).join('') + '</ul>' + (bluffs.some(Boolean) ? '<p class="gm-revbluffs" data-user-content>Bluffs: ' + esc(bluffs.filter(Boolean).map(function (r) { return r.name; }).join(', ')) + '</p>' : '');
   }
   function revealText(side) {
     var lines = [script.name + (side ? ': ' + side + ' wins' : '')];
@@ -2067,7 +2095,7 @@
     openModal('Vote log', S.history.length ? '<ol class="gm-log">' + S.history.map(function (h) {
       return '<li><b data-user-content>' + esc(h.nominator) + '</b> nominated <b data-user-content>' + esc(h.nominee) + '</b> (' + esc(h.type) + '): ' +
         h.votes.length + ' of ' + h.majority + ' needed' + (h.votes.length ? '. <span data-user-content>' + esc(h.votes.join(', ')) + '</span>' : '') + '</li>';
-    }).join('') + '</ol><p class="gm-foot">' + btn('clearlog', 'Clear') + '</p>' : '<p>No votes yet.</p>', 'gm-narrow');
+    }).join('') + '</ol>' + (guest() ? '' : '<p class="gm-foot">' + btn('clearlog', 'Clear') + '</p>') : '<p>No votes yet.</p>', 'gm-narrow');
   }
   // Put a whole game (a file, or one off the shelf) on the table.
   function openGame(d) {
@@ -2154,11 +2182,17 @@
     openModal('Game log', logGroups().map(function (g) {
       return '<h4 class="gm-loghead">' + g.name + '</h4><ol class="gm-log">' + g.lines.map(function (t) {
         return '<li data-user-content>' + esc(t) + '</li>'; }).join('') + '</ol>';
-    }).join('') + '<p class="gm-foot">' + btn('x-copylog', 'Copy as text') + btn('x-clearlog', 'Clear') + '</p>', 'gm-narrow');
+    }).join('') + '<p class="gm-foot">' + btn('x-copylog', 'Copy as text') + (guest() ? '' : btn('x-clearlog', 'Clear')) + '</p>', 'gm-narrow');
   }
   function openMore() {
     var n = S.players.length, it = menuItem;
-    openModal('Grimoire', menuGroups([
+    var last = [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), script.look ? it('x-plain', 'focus', plain ? 'Use the script\'s look' : 'Plain table') : '', fine.matches && !guest() ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''];
+    openModal('Grimoire', menuGroups(guest() ? [
+      LIVE.menuRows(),
+      [S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', n ? it('x-copy', 'copy', 'Copy the Town Square as text') : '', it('x-print', 'script', 'Print the sheets')],
+      last
+    ] : [
+      LIVE ? LIVE.menuRows() : [],
       [it('scripts', 'script', 'Script: <span data-user-content>' + esc(script.name) + '</span>'), it('add', 'add', 'Add seat'),
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
@@ -2167,7 +2201,7 @@
         S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file'), it('x-shelf', 'save', 'Saved games'), script.roles.length ? it('x-print', 'script', 'Print the sheets') : ''],
-      [it('x-focus', 'focus', focus ? 'Show the wiki bar' : 'Hide the wiki bar'), script.look ? it('x-plain', 'focus', plain ? 'Use the script\'s look' : 'Plain table') : '', fine.matches ? it('x-keys', 'keys', 'Keyboard shortcuts') : ''],
+      last,
       [hasRoles() || S.fabled.length ? it('x-clearroles', 'strip', 'Clear characters', 'gm-danger') : '', n ? it('x-clear', 'trash', 'Clear all', 'gm-danger') : '']
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
@@ -2615,10 +2649,11 @@
     't-set': function (el) { closeModal(); startClock(+el.dataset.m * 60); },
     't-stop': function () { closeModal(); stopClock(); },
     't-pause': function () {
-      if (!clock || clock.left <= 0) return;
+      if (guest() || !clock || clock.left <= 0) return;
       if (clock.end) { clock.left = clock.end - Date.now(); clock.end = 0; }
       else clock.end = Date.now() + clock.left;
       drawClock();
+      if (LIVE) LIVE.drawn();
     },
     'x-shuffle': function () {
       sure('Shuffle the seats?', 'Shuffle').then(function (ok) {
@@ -2653,10 +2688,12 @@
     el.hidden = false;
     fx(el, [{ opacity: 0, translate: '0 16px' }, { opacity: 1, translate: '0 0' }], { duration: 320 });
     drawClock();
+    if (LIVE) LIVE.drawn();
   }
   function stopClock(quiet) {
     if (clock) clearInterval(clock.timer);
     clock = null;
+    if (LIVE && !quiet) LIVE.drawn();
     var el = $('gm-timer');
     if (el.hidden) return;
     var a = !quiet && fx(el, [{ opacity: 1 }, { opacity: 0, translate: '0 12px' }], { duration: 220, easing: 'ease-in' });
@@ -2777,7 +2814,7 @@
     var tok = e.target.closest ? e.target.closest('#gm-board .gm-seat > .gm-token') : null;
     // A reminder is dragged the same way, onto another seat.
     var rem = !tok && e.target.closest ? e.target.closest('#gm-board .gm-rem:not(.gm-rem-add)') : null;
-    if (!(tok || rem) || e.button > 0 || pending || S.nomination || S.players.length < 2 || drag) return;
+    if (guest() || !(tok || rem) || e.button > 0 || pending || S.nomination || S.players.length < 2 || drag) return;
     drag = rem ? { i: +rem.dataset.i, rem: +rem.dataset.k, seat: rem } : { i: +tok.dataset.i, seat: tok.parentNode };
     drag.x = e.clientX; drag.y = e.clientY; drag.id = e.pointerId; drag.on = false; drag.touch = e.pointerType !== 'mouse';
     if (drag.touch) drag.timer = setTimeout(beginDrag, 380);
@@ -2801,6 +2838,11 @@
   // Once a touch drag has begun, the finger moves the token, not the page.
   document.addEventListener('touchmove', function (e) { if (drag && drag.on) e.preventDefault(); }, { passive: false });
   document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#gm-board .gm-token, #gm-board .gm-rem')) e.preventDefault(); });
+  // All a player in somebody else's game can press: reading, and what the room itself offers (l-).
+  var GUEST = {};
+  ['close', 'yes', 'ptab', 'about', 'sheet', 'closesheet', 'growsheet', 'tray', 'tick', 'more', 'x-close', 'x-log', 'x-gamelog', 'x-copylog', 'x-copy',
+    'x-print', 'x-focus', 'x-plain'].forEach(function (a) { GUEST[a] = 1; });
+  function mayDo(act) { return act.indexOf('l-') === 0 || has(GUEST, act); }
   document.addEventListener('click', function (e) {
     if (eatClick) { e.preventDefault(); e.stopPropagation(); eatClick = false; return; }
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
@@ -2808,6 +2850,7 @@
       if (el.tagName === 'INPUT' && el.type === 'checkbox') return;
       if (el.disabled) return;
       var fn = ACT[el.dataset.act];
+      if (guest() && !mayDo(el.dataset.act)) { e.preventDefault(); if (el.closest('.gm-seat')) LIVE.tap(+el.dataset.i); return; }
       if (fn) { e.preventDefault(); fn(el); }
       return;
     }
@@ -2828,12 +2871,13 @@
     var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing && !$('gm-modal') && !$('gm-app').hidden) {
       var k = e.key.toLowerCase();
-      if (k === 'z' || k === 'y') { e.preventDefault(); return (k === 'y' || e.shiftKey) ? ACT.redo() : ACT.undo(); }
+      if ((k === 'z' || k === 'y') && !guest()) { e.preventDefault(); return (k === 'y' || e.shiftKey) ? ACT.redo() : ACT.undo(); }
     }
     if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing && !$('gm-modal') && !$('gm-app').hidden) {
       var key = e.key.toLowerCase(), sheetOf = { c: 'chars', f: 'first', o: 'other' };
       // The bluffs and a message are the Storyteller's: no key opens them in front of the town.
       if (sheetOf[key]) return ACT.sheet({ dataset: { id: sheetOf[key] } });
+      if (guest()) return;
       if (key === 'b') { if (!S.isPublic) ACT.tray({ dataset: { id: 'bluffs' } }); return; }
       if (key === 'm') { if (!S.isPublic) { e.preventDefault(); openCard(); } return; }
       if (key === 'v') return ACT.view();
@@ -2873,10 +2917,77 @@
   });
 
   /* ── start ── */
+  /* What the online half is handed: this page's own windows, buttons and
+     state. It changes the game only through these. */
+  var API = {
+    L: L, S: S, ACT: ACT, MI: MI, ICON: ICON, line: line, $: $, esc: esc, btn: btn, menuItem: menuItem, menuGroups: menuGroups, morph: morph,
+    openModal: openModal, closeModal: closeModal, ask: ask, sure: sure, toast: toast, copy: copy, tokenHTML: tokenHTML, teamClass: teamClass,
+    openPicker: openPicker, pickHTML: pickHTML, roleText: roleText, revealHTML: revealHTML, startSend: startSend, newSeat: newSeat,
+    changed: changed, draw: draw, drawBoard: drawBoard, hasRoles: hasRoles, phaseName: phaseName, seatTapped: seatTapped,
+    role: function (id) { return has(byId, id) ? byId[id] : null; },
+    script: function () { return script; }, travellers: function () { return otherTravellers; },
+    target: function () { return target; }, card: function () { return card; },
+    nominate: function (a, b) { S.nomination = [a, b]; S.votes = []; pending = null; closeModal(); changed(); },
+    // Has the clock hand gone past this seat? Its vote is then settled.
+    passed: function (i) { return !!(sweep && S.nomination && sweepOrder().indexOf(i) < sweep.k); },
+    sweep: function () { return sweep && S.nomination ? sweep.k : -1; },
+    timer: function () { return clock ? { total: clock.total, left: clock.left, end: clock.end } : null; },
+    /* The script as a player's browser needs it: characters written out, so a
+       draft or a private script shows, and the card feed is not fetched. */
+    scriptData: function () {
+      var keep = ['slug', 'id', 'name', 'team', 'ability', 'image', 'art', 'v', 'page', 'reminders', 'remindersGlobal', 'setup', 'firstNight', 'otherNight',
+        'firstNightReminder', 'otherNightReminder', 'jinxes', 'creator', 'appearsIn', 'isCustom'];
+      function out(r) {
+        if (r.official) return r.id;
+        var c = {};
+        keep.forEach(function (k) { if (r.src[k] != null && r.src[k] !== '') c[k] = r.src[k]; });
+        return c;
+      }
+      var th = script.theme || {};
+      return { kind: script.kind, id: script.id || '', slug: script.slug || '', name: script.name, author: script.author || '', logo: script.logo || '', hideTitle: !!script.hideTitle,
+        theme: { bgColor: th.bgColor, accent: th.accent, panel: th.panel, background: th.background }, look: script.look || null,
+        nightOrder: script.nightOrder || null, jinxEdits: script.jinxEdits || null,
+        roles: script.roles.map(out), fabled: script.fabled.filter(function (r) { return !r.official; }).map(out) };
+    },
+    // A player's browser: put the sent script, then the sent table, on the page.
+    useSent: function (d) {
+      d = obj(d);
+      function role(c) {
+        if (typeof c === 'string') return has(officialById, c.replace(/^off-/, '')) ? officialById[c.replace(/^off-/, '')] : null;
+        c = obj(c);
+        return c.slug ? makeRole(Object.assign({}, c, { slug: String(c.slug), name: String(c.name || ''), ability: String(c.ability || ''), creator: String(c.creator || ''), official: false })) : null;
+      }
+      setScript({ kind: /^(edition|wiki|collection|builder)$/.test(d.kind) ? d.kind : 'custom', id: String(d.id || ''), slug: String(d.slug || ''), name: String(d.name || 'Script'), author: String(d.author || ''),
+        logo: d.logo, hideTitle: !!d.hideTitle, theme: obj(d.theme), look: d.look && typeof d.look === 'object' ? d.look : null,
+        nightOrder: d.nightOrder || null, jinxEdits: d.jinxEdits || null,
+        roles: (Array.isArray(d.roles) ? d.roles : []).map(role).filter(Boolean), fabled: (Array.isArray(d.fabled) ? d.fabled : []).map(role).filter(Boolean) });
+    },
+    show: function (d, timer) {
+      d = obj(d);
+      var was = API.shown ? phaseNo() : null;
+      d.history = (Array.isArray(d.history) ? d.history : []).map(obj).map(function (h) {
+        return { nominator: String(h.nominator || ''), nominee: String(h.nominee || ''), type: h.type === 'Exile' ? 'Exile' : 'Execution', majority: Number(h.majority) || 0,
+          votes: list(h.votes), day: Number(h.day) || 0, ak: Number(h.ak) || 0, bk: Number(h.bk) || 0 };
+      });
+      if (Array.isArray(d.nomination)) d.nomination = d.nomination.map(Number);
+      adopt(d);
+      S.isPublic = true;
+      sweep = S.nomination && Number(d.sweep) >= 0 ? { k: Math.min(Math.floor(Number(d.sweep)), S.players.length - 1) } : null;
+      if (timer) {
+        if (clock) clearInterval(clock.timer);
+        clock = { total: timer.total, left: timer.left, end: timer.end, timer: setInterval(tickClock, 250) };
+        $('gm-timer').hidden = false; drawClock();
+      } else if (clock) stopClock();
+      draw();
+      if (was !== null && phaseNo() > was) phaseCard();
+      API.shown = true;
+    }
+  };
   function start() {
-    var d = saved();
+    LIVE = window.GrimoireLive ? window.GrimoireLive(API) : null;
+    var d = guest() ? null : saved();
     var asked = new URLSearchParams(location.search);
-    var want = asked.get('s') ? { kind: 'wiki', slug: asked.get('s') } : asked.get('c') ? { kind: 'collection', id: asked.get('c') }
+    var want = guest() ? { kind: 'edition', id: 'tb' } : asked.get('s') ? { kind: 'wiki', slug: asked.get('s') } : asked.get('c') ? { kind: 'collection', id: asked.get('c') }
       : asked.get('from') === 'builder' ? { kind: 'builder' } : (d && d.script) || { kind: 'edition', id: 'tb' };
     loadOfficials().then(function () {
       return resolveScript(want).catch(function () { toast('That script could not be loaded.'); return editionScript('tb'); });
@@ -2885,7 +2996,8 @@
       if (d) adopt(d);
       $('gm-loading').hidden = true;
       $('gm-app').hidden = false;
-      changed();
+      if (guest()) { S.isPublic = true; draw(); } else changed();
+      if (LIVE) LIVE.ready();
       if (asked.get('s') || asked.get('c') || asked.get('from')) history.replaceState(history.state, '', location.pathname);
     }).catch(function () {
       $('gm-loading').innerHTML = '<span>The Grimoire could not load. Reload the page to try again.</span>';
