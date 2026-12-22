@@ -411,7 +411,7 @@ function loadBloodstar() {
 }
 import { homeData } from './home-data.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
-import { AUTO_BADGES, BADGE_ART_V, BADGE_LEVELS, autoBadge, countBadges, levelFor } from './badges.js';
+import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
 import { LIST_PAGES, serveListPage } from './list-pages.js';
@@ -7520,10 +7520,7 @@ const BADGE_OWN_KEY_RE = /^badges\/[0-9a-f]{20}-/;    // uploaded, not committed
 let _badgesReady = false;
 async function ensureBadgeTables(env) {
   if (_badgesReady) return;
-  if (await schemaHas(env, { tables: { badges: ['gold'], badge_awards: ['hidden'], badge_counts: [] } })) { _badgesReady = true; return; }
-  const unseeded = "WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='badges_seeded')";
-  // One batch, so the first set goes in once and a deleted badge stays deleted.
-  await env.DB.batch([
+  if (!await schemaHas(env, { tables: { badges: ['gold'], badge_awards: ['hidden'], badge_counts: ['mark'] } })) await env.DB.batch([
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS badges (
          id         TEXT PRIMARY KEY,
@@ -7545,23 +7542,34 @@ async function ensureBadgeTables(env) {
          awarded_at TEXT NOT NULL DEFAULT (datetime('now')),
          PRIMARY KEY (user_id, badge_id)
        )`),
-    // What only the reader's browser can see happen (/api/badge-event).
+    // What is counted as it happens. A browser's report (/api/badge-event)
+    // adds to `n`; a save leaves one row per `mark` (a page, a day), so the
+    // same one twice is still one.
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS badge_counts (
          user_id  INTEGER NOT NULL,
          badge_id TEXT NOT NULL,
+         mark     TEXT NOT NULL DEFAULT '',
          n        INTEGER NOT NULL DEFAULT 0,
-         PRIMARY KEY (user_id, badge_id)
-       )`),
-    ...AUTO_BADGES.map(b => env.DB.prepare(`INSERT OR IGNORE INTO badges (id, name, bronze, silver, gold) SELECT ?, ?, ?, ?, ? ${unseeded}`)
+         PRIMARY KEY (user_id, badge_id, mark)
+       )`)
+  ]);
+  // Each badge in BADGES gets its row once, so one an admin deletes stays
+  // deleted and one added to the list later still arrives.
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='badges_seeded'").first();
+  const seeded = row ? row.value.split(',') : [];
+  const fresh = BADGES.filter(b => !seeded.includes(b.id));
+  if (fresh.length) await env.DB.batch([
+    ...fresh.map(b => env.DB.prepare('INSERT OR IGNORE INTO badges (id, name, bronze, silver, gold) VALUES (?,?,?,?,?)')
       .bind(b.id, b.name, ...BADGE_LEVELS.map(l => (b.steps[l] ? 'badges/' + b.id + '-' + l + '.webp' : '')))),
-    env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('badges_seeded', '1')")
+    env.DB.prepare("INSERT INTO settings (key, value) VALUES ('badges_seeded', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .bind([...seeded, ...fresh.map(b => b.id)].join(','))
   ]);
   _badgesReady = true;
 }
 const badgeImage = key => '/assets/' + key + '?v=' + (BADGE_OWN_KEY_RE.test(key) ? 1 : BADGE_ART_V);
 // The condition a badge was met by, unless an admin wrote a description.
-const badgeAbout = (row, level) => row.about || ((autoBadge(row.id) || {}).text || {})[level] || '';
+const badgeAbout = (row, level) => row.about || ((badgeDef(row.id) || {}).text || {})[level] || '';
 // An account's badges, gold first. `own` adds the ones it hides.
 async function badgesOf(env, userId, own) {
   let rows;
@@ -7580,18 +7588,25 @@ async function badgesOf(env, userId, own) {
     return out;
   });
 }
-async function badgeAdminList(env) {
-  const [badges, awards, launched] = await Promise.all([
+// The newest BADGE_LIST awards, or every one `username` holds.
+const BADGE_LIST = 60;
+async function badgeAdminList(env, username) {
+  const u = username ? await selectUserByName(env, 'id, username', username) : null;
+  const [badges, awards, held, launched] = await Promise.all([
     env.DB.prepare('SELECT * FROM badges ORDER BY created_at, rowid').all(),
     env.DB.prepare(
       `SELECT u.username, a.badge_id, a.level, a.reason, a.hidden, a.awarded_at
-         FROM badge_awards a JOIN users u ON u.id = a.user_id WHERE a.level>0 ORDER BY a.awarded_at DESC, a.rowid DESC`).all(),
+         FROM badge_awards a JOIN users u ON u.id = a.user_id WHERE a.level>0 ${u ? 'AND a.user_id=?' : ''}
+        ORDER BY a.awarded_at DESC, a.rowid DESC ${u ? '' : 'LIMIT ' + BADGE_LIST}`).bind(...(u ? [u.id] : [])).all(),
+    env.DB.prepare('SELECT badge_id, COUNT(*) AS n FROM badge_awards WHERE level>0 GROUP BY badge_id').all(),
     badgesLaunched(env)
   ]);
+  const count = new Map((held.results || []).map(h => [h.badge_id, h.n]));
   return {
-    launched,
+    launched, of: u ? u.username : '',
+    total: [...count.values()].reduce((a, n) => a + n, 0),
     badges: (badges.results || []).map(b => ({
-      id: b.id, name: b.name, about: b.about, auto: !!autoBadge(b.id),
+      id: b.id, name: b.name, about: b.about, auto: !!autoBadge(b.id), held: count.get(b.id) || 0,
       images: Object.fromEntries(BADGE_LEVELS.filter(l => b[l]).map(l => [l, badgeImage(b[l])]))
     })),
     awards: (awards.results || []).map(a => ({
@@ -7631,6 +7646,7 @@ async function awardBadges(env, { userId = null, only = null, dryRun = false } =
     env.DB.prepare('SELECT * FROM users' + (userId == null ? '' : ' WHERE id=?')).bind(...(userId == null ? [] : [userId])).all(),
     badgesLaunched(env)
   ]);
+  if (userId == null && !launched) await backfillTaggers(env);
   const badges = (rows.results || []).filter(b => autoBadge(b.id));
   const has = new Map((held.results || []).map(h => [h.user_id + ' ' + h.badge_id, h.level]));
   const people = new Map((users.results || []).filter(u => !u.banned).map(u => [Number(u.id), u]));
@@ -7642,7 +7658,10 @@ async function awardBadges(env, { userId = null, only = null, dryRun = false } =
   if (open.length) {
     const counts = await countBadges(env, {
       parseData, isFancy: isFancyScript, isCurata: Classify.isCurata, isPartial: Classify.isPartial,
-      lendCurata: chars => applyCollectionCurata(env, chars)
+      lendCurata: chars => applyCollectionCurata(env, chars),
+      goodAndEvil: d => ['alt', 'alt2'].every(k => Render.artVersions(d, '').some(v => v.key === k)),
+      articleSQL: listedArticleSQL(''),
+      galleryTeam: async () => (await Promise.all(Object.values(GALLERIES).map(g => galleryUploaders(env, g)))).flat().map(e => e.id)
     }, { userId, only: open.map(b => b.id) });
     for (const [id, n] of counts) {
       if (!people.has(id)) continue;
@@ -7685,14 +7704,47 @@ async function awardBadges(env, { userId = null, only = null, dryRun = false } =
   }
   return summary;
 }
+// Who tagged what before anybody was counting: the save that replaced a
+// character's last untagged version, where a guest's tags still stand.
+async function backfillTaggers(env) {
+  try {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO badge_counts (user_id, badge_id, mark, n)
+       WITH g AS (SELECT slug, owner_id FROM characters WHERE json_valid(data) AND json_extract(data,'$.tagsBy')='guest'),
+            r AS (SELECT r.slug, MAX(r.id) AS id FROM g JOIN revisions r ON r.entity_type='character' AND r.slug=g.slug
+                   WHERE json_valid(r.data) AND TRIM(COALESCE(json_extract(r.data,'$.tags'),''))='' GROUP BY r.slug)
+       SELECT u.id, 'tagger', r.slug, 1 FROM r JOIN g ON g.slug=r.slug JOIN revisions x ON x.id=r.id
+         JOIN users u ON u.username=x.edited_by WHERE COALESCE(g.owner_id,0)<>u.id`).run();
+  } catch (e) { if (!isMissingSchema(e)) throw e; /* no history yet */ }
+}
 // After a save: has this account just earned something? The nightly pass picks
 // up whatever this does not see (a collection made Curata, a bulk action).
 function checkBadges(env, ctx, userId, only) {
   if (userId == null) return;
   ctx.waitUntil(awardBadges(env, { userId, only }).catch(e => console.error('badges', (e && e.message) || e)));
 }
-const PAGE_BADGES = ['almanac', 'curata', 'matchmaker', 'editor', 'helping-hand'];
-const SCRIPT_BADGES = ['scriptwriter', 'showman', 'editor', 'helping-hand'];
+/* The same after saving a page, with what only that moment can tell: it was
+   the first to tag the character (`tagged`), nobody had touched the page for a
+   year, or it is between 3 and 4 in the morning where the writer is. */
+const YEAR_MS = 365 * 86400000;
+function badgeSave(env, ctx, request, userId, type, slug, before, tagged) {
+  const marks = [];
+  if (tagged) marks.push(['tagger', slug]);
+  if (before && Date.now() - Date.parse(String(before.updated_at || '').replace(' ', 'T') + 'Z') > YEAR_MS) marks.push(['necromancer', type + ' ' + slug]);
+  try {
+    const zone = request.cf && request.cf.timezone;
+    const [day, hour] = zone ? new Date().toLocaleString('sv-SE', { timeZone: zone }).split(' ') : [];
+    if (hour && hour.startsWith('03')) marks.push(['night-owl', day]);
+  } catch { /* a zone this runtime does not know */ }
+  ctx.waitUntil((async () => {
+    if (marks.length) {
+      await ensureBadgeTables(env);
+      await env.DB.batch(marks.map(([id, mark]) => env.DB.prepare(
+        'INSERT OR IGNORE INTO badge_counts (user_id, badge_id, mark, n) VALUES (?,?,?,1)').bind(userId, id, mark)));
+    }
+    await awardBadges(env, { userId, only: [...SAVE_BADGES[type], ...marks.map(m => m[0])] });
+  })().catch(e => console.error('badges', (e && e.message) || e)));
+}
 
 // ---- creator marks ----
 // A member's own symbol, drawn beside their name (assets/creators.js says how
@@ -13593,7 +13645,7 @@ const app = {
 
     if (method === 'GET' && path === '/api/admin/badges') {
       await ensureBadgeTables(env);
-      return jsonResponse(await badgeAdminList(env));
+      return jsonResponse(await badgeAdminList(env, url.searchParams.get('user')));
     }
 
     if (method === 'GET' && path === '/api/admin/banned-marks') {
@@ -15164,7 +15216,7 @@ const app = {
         await ensureBadgeTables(env);
         const row = await env.DB.prepare(
           `INSERT INTO badge_counts (user_id, badge_id, n) VALUES (?,?,1)
-           ON CONFLICT(user_id, badge_id) DO UPDATE SET n=n+1 RETURNING n`).bind(sess.userId, def.id).first();
+           ON CONFLICT(user_id, badge_id, mark) DO UPDATE SET n=n+1 RETURNING n`).bind(sess.userId, def.id).first();
         const done = row.n >= Math.max(...Object.values(def.steps));
         if (levelFor(def, row.n)) checkBadges(env, ctx, sess.userId, [def.id]);
         return jsonResponse({ ok: true, done });
@@ -16098,6 +16150,7 @@ const app = {
           (d.name || d.displayName || d.title || row.name || row.slug) +
           (sug.username ? ' (from ' + sug.username + ')' : ''));
         ctx.waitUntil(notifySuggestionAnswer(env, sug, row, 'approved', reply, sess.userId, url.origin));
+        checkBadges(env, ctx, sug.user_id, ['good-advice']);
         return jsonResponse({ ok: true, status: 'approved', slug: row.slug });
       }
 
@@ -16483,13 +16536,14 @@ const app = {
            because tags the owner saved are the owner's. An admin saving
            somebody else's page counts as a guest here: moderating a page is
            not tagging it. */
+        let firstTags = false;
         {
           const asOwner = perm === 'owner' &&
             !(sess.isAdmin && existing && existing.owner_id && existing.owner_id !== sess.userId);
           const postedTags = typeof c.tags === 'string' ? c.tags.trim() : '';
           if (asOwner) delete c.tagsBy;
           else if (storedTagsBy === 'guest') c.tagsBy = 'guest';
-          else if (existing && !storedTags && postedTags) c.tagsBy = 'guest';
+          else if (existing && !storedTags && postedTags) { c.tagsBy = 'guest'; firstTags = true; }
           else delete c.tagsBy;
         }
         if (existing && perm !== 'owner' && publicEditTooBig(c)) {
@@ -16615,7 +16669,7 @@ const app = {
         const { address, movedFrom } = await refreshCharAddress(
           env, c.slug, c, existing ? existing.owner_id : sess.userId, existing);
         await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name);
-        checkBadges(env, ctx, sess.userId, PAGE_BADGES);
+        badgeSave(env, ctx, request, sess.userId, 'character', c.slug, existing, firstTags);
         if (tagLog) ctx.waitUntil(recordTagFeedback(env, sess, c.slug, tagLog, splitTags(c.tags)).catch(e => console.error('tag-feedback', e)));
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -16913,7 +16967,7 @@ const app = {
           `UPDATE characters SET data=?, updated_at=datetime('now') WHERE slug=?`
         ).bind(JSON.stringify(d), row.slug).run();
         await logActivity(env, sess, 'update', 'character', row.slug, row.name);
-        checkBadges(env, ctx, sess.userId, PAGE_BADGES);
+        checkBadges(env, ctx, sess.userId, SAVE_BADGES.character);
         return jsonResponse({ ok: true, slug: row.slug, jinxes: d.jinxes || [] });
       }
 
@@ -17051,7 +17105,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'collections', pkSlug);
         const urlDone = await commitCustomUrl(env, 'collection', pkSlug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName);
-        checkBadges(env, ctx, sess.userId, ['editor', 'helping-hand']);
+        badgeSave(env, ctx, request, sess.userId, 'collection', pkSlug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing.owner_id, type: 'collection', slug: pkSlug,
@@ -17179,7 +17233,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'scripts', s.slug);
         const urlDone = await commitCustomUrl(env, 'script', s.slug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug);
-        checkBadges(env, ctx, sess.userId, SCRIPT_BADGES);
+        badgeSave(env, ctx, request, sess.userId, 'script', s.slug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing.owner_id, type: 'script', slug: s.slug,
@@ -17355,7 +17409,7 @@ const app = {
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'pages', slug);
         const urlDone = await commitCustomUrl(env, 'wikipage', slug, urlChange);
         await logActivity(env, sess, existing ? 'update' : 'create', 'wikipage', slug, title);
-        checkBadges(env, ctx, sess.userId, ['editor']);
+        badgeSave(env, ctx, request, sess.userId, 'wikipage', slug, existing);
         if (access !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
             fromId: sess.userId, ownerId: existing ? existing.owner_id : parent.ownerId,
@@ -17419,7 +17473,7 @@ const app = {
         }
         if (row.status === 'draft' && status === 'published') await markNewlyLive(env, t.table, row.slug);
         await logActivity(env, sess, status === 'published' ? 'publish' : 'unpublish', type, row.slug, row.name);
-        if (status === 'published') checkBadges(env, ctx, row.owner_id, type === 'script' ? SCRIPT_BADGES : PAGE_BADGES);
+        if (status === 'published') checkBadges(env, ctx, row.owner_id, SAVE_BADGES[type]);
         return jsonResponse({ ok: true, slug: row.slug, status });
       }
 
@@ -17640,7 +17694,7 @@ const app = {
         const b = await request.json().catch(() => ({}));
         const action = String(b.action || '');
         await ensureBadgeTables(env);
-        const done = async extra => jsonResponse({ ok: true, ...extra, ...(await badgeAdminList(env)) });
+        const done = async extra => jsonResponse({ ok: true, ...extra, ...(await badgeAdminList(env, String(b.of || ''))) });
         const line = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
         if (action === 'sweep') {
           const res = await awardBadges(env, { dryRun: b.dryRun !== false });

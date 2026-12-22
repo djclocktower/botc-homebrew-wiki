@@ -44,6 +44,7 @@
   .profile-joined { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0; }
   /* Badges an admin gave them. A tap opens the picture large. */
   .prof-badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px; }
+  .prof-badges-all { display:block; margin:0 0 10px; font:inherit; font-size:.9rem; color:var(--fg-ece1c8); background:none; border:1px solid var(--bd-ece1c8-a60); padding:6px 14px; cursor:pointer; }
   .prof-badge { padding:0; border:0; background:none; cursor:pointer; line-height:0; -webkit-tap-highlight-color:transparent; }
   .prof-badge img { width:92px; height:92px; }
   .prof-badge:focus-visible { outline:2px solid var(--bd-ece1c8-a60); outline-offset:3px; }
@@ -548,13 +549,15 @@
       if (me && me.isAdmin) renderAdminLinkBox(p);
     }
 
+    var BADGES_SHOWN = 9;   // the rest wait behind a button
     function badgeLabel(b) { return b.name + ', ' + b.level; }
     function badgesHTML(list) {
       if (!list || !list.length) return '';
       return '<div class="prof-badges" data-user-content>' + list.map(function (b, i) {
-        return '<button type="button" class="prof-badge" data-badge="' + i + '" title="' + esc(badgeLabel(b)) + '">' +
-          '<img src="' + esc(b.image) + '" alt="' + esc(badgeLabel(b)) + '" width="92" height="92" decoding="async"></button>';
-      }).join('') + '</div>';
+        return '<button type="button" class="prof-badge"' + (i < BADGES_SHOWN ? '' : ' hidden') + ' data-badge="' + i + '" title="' + esc(badgeLabel(b)) + '">' +
+          '<img src="' + esc(b.image) + '" alt="' + esc(badgeLabel(b)) + '" width="92" height="92" loading="lazy" decoding="async"></button>';
+      }).join('') + '</div>' +
+        (list.length > BADGES_SHOWN ? '<button type="button" class="prof-badges-all">All ' + list.length + ' badges</button>' : '');
     }
     function openBadge(b) {
       var box = document.createElement('dialog');
@@ -575,6 +578,11 @@
     }
     var heroBadges = [];
     hero.addEventListener('click', function (e) {
+      var all = e.target.closest('.prof-badges-all');
+      if (all) {
+        hero.querySelectorAll('.prof-badge[hidden]').forEach(function (b) { b.hidden = false; });
+        all.remove();
+      }
       var btn = e.target.closest('.prof-badge');
       if (btn && heroBadges[btn.getAttribute('data-badge')]) openBadge(heroBadges[btn.getAttribute('data-badge')]);
     });

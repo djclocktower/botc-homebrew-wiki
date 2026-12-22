@@ -1594,7 +1594,7 @@
         var list = d.badges || [];
         if (!list.length) return;
         $('badge-list').innerHTML = list.map(function (b) {
-          return '<li><img src="' + esc(b.image) + '" alt="" width="64" height="64">' +
+          return '<li><img src="' + esc(b.image) + '" alt="" width="64" height="64" loading="lazy" decoding="async">' +
             '<span class="badge-text"><strong>' + esc(b.name) + ', ' + esc(b.level) + '</strong>' +
             (b.reason ? '<br>' + esc(b.reason) : '') + '</span>' +
             '<label><input type="checkbox" data-badge="' + esc(b.id) + '"' + (b.hidden ? '' : ' checked') + '> Show on my profile</label></li>';

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
 import { fixture } from './worker-fixture.mjs';
+import { BADGE_ART_V } from '../../worker/badges.js';
 
 /* Badges: an admin gives one at a level, the member sees it on their profile,
    is told, and may hide it. */
@@ -49,12 +50,12 @@ test('a profile with no badges, before anything exists, says so', async t => {
 test('the first set is there once, with a committed picture for every level it has', async t => {
   const { admin, call } = await setup(t);
   const { body } = await call('admin', '/api/admin/badges');
-  assert.equal(body.badges.length, 11);
+  assert.equal(body.badges.length, 35);
   for (const b of body.badges) for (const src of Object.values(b.images)) {
     await access(new URL('../..' + src.split('?')[0], import.meta.url));
   }
-  assert.equal((await admin({ action: 'delete', id: 'chatterbox' })).body.badges.length, 10);
-  assert.equal((await call('admin', '/api/admin/badges')).body.badges.length, 10);
+  assert.equal((await admin({ action: 'delete', id: 'chatterbox' })).body.badges.length, 34);
+  assert.equal((await call('admin', '/api/admin/badges')).body.badges.length, 34);
 });
 
 test('an award shows on the profile, a new level replaces it, and only a step up is announced', async t => {
@@ -64,7 +65,7 @@ test('an award shows on the profile, a new level replaces it, and only a step up
   assert.equal(res.status, 200); assert.equal(res.body.notified, true);
   let [b] = await shown();
   assert.equal(b.level, 'bronze'); assert.equal(b.reason, 'Drew things');
-  assert.equal(b.image, '/assets/badges/almanac-bronze.webp?v=2');
+  assert.equal(b.image, '/assets/badges/almanac-bronze.webp?v=' + BADGE_ART_V);
 
   assert.equal((await award({ level: 'gold' })).body.had, 'bronze');
   const list = await shown();
@@ -193,8 +194,8 @@ test('the first hand-out counts everything, tells nobody, and a dry run writes n
   assert.deepEqual(has(2), {});
   const res = await sweep(false);
   assert.equal(res.status, 200); assert.equal(res.body.launched, true); assert.equal(res.body.given, dry.body.given);
-  assert.deepEqual(has(2), { almanac: 2, scriptwriter: 1 });
-  assert.deepEqual(has(3), { matchmaker: 3, scriptwriter: 1, showman: 3 });
+  assert.deepEqual(has(2), { almanac: 2, 'town-square': 2, scriptwriter: 1, wordsmith: 3 });
+  assert.deepEqual(has(3), { matchmaker: 1, scriptwriter: 1, showman: 1 });
   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='dms'").get().n ? dms().length : 0, 0);
 
   assert.equal((await sweep(false)).body.given, 0);
@@ -208,7 +209,7 @@ test('helping hand is somebody else\u2019s page, not one you made and handed ove
   assert.deepEqual(has(2), {});
   log(2, 'update', 'character', 'd');
   await sweep(false);
-  assert.deepEqual(has(2), { 'helping-hand': 3 });
+  assert.deepEqual(has(2), { 'helping-hand': 1 });
 });
 
 test('a character lent Curata by its collection counts', async t => {
@@ -217,7 +218,7 @@ test('a character lent Curata by its collection counts', async t => {
   f.db.prepare("INSERT INTO collections(slug,display_name,data,status) VALUES('set','Set',?,'published')")
     .run(JSON.stringify({ id: 'set', displayName: 'Set', curata: true, include: ['a'] }));
   await sweep(false);
-  assert.deepEqual(has(2), { curata: 3 });
+  assert.deepEqual(has(2), { curata: 1 });
 });
 
 test('after the first hand-out a comment that earns one says so, once', async t => {
@@ -254,8 +255,8 @@ test('one taken away is not handed back, and an earned one never goes down', asy
 
 test('a badge with one level can only be given at it', async t => {
   const { award, shown } = await setup(t);
-  assert.equal((await award({ badge: 'showman', level: 'bronze' })).status, 400);
-  assert.equal((await award({ badge: 'showman', level: 'gold' })).status, 200);
+  assert.equal((await award({ badge: 'founder', level: 'bronze' })).status, 400);
+  assert.equal((await award({ badge: 'founder', level: 'gold' })).status, 200);
   assert.equal((await shown()).length, 1);
 });
 
@@ -264,13 +265,14 @@ test('what the browser reports is counted per account and only for its own badge
   const hit = (who, badge) => call(who, '/api/badge-event', { badge });
   assert.equal((await hit(null, 'regular')).status, 401);
   assert.equal((await hit('member', 'almanac')).status, 400);
-  assert.equal((await hit('member', 'icon-smith')).body.done, true);
+  assert.equal((await hit('member', 'icon-smith')).body.done, false);
+  assert.equal((await hit('member', 'lost')).body.done, true);
   for (let i = 1; i < 50; i++) assert.equal((await hit('member', 'regular')).body.done, false);
   await f.settle();
-  assert.deepEqual(has(2), { 'icon-smith': 3 });
+  assert.deepEqual(has(2), { 'icon-smith': 1, lost: 3, regular: 2 });
   assert.equal((await hit('member', 'regular')).body.done, true);
   await f.settle();
-  assert.deepEqual(has(2), { 'icon-smith': 3, regular: 3 });
+  assert.deepEqual(has(2), { 'icon-smith': 1, lost: 3, regular: 3 });
   assert.deepEqual(has(3), {});
 });
 
@@ -283,9 +285,95 @@ test('a suspended account earns nothing', async t => {
 });
 
 test('the condition drawn on a badge matches what is counted', async () => {
-  const { AUTO_BADGES } = await import('../../worker/badges.js');
+  const { AUTO_BADGES, BADGES, SAVE_BADGES } = await import('../../worker/badges.js');
+  for (const b of BADGES) for (const t of Object.values(b.text)) assert.doesNotMatch(t, /['\u2019]/, 'the font has no apostrophe');
+  for (const id of Object.values(SAVE_BADGES).flat()) assert.ok(AUTO_BADGES.some(b => b.id === id), id);
   for (const b of AUTO_BADGES) {
     assert.deepEqual(Object.keys(b.text), Object.keys(b.steps));
-    for (const [level, n] of Object.entries(b.steps)) if (n > 1) assert.match(b.text[level], new RegExp('\\b' + n + '\\b'));
+    for (const [level, n] of Object.entries(b.steps)) if (n > 1) assert.match(b.text[level], new RegExp('\\b' + n.toLocaleString('en-US') + '\\b'));
   }
+});
+
+test('the ones about what other people did', async t => {
+  const { f, char, script, has, sweep, call } = await auto(t);
+  char('a', 2); char('b', 2);
+  script('mine', 2, { characters: ['a'] }); script('theirs', 3, { characters: ['a', 'b', 'off-imp'] });
+  for (let i = 10; i < 20; i++) f.db.prepare("INSERT INTO users(id,username,password_hash) VALUES(?,?,'')").run(i, 'reader' + i);
+  await call('member', '/api/favorites');
+  await call('member', '/api/favorite', { type: 'character', slug: 'a', on: true });   // your own does not count
+  for (let i = 10; i < 19; i++) f.db.prepare("INSERT INTO favorites(user_id,entity_type,slug) VALUES(?,'character','a'),(?,'character','b')").run(i, i);
+  await sweep(false);
+  assert.deepEqual(has(2), { ensemble: 1, teensy: 1, scriptwriter: 1 });
+  assert.deepEqual(has(3), { teensy: 1, scriptwriter: 1 });
+  f.db.prepare("INSERT INTO favorites(user_id,entity_type,slug) VALUES(19,'character','b')").run();
+  await call('other', '/api/comments', { type: 'character', slug: 'a', body: 'Hello', agree: true });
+  f.db.prepare("INSERT INTO comments(entity_type,slug,user_id,body) SELECT 'character','a',id,'x' FROM users WHERE id BETWEEN 10 AND 13").run();
+  f.db.exec("CREATE TABLE IF NOT EXISTS page_views (entity_type TEXT NOT NULL, slug TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, slug, day))");
+  f.db.prepare("INSERT INTO page_views VALUES('character','a','2026-01-01',600),('character','b','2026-01-01',300),('script','mine','2026-01-02',100)").run();
+  await sweep(false);
+  assert.deepEqual(has(2), { ensemble: 1, teensy: 1, scriptwriter: 1, beloved: 1, 'talk-of-the-town': 1, 'crowd-pleaser': 1 });
+});
+
+test('types, Demons, Traveller art, drafts, articles, collections, galleries and years', async t => {
+  const { f, char, has, sweep, call } = await auto(t);
+  for (const [i, team] of ['townsfolk', 'outsider', 'minion', 'traveller', 'other'].entries()) char('t' + i, 2, { team, ability: 'x'.repeat(39 + (i % 2)) });
+  for (let i = 0; i < 5; i++) char('d' + i, 3, { team: 'demon' });
+  char('both', 3, { team: 'traveller', art: 'art/both.png', artAlt: 'art/both-alt.png', artAlt2: 'art/both-alt2.png' });
+  char('good', 2, { team: 'traveller', art: 'art/good.png', artAlt: 'art/good-alt.png' });
+  for (let i = 0; i < 10; i++) char('draft' + i, 2, {}, 'draft');
+  await call('member', '/api/wiki-page', { title: 'A guide', body: 'Words.', parentType: 'article', status: 'published' });
+  f.db.prepare("INSERT INTO collections(slug,display_name,owner_id,data,status) VALUES('c','C',3,?,'published')").run(JSON.stringify({ id: 'c', displayName: 'C' }));
+  f.db.prepare("INSERT INTO settings(key,value) VALUES('starlit_uploaders',?)").run(JSON.stringify([{ id: 3, username: 'other' }]));
+  f.db.prepare("UPDATE users SET created_at=datetime('now','-800 day') WHERE id=3").run();
+  await f.settle();
+  await sweep(false);
+  assert.deepEqual(has(2), { 'full-bag': 1, wordsmith: 1, hoarder: 1, scholar: 1 });
+  assert.deepEqual(has(3), { 'demon-lord': 1, 'two-faced': 1, collector: 1, gallerist: 3, birthday: 2 });
+});
+
+test('a save marks what only that moment can tell, once a page', async t => {
+  const { f, char, call, has, sweep } = await auto(t);
+  const mark = () => f.db.prepare('SELECT user_id, badge_id, mark, n FROM badge_counts ORDER BY badge_id').all().map(r => ({ ...r }));
+  char('old', 3, { ...DONE, tags: '', publicEdit: 'all' });
+  f.db.prepare("UPDATE characters SET updated_at=datetime('now','-400 day')").run();
+  await sweep(false);
+  const save = tags => call('member', '/api/character', { slug: 'old', name: 'old', team: 'townsfolk', ...DONE, tags, status: 'published' });
+  assert.equal((await save('Setup')).status, 200); await f.settle();
+  assert.deepEqual(mark(), [{ user_id: 2, badge_id: 'necromancer', mark: 'character old', n: 1 }, { user_id: 2, badge_id: 'tagger', mark: 'old', n: 1 }]);
+  assert.deepEqual(has(2), { 'helping-hand': 1, necromancer: 1 });
+  await save(''); await save('Setup'); await f.settle();
+  assert.equal(mark().length, 2); assert.ok(mark().every(m => m.n === 1));
+});
+
+test('characters tagged before the badge existed count towards it', async t => {
+  const { f, char, sweep, call, has } = await auto(t);
+  for (let i = 0; i < 10; i++) char('c' + i, 3, { ...DONE, tags: '', publicEdit: 'all' });
+  for (let i = 0; i < 10; i++) await call('member', '/api/character', { slug: 'c' + i, name: 'c' + i, team: 'townsfolk', ...DONE, tags: 'Setup', status: 'published' });
+  await f.settle();
+  f.db.exec("DELETE FROM badge_counts; DELETE FROM badge_awards");
+  await sweep(false);
+  assert.equal(has(2).tagger, 1);
+});
+
+test('the dashboard lists the newest, or one person', async t => {
+  const { f, admin, call } = await setup(t);
+  await admin({ action: 'award', username: 'member', badge: 'founder', level: 'gold' });
+  await admin({ action: 'award', username: 'other', badge: 'founder', level: 'gold' });
+  const all = (await call('admin', '/api/admin/badges')).body;
+  assert.equal(all.awards.length, 2); assert.equal(all.total, 2); assert.equal(all.of, '');
+  assert.equal(all.badges.find(b => b.id === 'founder').held, 2);
+  const one = (await call('admin', '/api/admin/badges?user=member')).body;
+  assert.deepEqual(one.awards.map(a => a.username), ['member']); assert.equal(one.of, 'member');
+});
+
+test('a badge added to the list later still arrives, and a deleted one does not come back', async t => {
+  const { f, admin, call } = await setup(t);
+  await admin({ action: 'delete', id: 'lost' });
+  f.db.prepare("DELETE FROM badges WHERE id='gambler'").run();
+  f.db.prepare("UPDATE settings SET value=replace(value,',gambler','') WHERE key='badges_seeded'").run();
+  const g = await fixture(); t.after(() => g.finish());
+  g.env.DB = f.env.DB;
+  g.state.sessions.set('sess:admin', { userId: 1, username: 'admin', isAdmin: true });
+  const res = await (await g.request('/api/admin/badges', { headers: { Cookie: 'botc_session=admin' } })).json();
+  assert.ok(res.badges.some(b => b.id === 'gambler')); assert.ok(!res.badges.some(b => b.id === 'lost'));
 });

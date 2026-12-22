@@ -27,8 +27,8 @@
     b.addEventListener('click', function () { fn(b); });
     return b;
   }
-  function api(body) {
-    return fetch('/api/admin/badges', body ? {
+  function api(body, user) {
+    return fetch('/api/admin/badges' + (user ? '?user=' + encodeURIComponent(user) : ''), body ? {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     } : { credentials: 'same-origin', cache: 'no-store' })
@@ -58,7 +58,8 @@
 
   function mount() {
     if (!$('bdg-award')) return;
-    var state = { badges: [], awards: [] };
+    // `of`: whose badges the list shows, or '' for the newest everybody got.
+    var state = { badges: [], awards: [], of: '' };
     var editing = '', files = {};
 
     function say(id, ok, text) { var t = $(id); t.className = 'toast ' + (ok ? 'ok' : 'err'); t.textContent = text; }
@@ -66,6 +67,7 @@
     // Send, then redraw from the lists every answer carries.
     function send(body, toast, btn, then) {
       btn.disabled = true;
+      body.of = state.of;
       api(body).then(function (res) {
         btn.disabled = false;
         if (!res.ok) { say(toast, false, res.body.error || 'Failed.'); return; }
@@ -115,11 +117,11 @@
       LEVELS.filter(function (l) { return b.images[l]; }).forEach(function (l) { pics.appendChild(picture(b.images[l], 56)); });
       t.appendChild(pics);
       t.appendChild(el('div', 'bdg-name', b.name));
-      if (b.auto) t.appendChild(el('div', 'bdg-reason', 'Automatic'));
+      t.appendChild(el('div', 'bdg-reason', (b.auto ? 'Automatic, ' : 'Given by admins, ') + b.held + ' given'));
       if (b.about) t.appendChild(el('div', 'bdg-reason', b.about));
       acts.appendChild(button('Edit', false, function () { edit(b); }));
       acts.appendChild(button('Delete', true, function (btn) {
-        var n = state.awards.filter(function (a) { return a.badge === b.id; }).length;
+        var n = b.held;
         if (!confirm('Delete ' + b.name + '?' + (n ? ' ' + n + (n === 1 ? ' person has' : ' people have') + ' it and will lose it.' : ''))) return;
         send({ action: 'delete', id: b.id }, 'bdg-edit-toast', btn, function () {
           if (editing === b.id) edit(null);
@@ -135,12 +137,14 @@
       state.badges.forEach(function (b) { var o = el('option', '', b.name); o.value = b.id; sel.appendChild(o); });
       if (badge(was)) sel.value = was;
       $('bdg-award').disabled = !state.badges.length;
-      $('bdg-count').textContent = state.awards.length;
+      $('bdg-count').textContent = state.total;
+      $('bdg-whose').textContent = state.of ? '@' + state.of : 'Newest';
+      $('bdg-everyone').hidden = !state.of;
       $('bdg-sweep-row').hidden = state.launched;
       var ul = el('ul', 'feed bdg-list');
       state.awards.forEach(function (a) { ul.appendChild(awardRow(a)); });
       $('bdg-awards').textContent = '';
-      $('bdg-awards').appendChild(state.awards.length ? ul : el('p', 'note', 'Nobody has a badge yet.'));
+      $('bdg-awards').appendChild(state.awards.length ? ul : el('p', 'note', state.of ? 'No badges.' : 'Nobody has a badge yet.'));
       $('bdg-tiles').textContent = '';
       state.badges.forEach(function (b) { $('bdg-tiles').appendChild(tile(b)); });
       preview();
@@ -177,6 +181,15 @@
       }, function () { /* the picker already said why */ });
     });
 
+    // Picking somebody shows what they have.
+    function show(user) {
+      api(null, user).then(function (res) { if (res.ok && (!user || res.body.of)) { state = res.body; draw(); } });
+    }
+    $('bdg-user').addEventListener('change', function () {
+      var user = this.value.trim().replace(/^@/, '');
+      if (user && user !== state.of) show(user);
+    });
+    $('bdg-everyone').addEventListener('click', function () { show(''); });
     $('bdg-badge').addEventListener('change', preview);
     $('bdg-level').addEventListener('change', preview);
     $('bdg-award').addEventListener('click', function () {

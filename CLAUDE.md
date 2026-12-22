@@ -247,8 +247,8 @@ worker/bloodstar.js    Reading a Bloodstar project (script.json + almanac.html)
                        DOMParser, so the almanac is scanned rather than parsed.
                        Also reads a pasted script JSON into the same bundle.
                        See "Mass Import" below.
-worker/badges.js       What earns each automatic badge, and the counting. See
-                       "Badges".
+worker/badges.js       The list of badges, what earns each one, and the
+                       counting. See "Badges".
 worker/rules.js        The wiki's rules: the defaults, what a save accepts, the
                        list and the /rules page. See "The wiki's rules".
 worker/home-page.js    The server-rendered homepage: tile/card markup and the
@@ -1011,7 +1011,7 @@ assets/
                        are the Classic logo; the Worker answers their
                        addresses with whichever version is in use. See "The
                        wiki logo".
-  badges/              The automatic badges' pictures (480px). Generated:
+  badges/              The badges' pictures (480px). Generated:
                        migration/make-badges.py. See "Badges".
   badges-admin.js      The dashboard's "Badges" card. See "Badges".
   rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
@@ -4355,48 +4355,63 @@ silver, gold; one with a single step has gold alone), its condition printed on
 it like a token's ability. Asked for by the owner (2026-12), who chose accounts
 only (never a credited name with no login) and that a member may hide one.
 
+- **`worker/badges.js` is the list** (`BADGES`: name, colour, `steps` per
+  level, the `text` drawn on the picture) and `countBadges()`, one account or
+  everybody. `manual: true` ones (Contest Winner, Bug Hunter, Founder) are only
+  given by an admin; the rest are automatic (`autoBadge(id)`).
 - Lazy tables. `badges`: id, name, `about`, and one picture key per level in
   columns named after the levels, `''` where it has none. `badge_awards`: PK
   (`user_id`, `badge_id`), `level` 1-3, `reason`, `hidden`. **An account holds
-  a badge once**: another level replaces it. `badge_counts`: what only the
-  browser can report.
-- **`worker/badges.js` is the automatic ones**: the eleven rules
-  (`AUTO_BADGES`, `steps` per level and the `text` drawn on the picture) and
-  `countBadges()`, one account or everybody. A row in `badges` whose id is
-  listed there is automatic. "Complete" is `Classify` (not Partial); an edit is
+  a badge once**: another level replaces it. `badge_counts`: what can only be
+  counted as it happens.
+- **What the counts mean.** "Complete" is `Classify` (not Partial); an edit is
   one page on one day; Helping Hand leaves out pages the member created; Showman
-  is a published script with colours, a font, a background or CSS of its own.
-- **`awardBadges()` gives them.** `checkBadges(env, ctx, userId, ids)` after a
-  save, comment, publish or Curata grant counts only what that could have
-  earned and what is still open; the nightly cron does everybody. A level only
-  goes up, and stays when a page is deleted. **An admin's Remove on an
-  automatic badge stores `level` 0**, so it is not handed back; every read
-  filters `level > 0`.
+  is a published script with colours, a font, a background or CSS of its own;
+  Teensy is the script page's cut (15); views are the last 180 days, all that
+  `page_views` keeps; Beloved counts people, not saves; Full Bag leaves out the
+  wiki's own Other type; Gallerist is a gallery's team, not admins.
+- **`awardBadges()` gives them.** `badgeSave()` after a page save (it also
+  leaves the marks for Tagger, Necromancer and Night Owl, one row per page or
+  day; the hour is the writer's own, from `request.cf.timezone`) and
+  `checkBadges()` after a comment, publish, approval or Curata grant count only
+  what that could have earned and what is still open (`SAVE_BADGES`). The
+  nightly cron does everybody, and is the only thing that gives the ones about
+  other people's doings. A level only goes up, and stays when a page is
+  deleted. **An admin's Remove on an automatic badge stores `level` 0**, so it
+  is not handed back; every read filters `level > 0`.
 - **The first pass over everybody tells nobody** (`settings.badges_launched`
-  marks it done). The dashboard's "Give out the automatic badges" runs it by
-  hand, counts first; otherwise the first night does. After that an earned
+  marks it done) and credits tags given before anybody counted
+  (`backfillTaggers()`). The dashboard's "Give out the automatic badges" runs it
+  by hand, counts first; otherwise the first night does. After that an earned
   badge sends the usual `dms` row, from the first admin account.
-- Regular, Nothing Left and Icon Smith come from the reader's browser:
-  `BotcData.badgeEvent(id)` -> `POST /api/badge-event`, signed in only,
+- Regular, Gambler, Icon Smith, Lost and Nothing Left come from the reader's
+  browser: `BotcData.badgeEvent(id)` -> `POST /api/badge-event`, signed in only,
   counted per account, never which pages were read. The browser stops
-  reporting once it is earned.
-- **Changing a condition**: edit `worker/badges.js`, run
-  `python3 migration/make-badges.py` (prints the wording on the art in
-  `migration/badge-art/`, in Dumbledor, which has no apostrophe), raise
-  `BADGE_ART_V`, run the asset build. The pictures are cached for a year.
-- The first set is written once, marked by `settings.badges_seeded`, so a
-  deleted badge stays deleted. A badge an admin adds has its pictures in R2 as
+  reporting once the last level is earned.
+- **Ensemble is counted in JS on purpose**: `json_each` over every roster read
+  23 million rows on the live data.
+- **Adding or changing one**: edit `worker/badges.js`, put its icon in
+  `migration/badge-art/icons/` (clip art through Icon Forge, once per metal; the
+  owner wants icons found, not generated, and its README says where each came
+  from), run `python3 migration/make-badges.py [id]`, raise `BADGE_ART_V`, run
+  the asset build. The lettering is Dumbledor, which has no apostrophe. The
+  pictures are cached for a year.
+- Each badge in the list gets its row once (`settings.badges_seeded` holds the
+  ids), so a deleted one stays deleted and a new one arrives on the next
+  deploy. A badge an admin adds by hand has its pictures in R2 as
   `badges/{token}-{level}.{ext}`, minted by the Worker and shrunk to 480px in
   the admin's browser (`assets/badges-admin.js`); not in `R2_PREFIXES`.
 - **Profile**: `badgesOf()` rides `/api/user` as `profile.badges`, gold first,
-  hidden ones left out. A tap opens the picture large. No badges, no row.
+  hidden ones left out; nine show, the rest behind "All N badges". A tap opens
+  the picture large. No badges, no row.
 - **Hiding**: "Your Badges" on the account page (`GET/POST
   /api/account/badges`). Moving a hidden badge up leaves it hidden.
 - Every change bumps the `badge` cache scope, which no feed depends on; only
   the anonymous profile copy, keyed on the global counter, rolls.
-- `GET/POST /api/admin/badges`: `award`, `remove`, `save`, `delete`, `sweep`
-  (a dry run unless `dryRun: false`); every answer carries the fresh lists.
-  Awards are in the account backup and go with the account.
+- `GET /api/admin/badges[?user=]` lists the newest 60 awards or one person's;
+  POST `award`, `remove`, `save`, `delete`, `sweep` (a dry run unless
+  `dryRun: false`), and every answer carries the fresh lists. Awards are in the
+  account backup and go with the account.
 - Left out on purpose: badges beside names in comments.
 
 ## The wiki logo (switchable versions)

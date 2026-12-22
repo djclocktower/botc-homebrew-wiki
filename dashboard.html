@@ -332,7 +332,9 @@
   .feed .bdg-row::before { content: none; }
   .bdg-text { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
   .bdg-reason { display: block; font-size: .85rem; opacity: .8; overflow-wrap: anywhere; }
-  .bdg-head { margin: 18px 0 8px; }
+  .bdg-head { margin: 18px 0 8px; overflow-wrap: anywhere; }
+  .bdg-all { margin-top: 18px; }
+  .bdg-all summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
   .bdg-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
   .bdg-tile { flex: 0 1 220px; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8); padding: 8px; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
   .bdg-pics, .bdg-acts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -570,8 +572,9 @@
           <button type="button" class="small-btn" id="bdg-award" disabled>Award</button>
         </div>
         <div class="toast" id="bdg-toast"></div>
+        <h4 class="bdg-head"><span id="bdg-whose"></span> <button type="button" class="small-btn alt" id="bdg-everyone" hidden>Everyone</button></h4>
         <div id="bdg-awards"></div>
-        <h4 class="bdg-head">All badges</h4>
+        <details class="bdg-all"><summary>All badges</summary>
         <div class="bdg-tiles" id="bdg-tiles"></div>
         <div class="bdg-form bdg-new">
           <div class="lg-head bdg-wide" id="bdg-form-head">Add a badge</div>
@@ -586,6 +589,7 @@
           </div>
         </div>
         <div class="toast" id="bdg-edit-toast"></div>
+        </details>
       </section>
       <section class="panel" id="marks-panel">
         <h3>Creator marks <span class="count-pill" id="cm-count"></span></h3>
