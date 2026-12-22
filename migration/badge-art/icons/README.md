@@ -30,10 +30,18 @@ the owner asked for that.
 | bug-hunter | https://openclipart.org/detail/288783 | j4p4n |
 | founder | https://openclipart.org/detail/1734 | johnny_automatic |
 | gallerist | https://openclipart.org/detail/284148 | Firkin |
-
-The eleven first ones (almanac, scriptwriter, chatterbox, editor, curata,
-helping-hand, matchmaker, showman, regular, nothing-left, icon-smith) were
-made for the wiki.
+| almanac | https://openclipart.org/detail/349669 | revzack |
+| scriptwriter | https://openclipart.org/detail/8872 | Gerald_G |
+| chatterbox | https://openclipart.org/detail/164347 | PrinterKiller |
+| editor | https://openclipart.org/detail/298211 | oksmith |
+| curata | https://openclipart.org/detail/171024 | Last-Dino |
+| helping-hand | https://openclipart.org/detail/57067 | palomaironique |
+| matchmaker | https://openclipart.org/detail/320480 | liftarn |
+| showman | https://openclipart.org/detail/181579 | Arvin61r58 |
+| regular | https://openclipart.org/detail/319809 | j4p4n |
+| nothing-left | https://openclipart.org/detail/220035 | frankes |
+| icon-smith | https://openclipart.org/detail/294010 | j4p4n |
 
 Icon Forge settings: line details, colour edges and shadow 0, highlights 0.5,
 threshold 200, line thicken 2, border 7.
+Hole filling is off for regular, or the mug handle closes up.

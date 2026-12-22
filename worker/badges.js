@@ -8,7 +8,7 @@
    only ever given by an admin; the rest are given by awardBadges(). */
 export const BADGE_LEVELS = ['bronze', 'silver', 'gold'];   // stored as 1, 2, 3
 // Raised whenever the committed pictures change, since they are cached for good.
-export const BADGE_ART_V = 3;
+export const BADGE_ART_V = 4;
 
 // (id, name, colour, steps, text): three steps and three lines, or one of each.
 function badge(id, name, colour, steps, text, more) {
