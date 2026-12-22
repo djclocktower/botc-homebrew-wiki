@@ -172,6 +172,9 @@ as it always was. The browser's copy is still what the page works from.
   account's version is the newer one the reply names the id in `lost` (never
   in `saved`), so the browser takes the account's version instead of marking
   its own losing text as synced.
+- **A delete names the version too** (`{id, base}`): a script saved again on
+  another device since is kept, and comes back as `keptScripts`. The older
+  copy is always written BEFORE the row it is a copy of is replaced.
 - **Every write is conditional.** The UPDATE carries `AND saved=?` (the row
   that was read) and is looked at again when it changed nothing; the INSERT
   carries the limit in its own WHERE (`insertUnder`). Two saves arriving
@@ -211,7 +214,9 @@ as it always was. The browser's copy is still what the page works from.
   like `/api/attachment` (type whitelist, byte sniffing, 5 MB). `library/` is
   in `R2_SERVE_PREFIXES`, `run_worker_first` and the orphan sweep, whose
   references now include `script_library.data`. 200 images an account
-  (`MY_SCRIPT_IMAGES_MAX`), and account deletion deletes them.
+  (`MY_SCRIPT_IMAGES_MAX`). `freeLibraryImages()` deletes the ones nothing
+  names any more (scripts, designs, pages and their history) when a script is
+  deleted and when the limit is reached; a read that fails deletes nothing.
 
 - **The roster is drawn as the character SHEET** by default, not as cards:
   one parchment per team, two columns of rows, the name opening the line and

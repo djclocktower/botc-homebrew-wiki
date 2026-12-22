@@ -88,3 +88,52 @@ test('a suspended account or a locked wiki cannot save a design, and only plain 
   f.db.prepare('UPDATE users SET banned=1 WHERE id=1').run();
   assert.equal((await post(f, 1, body)).status, 403);
 });
+
+test('a save over another editor\'s newer design is refused unless forced', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  const store = new Map();
+  let n = 0;
+  f.env.ART = {
+    async get(k) { const v = store.get(k); return v ? { etag: v.etag, customMetadata: v.meta, async json() { return JSON.parse(v.body); } } : null; },
+    async put(k, body, o) {
+      const prev = store.get(k), c = o.onlyIf;
+      if (c && (c.etagDoesNotMatch === '*' ? prev : !prev || prev.etag !== c.etagMatches)) return null;
+      store.set(k, { body, etag: String(++n), meta: o.customMetadata });
+      return store.get(k);
+    },
+    async delete(k) { store.delete(k); },
+  };
+  f.db.prepare("INSERT INTO users(id,username,password_hash) VALUES(1,'user-1','')").run();
+  f.state.sessions.set('sess:user-1', { userId: 1, username: 'user-1' });
+  f.insert('scripts', 'night-set', { slug: 'night-set', name: 'Night Set', author: 'x', characters: ['off-imp'] });
+  f.db.prepare('UPDATE scripts SET owner_id=1 WHERE slug=?').run('night-set');
+  const save = async (value, extra) => {
+    const r = await post(f, 1, { type: 'script', slug: 'night-set', design: { ...design, options: { value } }, ...extra });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const pause = () => new Promise(r => setTimeout(r, 3));
+  const now = async () => (await get(f, 1, 'type=script&slug=night-set')).json();
+
+  const a = await save(1, { base: '' });
+  assert.equal(a.status, 200);
+  await pause();
+  const b = await save(2, { base: a.savedAt });
+  assert.equal(b.status, 200);
+  for (const base of ['', a.savedAt]) {
+    const c = await save(3, { base });
+    assert.deepEqual([c.status, c.conflict, c.savedAt], [409, true, b.savedAt]);
+  }
+  assert.equal((await now()).design.options.value, 2);
+  assert.equal((await save(4, { base: a.savedAt, force: true })).status, 200);
+  assert.equal((await save(5)).status, 200, 'no base saves as before');
+
+  // two at once on the same base: one is told
+  const { savedAt } = await now();
+  const both = await Promise.all([save(6, { base: savedAt }), save(7, { base: savedAt })]);
+  assert.deepEqual(both.map(x => x.status).sort(), [200, 409]);
+  assert.ok(both.find(x => x.status === 409).savedAt);
+
+  f.env.ART.get = async () => { throw new Error('R2 down'); };
+  assert.equal((await save(8, { base: 'x' })).status, 503, 'never written over a design that could not be read');
+});

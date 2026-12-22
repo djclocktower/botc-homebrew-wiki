@@ -125,7 +125,12 @@
   }
   function fetchMe() {
     return fetch('/api/me', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        // An error page says nothing about who is reading: read as "logged
+        // out" it cleared the login hint and swapped an editor's account.
+        if (r.ok === false) throw new Error('/api/me answered ' + r.status);
+        return r.json();
+      })
       .then(function (m) {
         try { sessionStorage.setItem(ME_KEY, JSON.stringify({ ts: Date.now(), me: m })); } catch (e) {}
         if (!(m && m.loggedIn)) clearLoginHint();
@@ -150,7 +155,10 @@
         return loginHint() ? withHint() : LOGGED_OUT;
       });
     }
-    return mePromise;
+    // A failure is not an answer to keep: the next me() asks again.
+    var asked = mePromise;
+    asked.catch(function () { if (mePromise === asked) mePromise = null; });
+    return asked;
   }
   // Forget the answer (the logout button, a page restored from the
   // back/forward cache). The next me() asks again.
@@ -286,6 +294,180 @@
     window.addEventListener('pageshow', function (e) { if (e.persisted) applyTheme(); });
   }
 
+  /* ---- work in one browser space moved into another ----
+     The tools keep their work under keys of their own per account. What a
+     guest made is moved to the account that signs in, and what was made
+     while /api/me could not be reached (':offline:') to whoever it was.
+     `from` and `to` name a key in each space. Nothing is dropped: where both
+     sides hold something the two are joined, or the incoming one is kept
+     beside it. Each part is removed from the old space only once it is
+     written in the new one, so a full storage leaves it where it was. */
+  function readKey(k, fallback) {
+    try {
+      var v = JSON.parse(localStorage.getItem(k));
+      return v && Array.isArray(v) === Array.isArray(fallback) && typeof v === 'object' ? v : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeKey(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+  function moveKey(from, to) {
+    var v = localStorage.getItem(from);
+    if (v === null) return;
+    try { localStorage.setItem(to, v); }
+    catch (e) {
+      // No room for two copies of it at once.
+      localStorage.removeItem(from);
+      try { localStorage.setItem(to, v); } catch (e2) { localStorage.setItem(from, v); throw e2; }
+      return;
+    }
+    localStorage.removeItem(from);
+  }
+  function adoptKey(from, to) {
+    if (localStorage.getItem(from) !== null && localStorage.getItem(to) === null) moveKey(from, to);
+  }
+  // A script as text, without the link to its My Scripts entry.
+  function scriptText(chars, meta) {
+    var m = {};
+    Object.keys(meta || {}).sort().forEach(function (k) { if (k !== 'libId') m[k] = meta[k]; });
+    return JSON.stringify([chars || [], m]);
+  }
+  // The author is filled in by the page, so on its own it is not a script.
+  function scriptEmpty(chars, meta) {
+    return !chars.length && !Object.keys(meta).some(function (k) {
+      var v = meta[k];
+      return k !== 'libId' && k !== 'author' && v && (typeof v !== 'object' || Object.keys(v).length);
+    });
+  }
+  function mergeScripts(from, to) {
+    var chars = readKey(from('botc_script'), []), meta = readKey(from('botc_script_meta'), {});
+    var theirs = readKey(from('botc_script_library'), []).filter(function (e) { return e && e.id; });
+    var hasOpen = !scriptEmpty(chars, meta);
+    if (!hasOpen && !theirs.length) {
+      ['botc_script', 'botc_script_meta', 'botc_script_library', 'botc_script_library_gone']
+        .forEach(function (k) { localStorage.removeItem(from(k)); });
+      return;
+    }
+    function newId() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    var myChars = readKey(to('botc_script'), []), myMeta = readKey(to('botc_script_meta'), {});
+    var takeOpen = hasOpen && scriptEmpty(myChars, myMeta);
+    var libId = meta.libId || '';
+    if (hasOpen && !takeOpen && scriptText(chars, meta) !== scriptText(myChars, myMeta)) {
+      // The account has a script open already: this one becomes an entry in
+      // My Scripts, or brings the entry it was opened from up to date.
+      var entry = theirs.filter(function (e) { return e.id === libId; })[0];
+      if (!entry) theirs.unshift(entry = { id: libId = newId(), updated: 0 });
+      if (scriptText(entry.chars, entry.meta) !== scriptText(chars, meta)) {
+        entry.chars = chars; entry.meta = meta; entry.updated = Date.now();
+      }
+    }
+    var lib = readKey(to('botc_script_library'), []), byId = {}, add = [];
+    lib.forEach(function (e) { if (e && e.id) byId[e.id] = e; });
+    theirs.forEach(function (e) {
+      var same = byId[e.id];
+      if (same && scriptText(same.chars, same.meta) === scriptText(e.chars, e.meta)) return;
+      if (same) {
+        var id = newId();
+        if (e.id === libId) libId = id;
+        e.id = id;
+      }
+      // Never the account's yet, whatever the old space said.
+      delete e.saved; delete e.syncedUpdated;
+      e.meta = e.meta || {};
+      e.meta.libId = e.id;
+      add.push(e);
+    });
+    if (add.length) writeKey(to('botc_script_library'), add.concat(lib));
+    localStorage.removeItem(from('botc_script_library'));
+    localStorage.removeItem(from('botc_script_library_gone'));
+    if (takeOpen) {
+      if (libId) meta.libId = libId;
+      writeKey(to('botc_script_meta'), meta);
+      writeKey(to('botc_script'), chars);
+    }
+    localStorage.removeItem(from('botc_script'));
+    localStorage.removeItem(from('botc_script_meta'));
+  }
+  var TOKEN_LOOKS = ['botc_token_style_v1', 'botc_token_adj_v1', 'botc_token_assets_v1'];
+  function mergeTokens(from, to) {
+    function join(k, idOf) {
+      if (localStorage.getItem(from(k)) === null) return;
+      if (localStorage.getItem(to(k)) !== null) {
+        var mine = readKey(to(k), []), have = {};
+        mine.forEach(function (x) { have[idOf(x)] = 1; });
+        var more = readKey(from(k), []).filter(function (x) { return !have[idOf(x)]; });
+        if (more.length) writeKey(to(k), mine.concat(more));
+        localStorage.removeItem(from(k));
+      } else moveKey(from(k), to(k));
+    }
+    // The characters first: a set naming one that is not there yet loses it.
+    join('botc_token_ext_v1', function (c) { return c && c.slug; });
+    join('botc_token_set', String);
+    var OVR = 'botc_token_ovr_v1', ovr = readKey(from(OVR), {});   // rewordings, by character
+    if (Object.keys(ovr).length) writeKey(to(OVR), Object.assign(ovr, readKey(to(OVR), {})));
+    localStorage.removeItem(from(OVR));
+    TOKEN_LOOKS.forEach(function (k) { adoptKey(from(k), to(k)); });
+  }
+  // Fancy Scripts: one design being worked on, and a short list of others.
+  function mergeFancy(from, to) {
+    var OPEN = 'botc_fancy_v2', RECENT = 'botc_fancy_recent';
+    adoptKey(from(OPEN), to(OPEN));
+    var left = localStorage.getItem(from(OPEN));
+    if (left === null && localStorage.getItem(from(RECENT)) === null) return;
+    var list = readKey(to(RECENT), []), have = {};
+    list.forEach(function (d) { if (d) have[d.key] = 1; });
+    var more = readKey(from(RECENT), []).filter(function (d) { return d && !have[d.key]; });
+    if (left !== null && left !== localStorage.getItem(to(OPEN))) {
+      var design = readKey(from(OPEN), {});
+      if (design.key && design.script) {
+        more = more.filter(function (d) { return d.key !== design.key; });
+        more.unshift({ key: design.key, name: design.sourceLabel || 'Untitled', at: Date.now(), design: design });
+      }
+    }
+    if (more.length) writeKey(to(RECENT), more.concat(list));
+    localStorage.removeItem(from(OPEN));
+    localStorage.removeItem(from(RECENT));
+  }
+  /* Which account a browser's ':offline:' work belongs to: the last one this
+     browser saw, unless somebody has logged in or out since. '' is unknown,
+     and goes to whoever is found next. */
+  var OFFLINE_KEY = 'botc_offline_spaces', LAST_KEY = 'botc_tool_last';
+  function sessionMark() { return localStorage.getItem('botc_tool_session') || ''; }
+  function rememberOwner(owner) {
+    var last = readKey(LAST_KEY, {});
+    if (last.owner !== owner || last.mark !== sessionMark()) writeKey(LAST_KEY, { owner: owner, mark: sessionMark() });
+  }
+  function noteOffline(tab) {
+    var spaces = readKey(OFFLINE_KEY, {}), last = readKey(LAST_KEY, {});
+    if (spaces[tab] != null) return;
+    spaces[tab] = last.owner && last.mark === sessionMark() ? last.owner : '';
+    writeKey(OFFLINE_KEY, spaces);
+  }
+  /* The designs run to megabytes and only the editors open them, so a reading
+     page leaves them (and the note of an offline space) for the next editor. */
+  function gatherWork(owner, editor, blocked, key) {
+    function bring(from) {
+      mergeScripts(from, key);
+      mergeTokens(from, key);
+      if (editor) mergeFancy(from, key);
+    }
+    var spaces = readKey(OFFLINE_KEY, {});
+    Object.keys(spaces).forEach(function (tab) {
+      if (spaces[tab] && spaces[tab] !== owner) return;
+      try {
+        bring(function (k) { return k + ':offline:' + tab; });
+        if (!editor) return;
+        // What the account already has its own of (a token style) stays out.
+        TOKEN_LOOKS.forEach(function (k) { localStorage.removeItem(k + ':offline:' + tab); });
+        delete spaces[tab];
+        if (Object.keys(spaces).length) writeKey(OFFLINE_KEY, spaces); else localStorage.removeItem(OFFLINE_KEY);
+      } catch (e) { /* storage is full: it stays where it is */ }
+    });
+    if (!owner) return;
+    rememberOwner(owner);
+    // Never another signed-in account's: a key an older release may have
+    // left for one reads as empty here.
+    bring(function (k) { return blocked[k] ? k + ':none' : k; });
+  }
+
   // A tool tab keeps the identity it opened with. The server checks the
   // same ID on writes, even when a different tab has replaced the cookie.
   var tools;
@@ -298,6 +480,7 @@
       return m;
     }).then(function (m) {
       var owner = identity(m);
+      if (m.loggedIn && !owner) throw new Error('No account in the answer');
       // Old releases used one set of keys. Move an account's copy out
       // of the guest space before any tool can read it.
       var blocked = {};
@@ -328,38 +511,7 @@
       migrate('botc_fancy_cloud', ['botc_fancy_v2', 'botc_fancy_cloud'], true);
 
       function key(k) { return owner ? k + ':id:' + owner : blocked[k] ? k + ':guest' : k; }
-      // Keep the first-login handoff of guest work. Never adopt another
-      // signed-in user's unsent edits just because they lack a save stamp.
-      if (owner && editor) {
-        try {
-          function adopt(k) {
-            var v = localStorage.getItem(k);
-            if (blocked[k] || v === null || localStorage.getItem(key(k)) !== null) return;
-            localStorage.setItem(key(k), v);
-            localStorage.removeItem(k);
-          }
-          if (!blocked.botc_script_library) {
-            var lib = 'botc_script_library';
-            var guest = JSON.parse(localStorage.getItem(lib) || '[]');
-            if (Array.isArray(guest) && guest.length) {
-              var mine = JSON.parse(localStorage.getItem(key(lib)) || '[]');
-              var ids = new Set(mine.map(function (x) { return x.id; }));
-              localStorage.setItem(key(lib), JSON.stringify(mine.concat(guest.filter(function (x) { return !ids.has(x.id); }))));
-              localStorage.removeItem(lib);
-            }
-          }
-          if (localStorage.getItem(key('botc_script')) === null && localStorage.getItem(key('botc_script_meta')) === null) {
-            adopt('botc_script'); adopt('botc_script_meta');
-          }
-          if (localStorage.getItem(key('botc_token_set')) === null) {
-            adopt('botc_token_set'); adopt('botc_token_ext_v1');
-            adopt('botc_token_style_v1'); adopt('botc_token_adj_v1'); adopt('botc_token_assets_v1');
-          }
-          if (localStorage.getItem(key('botc_fancy_v2')) === null) {
-            adopt('botc_fancy_v2'); adopt('botc_fancy_cloud');
-          }
-        } catch (e) { /* keep the original if storage is full */ }
-      }
+      try { gatherWork(owner, editor, blocked, key); } catch (e) { /* storage is off or full: what is there stays */ }
       window.addEventListener('storage', function (e) {
         if (e.key !== 'botc_tool_session') return;
         forgetMe();
@@ -381,8 +533,9 @@
       try {
         tab = sessionStorage.getItem('botc_offline_tab') || tab;
         sessionStorage.setItem('botc_offline_tab', tab);
+        noteOffline(tab);
       } catch (e) {}
-      return { owner: '', username: '', key: function (k) { return k + ':offline:' + tab; } };
+      return { owner: '', username: '', offline: true, key: function (k) { return k + ':offline:' + tab; } };
     });
     return tools;
   }

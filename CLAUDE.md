@@ -5911,6 +5911,9 @@ legacy session its hint, and looks again). site.js sets `botcMePromise`
 from it; favorites.js asks it. On a back/forward-cache restore (`pageshow`
 with `persisted`) site.js repaints the account link if the hint changed,
 and favorites.js/card-actions.js re-read the saved lists.
+**A failed `/api/me` is "unknown", never "logged out"**: the Worker answers 503
+when it cannot read the account, and data.js keeps no failure. Tools opened
+then work under `:offline:` keys, joined to the account on the next good load.
 
 The character lists (`/all-characters`, `/team`, `/tag`, see the
 architecture notes) are cached the same way but by `worker/list-pages.js`

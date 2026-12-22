@@ -159,3 +159,35 @@ test('a failed backup never replaces the current design', async t => {
   assert.equal(kept.at, original.at);
   assert.deepEqual(kept.design.script, ['imp']);
 });
+
+test('a long name full of emoji saves, whole characters only', async t => {
+  const f = await setup();
+  t.after(() => f.finish());
+  const long = 'a' + '\u{1F383}'.repeat(80);           // 161 units: both cuts land inside a pair
+  let r = await post(f, 1, { key: 'name:' + long, name: long, design: design() });
+  assert.equal(r.status, 200);
+  const { at } = await r.json();
+  let d = (await list(f, 1)).designs[0];
+  assert.ok(d.name.isWellFormed() && d.key.isWellFormed());
+  assert.ok(d.name.length <= 60 && d.key.length <= 120);
+  // found again by the key it was sent under, or by the one it was stored under
+  for (const k of ['name:' + long, d.key]) {
+    assert.equal((await f.request('/api/my-designs?key=' + encodeURIComponent(k), { headers: as(1) })).status, 200);
+  }
+  // a stale save makes a copy, whose key and name are cut again
+  r = await post(f, 1, { key: 'name:' + long, name: long, base: 'stale' + at, design: design({ options: { a: 1 } }) });
+  assert.equal(r.status, 200);
+  assert.match((await r.json()).copy, / \(copy\)$/);
+  assert.ok((await list(f, 1)).designs.every(x => x.key.isWellFormed() && x.name.isWellFormed()));
+  // half an emoji, as a browser that cut it badly sends
+  assert.equal((await post(f, 1, { key: 'name:x\ud83c', name: 'x\ud83c', design: design() })).status, 200);
+  assert.equal((await post(f, 1, { remove: 'name:x\ud83c' })).status, 200);
+});
+
+test('a design that cannot be read is not reported as missing', async t => {
+  const f = await setup();
+  t.after(() => f.finish());
+  await post(f, 1, { key: 'wiki:a', design: design() });
+  f.env.ART.get = async () => { throw new Error('R2 down'); };
+  assert.equal((await f.request('/api/my-designs?key=wiki:a', { headers: as(1) })).status, 503);
+});

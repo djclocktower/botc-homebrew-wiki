@@ -662,6 +662,8 @@ design only to someone who can edit the draft.
   made from that same saved version (`serverAt` in the autosave, compared
   with `savedAt`), so a reader's own edits survive a reload but the owner's
   next save reaches them.
+- **A save names the version it was opened from** (`base`, the `savedAt`):
+  409 `conflict` when another editor saved since, and `force: true` replaces it.
 - Capped at `FANCY_DESIGN_MAX` (8 MB: uploads ride inside). Purging the page
   deletes the file, or a new page on the slug would open with it.
 - **A saved design is shown to every reader, and its uploads end up inside

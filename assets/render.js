@@ -873,6 +873,8 @@
     return typeof value === 'string' ? idSegment(value).slice(0, 20) : '';
   }
   function shortId(c) {
+    // A character made for one script has no page, and so no identity.
+    if (c.own) return idSegment(c.name);
     // A page saved before it had a name carries `untitled-{random}` for good.
     return idSegment(String(c.slug || '').replace(/^untitled-/, idSegment(c.name) || 'untitled'));
   }

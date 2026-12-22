@@ -132,7 +132,9 @@
  *                                what the page's Download JSON button links to
  *   GET  /api/fancy-design    -> the Fancy Scripts design saved with a script or
  *   POST /api/fancy-design       collection (?type=&slug=), and saving one: R2
- *                                fancy/{type}/{slug}.json, editors of the page only
+ *                                fancy/{type}/{slug}.json, editors of the page
+ *                                only; `base` (the savedAt it was loaded with)
+ *                                is a 409 when another save came first
  *
  *   -- the Galleries (/starlit, /fridge; see GALLERIES) --
  *   GET  /fridge              -> the Fridge Gallery's page, drawn from starlit.html
@@ -229,9 +231,10 @@
  *   POST /api/favorite-lists  -> {action: create|rename|delete, id, name}:
  *                                a reader's own lists (Favorites is fixed)
  *   GET  /api/my-scripts      -> the Script Builder's My Scripts for this account
- *   POST /api/my-scripts      -> {put:[{id, chars, meta, updated, base}], remove:[id]}:
- *                                save or delete saved scripts (50 per account);
- *                                a save over a newer one keeps both
+ *   POST /api/my-scripts      -> {put:[{id, chars, meta, updated, base}],
+ *                                remove:[id | {id, base}]}: save or delete saved
+ *                                scripts (50 per account); a save over a newer
+ *                                one keeps both, a delete of one keeps it
  *   GET  /api/my-designs      -> this account's Fancy Scripts designs ({key, name,
  *                                at}); ?key= gives one whole
  *   POST /api/my-designs      -> {key, name, design, base} saves one (25 an
@@ -699,14 +702,14 @@ const IMAGE_REF_RE = /(?:art|scripts|collections|attachments|library)\/[^"\\\n\r
    wiki pages and news embed any assets/ path in their body text. A table or
    column that was never created holds no references; any OTHER failure
    throws, because an empty answer here would mark every file an orphan. */
+const IMAGE_REF_SOURCES = [['characters', 'data'], ['collections', 'data'], ['scripts', 'data'], ['pages', 'data'],
+  ['news', 'data'], ['settings', 'value'], ['comments', 'images'], ['messages', 'images'], ['modmail_replies', 'images'],
+  ['script_library', 'data']];
 async function imageReferences(env) {
   await ensurePagesTable(env);
   await ensureNewsTable(env);
   const refs = new Set();
-  const sources = [['characters', 'data'], ['collections', 'data'], ['scripts', 'data'], ['pages', 'data'],
-    ['news', 'data'], ['settings', 'value'], ['comments', 'images'], ['messages', 'images'], ['modmail_replies', 'images'],
-    ['script_library', 'data']];
-  for (const [tbl, col] of sources) {
+  for (const [tbl, col] of IMAGE_REF_SOURCES) {
     let results;
     try { ({ results } = await env.DB.prepare(`SELECT ${col} AS v FROM ${tbl}`).all()); }
     catch (e) {
@@ -733,6 +736,10 @@ function imageOrphaned(key, refs, userIds) {
     const m = key.match(/^avatars\/u(\d+)(?:-bg|-st\d{1,2})?\./);
     return !!m && !userIds.has(m[1]);
   }
+  // A member's saved-script images can also be named by a design in R2, which
+  // this scan does not read: freeLibraryImages() looks after those, and only
+  // what a gone account left is swept here.
+  if (key.startsWith(LIBRARY_PREFIX) && userIds.has(key.split('/')[1])) return false;
   // A copy stands or falls with its original: purging orphaned art used to
   // leave its thumbnail and its resized banners behind for good.
   if (key.startsWith(THUMB_PREFIX)) key = 'art/' + key.slice(THUMB_PREFIX.length).replace(/\.webp$/i, '');
@@ -2608,9 +2615,201 @@ function myScriptCopyData(data) {
     const d = JSON.parse(data);
     d.meta = d.meta && typeof d.meta === 'object' ? d.meta : {};
     delete d.meta.libId;
-    d.meta.name = (String(d.meta.name || 'Untitled Script') + ' (older copy)').slice(0, 90);
+    d.meta.name = cutText(String(d.meta.name || 'Untitled Script') + ' (older copy)', 90);
     return JSON.stringify(d);
   } catch { return data; }
+}
+/* At most n characters, never ending in half of one (an emoji is two code
+   units), and with no stray half left anywhere: encodeURIComponent throws on
+   one. */
+function cutText(v, n) {
+  return String(v == null ? '' : v).slice(0, n)
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])$/, '')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
+}
+// A stored row as the browser gets it; null when its JSON cannot be read.
+function myScriptOut(r) {
+  try {
+    const d = JSON.parse(r.data);
+    return { id: r.id, chars: d.chars || [], meta: d.meta || {}, updated: r.updated, saved: r.saved };
+  } catch { return null; }
+}
+
+/* POST /api/my-scripts. Each put carries `base`, the `saved` stamp the
+   browser last agreed on: the same as the row's means an ordinary save.
+   Anything else means another device saved in between: the newer edit
+   (`updated`) takes the id and the other is kept as an "(older copy)". The
+   answer gives every id's new `saved` stamp, and `conflicts` tells the
+   browser to read the list again.
+   A remove is an id, or {id, base}: with a base, a script saved again since
+   is kept and handed back instead. Not a content write: nothing public
+   changes. */
+async function saveMyScripts(env, ctx, request, sess) {
+  if (await rateLimited(env, request, 'mylib', 900, 3600, { sess })) {
+    return tooManyResponse('Too many saves in the last hour. Your scripts are still kept in this browser.', 3600);
+  }
+  if (Number(request.headers.get('content-length') || 0) > MY_SCRIPTS_BODY_MAX) {
+    return jsonResponse({ error: 'Too much to save at once.' }, { status: 413 });
+  }
+  const b = (await request.json().catch(() => null)) || {};
+  await ensureMyScriptsTable(env);
+  const uid = sess.userId, now = Date.now();
+  const rowOf = id => env.DB.prepare('SELECT id, data, updated, saved FROM script_library WHERE user_id=? AND id=?').bind(uid, id).first();
+  const changed = r => !!(r && r.meta && r.meta.changes);
+  // The limit is part of the INSERT itself, so two saves arriving together
+  // cannot both pass a count that was read beforehand.
+  const insertUnder = async (id, data, updated, limit) => changed(await env.DB.prepare(
+    'INSERT OR IGNORE INTO script_library (user_id, id, data, updated, saved) SELECT ?,?,?,?,? ' +
+    'WHERE (SELECT COUNT(*) FROM script_library WHERE user_id=?) < ?').bind(uid, id, data, updated, now, uid, limit).run());
+
+  const kept = [];
+  let removed = 0;
+  const removes = (Array.isArray(b.remove) ? b.remove : b.remove == null ? [] : [b.remove]).slice(0, 100)
+    .map(r => (r && typeof r === 'object' ? { id: String(r.id || ''), base: Number(r.base) || 0 } : { id: String(r), base: Number(b.base) || 0 }))
+    .filter(r => /^[a-z0-9_-]{1,40}$/i.test(r.id));
+  for (const { id, base } of removes) {
+    const gone = changed(await (base
+      ? env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=? AND saved=?').bind(uid, id, base)
+      : env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=?').bind(uid, id)).run());
+    if (gone) { removed++; continue; }
+    const row = base ? await rowOf(id) : null;
+    const out = row && myScriptOut(row);
+    if (out) kept.push(out);
+  }
+  if (removed && env.ART) {
+    ctx.waitUntil(freeLibraryImages(env, uid, 7 * 86400000)
+      .catch(e => console.error('[my-scripts] images not freed:', (e && e.message) || e)));
+  }
+
+  const saved = {}, lost = [];
+  let conflicts = 0, full = 0, tooBig = 0;
+  for (const raw of (Array.isArray(b.put) ? b.put : []).slice(0, MY_SCRIPTS_MAX + 10)) {
+    const e = cleanMyScript(raw);
+    if (!e) continue;
+    if (e.tooBig) { tooBig++; continue; }
+    // Read, then write only if the row is still the one that was read; a save
+    // that landed in between is looked at again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const row = await rowOf(e.id);
+      if (!row) {
+        if (await insertUnder(e.id, e.data, e.updated, MY_SCRIPTS_MAX)) { saved[e.id] = now; break; }
+        if (!(await rowOf(e.id))) { full++; break; }
+        continue;
+      }
+      if (row.data === e.data) { saved[e.id] = row.saved; break; }
+      const agreed = row.saved === e.base;
+      const wins = agreed || e.updated >= row.updated;
+      // Saved somewhere else since this browser last looked: the newer edit
+      // keeps the script and the older is kept as its own entry. The copy
+      // goes in FIRST: a write that fails after it leaves one entry too many,
+      // never one too few.
+      let copyId = '';
+      if (!agreed) {
+        copyId = myScriptId();
+        const old = wins ? row : e;
+        if (!(await insertUnder(copyId, myScriptCopyData(old.data), old.updated, MY_SCRIPTS_MAX + MY_SCRIPT_COPIES))) { full++; break; }
+        if (!wins) { conflicts++; lost.push(e.id); break; }
+      }
+      const stamp = Math.max(now, row.saved + 1);
+      if (changed(await env.DB.prepare('UPDATE script_library SET data=?, updated=?, saved=? WHERE user_id=? AND id=? AND saved=?')
+        .bind(e.data, e.updated, stamp, uid, e.id, row.saved).run())) {
+        saved[e.id] = stamp;
+        if (copyId) conflicts++;
+        break;
+      }
+      // The row moved on again, so what was copied is not what is replaced.
+      if (copyId) await env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=?').bind(uid, copyId).run();
+    }
+  }
+  return jsonResponse({
+    ok: true, saved, lost, conflicts, full, tooBig, max: MY_SCRIPTS_MAX,
+    ...(kept.length ? { kept: true, script: kept[0], keptScripts: kept } : {})
+  });
+}
+
+/* POST /api/my-scripts/image: a logo or background for a saved script. The
+   key is minted here (library/{account}/{token}.{ext}), as for
+   /api/attachment, so nothing a client sends decides where the bytes land;
+   the same type whitelist and byte sniffing. The path comes back without
+   /assets/, which is how the export writes it out as an absolute link. */
+async function saveMyScriptImage(env, request, sess) {
+  if (!env.ART) return jsonResponse({ error: 'Image storage is not configured.' }, { status: 500 });
+  if (await rateLimited(env, request, 'mylibimg', 60, 3600, { sess })) {
+    return tooManyResponse('Too many images in the last hour. Try again later.', 3600);
+  }
+  if (Number(request.headers.get('content-length') || 0) > ATTACH_BYTES * 1.4 + 1024) {
+    return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
+  }
+  const listed = () => env.ART.list({ prefix: LIBRARY_PREFIX + sess.userId + '/', limit: MY_SCRIPT_IMAGES_MAX + 1 }).catch(() => null);
+  const atCap = h => h.objects.length >= MY_SCRIPT_IMAGES_MAX || h.truncated;
+  let held = await listed();
+  // Full: images no script uses any more make room first.
+  if (held && held.objects && atCap(held) && await freeLibraryImages(env, sess.userId, 86400000).catch(() => 0)) held = await listed();
+  if (!held || !held.objects) return jsonResponse({ error: 'Could not check storage.' }, { status: 503 });
+  if (atCap(held)) {
+    return jsonResponse({ error: 'Your account holds ' + MY_SCRIPT_IMAGES_MAX + ' uploaded images. Use an image link instead.' }, { status: 409 });
+  }
+  const b = (await request.json().catch(() => null)) || {};
+  let data = String(b.data || '');
+  let declared = '';
+  if (data.startsWith('data:')) {
+    declared = data.slice(5, data.indexOf(';'));
+    data = data.slice(data.indexOf(',') + 1);
+  }
+  const kind = UPLOAD_CONTENT_TYPES[declared.toLowerCase().split(';')[0].trim()];
+  if (!kind) return jsonResponse({ error: 'Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
+  let bytes;
+  try { bytes = base64ToBytes(data); }
+  catch { return jsonResponse({ error: 'That image could not be read.' }, { status: 400 }); }
+  if (!bytes.length) return jsonResponse({ error: 'That image is empty.' }, { status: 400 });
+  if (bytes.length > ATTACH_BYTES) return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
+  if (sniffImageType(bytes) !== kind.type) {
+    return jsonResponse({ error: 'That file is not the kind of image it says it is. Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
+  }
+  const rand = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 16) || 'x';
+  const key = LIBRARY_PREFIX + sess.userId + '/' + rand + '.' + kind.exts[0];
+  await env.ART.put(key, bytes, {
+    httpMetadata: { contentType: kind.type },
+    customMetadata: { owner: String(sess.userId) }
+  });
+  return jsonResponse({ ok: true, path: key });
+}
+
+/* Deletes an account's saved-script images that nothing names any more: not
+   its scripts, its designs, nor any page (publishing a script carries its
+   logo along). Files newer than `minAge` stay: an image is uploaded before
+   the script using it is saved, perhaps from a browser that is offline. Any
+   read that fails throws before anything is deleted. */
+async function freeLibraryImages(env, userId, minAge) {
+  const prefix = LIBRARY_PREFIX + userId + '/';
+  const held = await env.ART.list({ prefix, limit: 1000 });
+  const spare = new Set(held.objects
+    .filter(o => o.key && (!minAge || (o.uploaded && Date.now() - new Date(o.uploaded).getTime() > minAge)))
+    .map(o => o.key));
+  const ref = new RegExp(prefix + '[a-z0-9]+\\.[a-z]+', 'g');
+  const keep = text => { for (const key of String(text || '').match(ref) || []) spare.delete(key); };
+  const pages = async () => {
+    for (const [tbl, col] of [...IMAGE_REF_SOURCES, ['revisions', 'data'], ['suggestions', 'data']]) {
+      if (!spare.size) return;
+      try {
+        const { results } = await env.DB.prepare(`SELECT ${col} AS v FROM ${tbl} WHERE instr(${col}, ?) > 0`).bind(prefix).all();
+        for (const r of results || []) keep(r.v);
+      } catch (e) { if (!isMissingSchema(e)) throw e; }
+    }
+  };
+  await pages();
+  if (spare.size) {
+    const mine = await env.ART.list({ prefix: MY_DESIGNS_PREFIX + userId + '/', limit: 1000 });
+    if (mine.truncated) throw new Error('too many designs to check');
+    for (const o of mine.objects) {
+      const obj = spare.size ? await env.ART.get(o.key) : null;
+      if (obj) keep(await obj.text());
+    }
+    // Once more, just before deleting: a save may have landed meanwhile.
+    await pages();
+  }
+  if (spare.size) await env.ART.delete([...spare]);
+  return spare.size;
 }
 
 // ---- official character tags (/tag-officials) ----
@@ -9612,6 +9811,7 @@ async function charsBySlug(env, slugs) {
    admins; not a protected page's owner) can save it. The prefix is not in
    R2_SERVE_PREFIXES, so a draft's design is only reachable through here. */
 const FANCY_DESIGN_MAX = 8 * 1024 * 1024;
+const designTooLarge = () => jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
 const FANCY_DATA_URL = /^data:[\w.+\/-]*;base64,[A-Za-z0-9+\/=]+$/;
 
 async function fancyDesignRow(env, type, slug) {
@@ -9628,13 +9828,9 @@ async function fancyDesignRoute(env, request, url, method) {
   let body = null;
   if (method === 'POST') {
     if (!sess) return jsonResponse({ error: 'Log in to save a design to a page.' }, { status: 401 });
-    if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) {
-      return jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
-    }
+    if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return designTooLarge();
     const text = await request.text();
-    if (text.length > FANCY_DESIGN_MAX) {
-      return jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
-    }
+    if (text.length > FANCY_DESIGN_MAX) return designTooLarge();
     try { body = JSON.parse(text); } catch { return jsonResponse({ error: 'Bad request' }, { status: 400 }); }
   }
   const src = body || {};
@@ -9657,6 +9853,19 @@ async function fancyDesignRoute(env, request, url, method) {
   if (!canSave) return jsonResponse({ error: 'Only people who can edit this page can save its design.' }, { status: 403 });
   const limited = await writeLimited(env, request, sess, type);
   if (limited) return limited;
+  // `base` is the savedAt this browser loaded ('' when there was no design).
+  // Another editor's save since then is a 409, unless they chose to replace it.
+  const checked = src.base !== undefined && !src.force;
+  const stale = at => jsonResponse({
+    error: 'Someone else saved this design after you opened it.', conflict: true, savedAt: at || ''
+  }, { status: 409 });
+  let current = null;
+  if (checked) {
+    try { current = await env.ART.get(key); }
+    catch { return jsonResponse({ error: 'Could not read the saved design. Try again in a moment.' }, { status: 503 }); }
+    const at = (current && current.customMetadata && current.customMetadata.at) || '';
+    if (current && at !== String(src.base || '')) return stale(at);
+  }
   if (src.remove) {
     await env.ART.delete(key);
     return jsonResponse({ ok: true, removed: true });
@@ -9666,10 +9875,16 @@ async function fancyDesignRoute(env, request, url, method) {
   delete d.script;
   delete d.sourceLabel;
   const at = new Date().toISOString();
-  await env.ART.put(key, JSON.stringify(d), {
+  const written = await env.ART.put(key, JSON.stringify(d), {
+    // Two saves on one base at the same moment: the second is told as well.
+    ...(checked ? { onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: '*' } } : {}),
     httpMetadata: { contentType: 'application/json' },
     customMetadata: { owner: String(sess.userId), at },
   });
+  if (checked && written === null) {
+    const now = await env.ART.get(key).catch(() => null);
+    return stale(now && now.customMetadata && now.customMetadata.at);
+  }
   return jsonResponse({ ok: true, savedAt: at });
 }
 
@@ -9696,12 +9911,12 @@ const MY_DESIGNS_PREFIX = 'fancy-mine/';
 // Metadata is capped at 2 KB an object and is kept URL-encoded (plain ASCII).
 const MY_DESIGN_KEY_MAX = 120, MY_DESIGN_NAME_MAX = 60;
 const myDesignObject = async (userId, key) => MY_DESIGNS_PREFIX + userId + '/' + (await sha256Hex(key)).slice(0, 32) + '.json';
+const decodeMeta = v => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
 async function myDesignsList(env, userId) {
   const res = await env.ART.list({ prefix: MY_DESIGNS_PREFIX + userId + '/', limit: 1000, include: ['customMetadata'] });
-  const dec = v => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
   return ((res && res.objects) || []).map(o => {
     const m = o.customMetadata || {};
-    return { key: dec(m.k), name: dec(m.n), at: m.at || '', size: o.size || 0, obj: o.key };
+    return { key: decodeMeta(m.k), name: decodeMeta(m.n), at: m.at || '', size: o.size || 0, obj: o.key };
   }).filter(x => x.key).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 async function myDesignsRoute(env, request, url, method, sess) {
@@ -9713,26 +9928,28 @@ async function myDesignsRoute(env, request, url, method, sess) {
       // `owner` lets the browser tell whose designs it holds, whatever the username is now.
       return jsonResponse({ designs, max: MY_DESIGNS_MAX, owner: sess.userId });
     }
-    const obj = await env.ART.get(await myDesignObject(sess.userId, key.slice(0, MY_DESIGN_KEY_MAX))).catch(() => null);
+    let obj;
+    // Not "not found": the browser would take its design for a deleted one.
+    try { obj = await env.ART.get(await myDesignObject(sess.userId, cutText(key, MY_DESIGN_KEY_MAX))); }
+    catch { return jsonResponse({ error: 'Could not read the saved design. Try again in a moment.' }, { status: 503 }); }
     let design = null;
     if (obj) { try { design = await obj.json(); } catch { design = null; } }
     if (!design) return jsonResponse({ error: 'Not found' }, { status: 404 });
     return jsonResponse({ design, owner: sess.userId, at: (obj.customMetadata && obj.customMetadata.at) || '' });
   }
-  const tooBig = () => jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
-  if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return tooBig();
+  if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return designTooLarge();
   const text = await request.text();
-  if (text.length > FANCY_DESIGN_MAX) return tooBig();
+  if (text.length > FANCY_DESIGN_MAX) return designTooLarge();
   let b;
   try { b = JSON.parse(text); } catch { return jsonResponse({ error: 'Bad request' }, { status: 400 }); }
   if (b && b.remove != null) {
-    await env.ART.delete(await myDesignObject(sess.userId, String(b.remove).slice(0, MY_DESIGN_KEY_MAX)));
+    await env.ART.delete(await myDesignObject(sess.userId, cutText(b.remove, MY_DESIGN_KEY_MAX)));
     return jsonResponse({ ok: true, removed: true });
   }
-  const key = String((b && b.key) || '').slice(0, MY_DESIGN_KEY_MAX);
+  const key = cutText((b && b.key) || '', MY_DESIGN_KEY_MAX);
   const d = cleanFancyDesign(b && b.design);
   if (!key || !d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
-  const name = String(b.name || 'Untitled').trim().slice(0, MY_DESIGN_NAME_MAX) || 'Untitled';
+  const name = cutText(String(b.name || 'Untitled').trim(), MY_DESIGN_NAME_MAX) || 'Untitled';
   const objKey = await myDesignObject(sess.userId, key);
   const body = JSON.stringify(d);
   const owner = String(sess.userId);
@@ -9754,8 +9971,8 @@ async function myDesignsRoute(env, request, url, method, sess) {
     if (clash) {
       // Concurrent retries preserving the same version share one backup.
       const suffix = (await sha256Hex(key + ':' + meta.at + ':' + current.etag)).slice(0, 16);
-      const copyKey = key.slice(0, MY_DESIGN_KEY_MAX - 17) + '~' + suffix;
-      copy = (decodeURIComponent(meta.n || '') || name).slice(0, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
+      const copyKey = cutText(key, MY_DESIGN_KEY_MAX - 17) + '~' + suffix;
+      copy = cutText(decodeMeta(meta.n) || name, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
       const backup = await myDesignObject(sess.userId, copyKey);
       const kept = await env.ART.put(backup, old, {
         onlyIf: { etagDoesNotMatch: '*' },
@@ -12321,7 +12538,10 @@ const app = {
       const u = await env.DB.prepare(
         `SELECT username, email, is_admin, display_name, avatar_url, email_verified, discord_id, password_hash
          FROM users WHERE id=?`
-      ).bind(sess.userId).first().catch(() => null);
+      ).bind(sess.userId).first().catch(() => undefined);
+      // A read that failed says nothing about who this is: answering "logged
+      // out" would clear the cookie and move an open editor to a guest's work.
+      if (u === undefined) return jsonResponse({ error: 'Try again in a moment.' }, { status: 503 });
       if (!u) return jsonResponse({ loggedIn: false, isAdmin: false }, { 'Set-Cookie': clearCookie() });
       // Unread DM count (dms table may not exist until the first message),
       // and the account's dark mode choice (its own read: the profile column
@@ -13547,12 +13767,7 @@ const app = {
       const { results } = await env.DB.prepare(
         'SELECT id, data, updated, saved FROM script_library WHERE user_id=? ORDER BY updated DESC'
       ).bind(sess.userId).all();
-      const scripts = [];
-      for (const r of results || []) {
-        let d;
-        try { d = JSON.parse(r.data); } catch { continue; }
-        scripts.push({ id: r.id, chars: d.chars || [], meta: d.meta || {}, updated: r.updated, saved: r.saved });
-      }
+      const scripts = (results || []).map(myScriptOut).filter(Boolean);
       // `owner` lets the browser tell whose list it holds, whatever the username is now.
       return jsonResponse({ scripts, max: MY_SCRIPTS_MAX, owner: sess.userId });
     }
@@ -15063,16 +15278,14 @@ const app = {
         await run('DELETE FROM favorites WHERE user_id=?', id);
         await run('DELETE FROM fav_lists WHERE user_id=?', id).catch(() => {});
         await run('DELETE FROM script_library WHERE user_id=?', id);
-        // The logos and backgrounds uploaded for those scripts go with them.
-        try {
-          const up = env.ART && await env.ART.list({ prefix: LIBRARY_PREFIX + id + '/', limit: 1000 });
-          if (up && up.objects.length) await env.ART.delete(up.objects.map(o => o.key));
-        } catch { /* the orphan sweep finds what is left */ }
         // So do the Fancy Scripts designs kept on the account.
         try {
           const mine = env.ART && await env.ART.list({ prefix: MY_DESIGNS_PREFIX + id + '/', limit: 1000 });
           if (mine && mine.objects.length) await env.ART.delete(mine.objects.map(o => o.key));
         } catch { /* nothing reads them without the account */ }
+        // And the images uploaded for those scripts, unless a page uses one.
+        try { if (env.ART) await freeLibraryImages(env, id, 0); }
+        catch { /* the orphan sweep finds what is left */ }
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM dm_blocks WHERE user_id=? OR blocked_id=?', id, id);
         // An admin link from a creator name to this handle would hand those
@@ -16810,13 +17023,7 @@ const app = {
         return jsonResponse({ error: 'Unknown action' }, { status: 400 });
       }
 
-      /* ---- My Scripts: {put: [...], remove: [ids]} ----
-         A put whose `base` is the `saved` stamp the browser last saw is an
-         ordinary save. Anything else means another device saved in between:
-         the newer edit (`updated`) takes the id and the other is kept as an
-         "(older copy)". The answer gives every id's new `saved` stamp, and
-         `conflicts` tells the browser to read the list again. Not a content
-         write: nothing public changes. */
+      // ---------- MY SCRIPTS AND MY DESIGNS (kept on the account) ----------
       if (path === '/api/my-designs') {
         if (await rateLimited(env, request, 'mydesign', 400, 3600, { sess })) {
           return tooManyResponse('Too many saves in the last hour. Your design is still kept in this browser.', 3600);
@@ -16824,116 +17031,8 @@ const app = {
         return myDesignsRoute(env, request, url, method, sess);
       }
 
-      if (path === '/api/my-scripts') {
-        if (await rateLimited(env, request, 'mylib', 900, 3600, { sess })) {
-          return tooManyResponse('Too many saves in the last hour. Your scripts are still kept in this browser.', 3600);
-        }
-        if (Number(request.headers.get('content-length') || 0) > MY_SCRIPTS_BODY_MAX) {
-          return jsonResponse({ error: 'Too much to save at once.' }, { status: 413 });
-        }
-        const b = await request.json().catch(() => ({}));
-        await ensureMyScriptsTable(env);
-        const now = Date.now();
-        const saved = {};
-        let conflicts = 0, full = 0, tooBig = 0;
-        const removes = (Array.isArray(b.remove) ? b.remove : []).map(String).filter(id => /^[a-z0-9_-]{1,40}$/i.test(id)).slice(0, 100);
-        for (const id of removes) {
-          await env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=?').bind(sess.userId, id).run();
-        }
-        const puts = (Array.isArray(b.put) ? b.put : []).slice(0, MY_SCRIPTS_MAX + 10);
-        const uid = sess.userId, lost = [];
-        const countRows = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM script_library WHERE user_id=?').bind(uid).first()).n || 0;
-        const rowOf = id => env.DB.prepare('SELECT data, updated, saved FROM script_library WHERE user_id=? AND id=?').bind(uid, id).first();
-        // The limit is part of the INSERT itself, so two saves arriving
-        // together cannot both pass a count that was read beforehand.
-        const insertUnder = async (id, data, updated, limit) => {
-          const r = await env.DB.prepare(
-            'INSERT OR IGNORE INTO script_library (user_id, id, data, updated, saved) SELECT ?,?,?,?,? ' +
-            'WHERE (SELECT COUNT(*) FROM script_library WHERE user_id=?) < ?').bind(uid, id, data, updated, now, uid, limit).run();
-          return !!(r.meta && r.meta.changes);
-        };
-        for (const raw of puts) {
-          const e = cleanMyScript(raw);
-          if (!e) continue;
-          if (e.tooBig) { tooBig++; continue; }
-          // Read, then write only if the row is still the one that was read;
-          // a save that landed in between is looked at again.
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const row = await rowOf(e.id);
-            if (!row) {
-              if (await insertUnder(e.id, e.data, e.updated, MY_SCRIPTS_MAX)) { saved[e.id] = now; break; }
-              if (!(await rowOf(e.id))) { full++; break; }
-              continue;
-            }
-            if (row.data === e.data) { saved[e.id] = row.saved; break; }
-            const agreed = row.saved === e.base;
-            const wins = agreed || e.updated >= row.updated;
-            // Saved somewhere else since this browser last looked: the newer
-            // edit keeps the script and the older is kept as its own entry.
-            if (!agreed && (await countRows()) >= MY_SCRIPTS_MAX + MY_SCRIPT_COPIES) { full++; break; }
-            if (!wins) {
-              await insertUnder(myScriptId(), myScriptCopyData(e.data), e.updated, MY_SCRIPTS_MAX + MY_SCRIPT_COPIES);
-              conflicts++; lost.push(e.id);
-              break;
-            }
-            const stamp = Math.max(now, row.saved + 1);
-            const r = await env.DB.prepare('UPDATE script_library SET data=?, updated=?, saved=? WHERE user_id=? AND id=? AND saved=?')
-              .bind(e.data, e.updated, stamp, uid, e.id, row.saved).run();
-            if (!(r.meta && r.meta.changes)) continue;
-            saved[e.id] = stamp;
-            if (!agreed) {
-              conflicts++;
-              await insertUnder(myScriptId(), myScriptCopyData(row.data), row.updated, MY_SCRIPTS_MAX + MY_SCRIPT_COPIES + 1);
-            }
-            break;
-          }
-        }
-        return jsonResponse({ ok: true, saved, lost, conflicts, full, tooBig, max: MY_SCRIPTS_MAX });
-      }
-
-      /* A logo or background for a saved script. The key is minted here
-         (library/{account}/{token}.{ext}), as for /api/attachment, so nothing
-         a client sends decides where the bytes land; the same type whitelist
-         and byte sniffing. The path comes back without /assets/, which is
-         how the export writes it out as an absolute link. */
-      if (path === '/api/my-scripts/image') {
-        if (!env.ART) return jsonResponse({ error: 'Image storage is not configured.' }, { status: 500 });
-        if (await rateLimited(env, request, 'mylibimg', 60, 3600, { sess })) {
-          return tooManyResponse('Too many images in the last hour. Try again later.', 3600);
-        }
-        if (Number(request.headers.get('content-length') || 0) > ATTACH_BYTES * 1.4 + 1024) {
-          return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
-        }
-        const held = await env.ART.list({ prefix: LIBRARY_PREFIX + sess.userId + '/', limit: MY_SCRIPT_IMAGES_MAX + 1 }).catch(() => null);
-        if (!held || !held.objects) return jsonResponse({ error: 'Could not check storage.' }, { status: 503 });
-        if (held.objects.length >= MY_SCRIPT_IMAGES_MAX || held.truncated) {
-          return jsonResponse({ error: 'Your account holds ' + MY_SCRIPT_IMAGES_MAX + ' uploaded images. Use an image link instead.' }, { status: 409 });
-        }
-        const b = await request.json().catch(() => ({}));
-        let data = String(b.data || '');
-        let declared = '';
-        if (data.startsWith('data:')) {
-          declared = data.slice(5, data.indexOf(';'));
-          data = data.slice(data.indexOf(',') + 1);
-        }
-        const kind = UPLOAD_CONTENT_TYPES[declared.toLowerCase().split(';')[0].trim()];
-        if (!kind) return jsonResponse({ error: 'Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
-        let bytes;
-        try { bytes = base64ToBytes(data); }
-        catch { return jsonResponse({ error: 'That image could not be read.' }, { status: 400 }); }
-        if (!bytes.length) return jsonResponse({ error: 'That image is empty.' }, { status: 400 });
-        if (bytes.length > ATTACH_BYTES) return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
-        if (sniffImageType(bytes) !== kind.type) {
-          return jsonResponse({ error: 'That file is not the kind of image it says it is. Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
-        }
-        const rand = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 16) || 'x';
-        const key = LIBRARY_PREFIX + sess.userId + '/' + rand + '.' + kind.exts[0];
-        await env.ART.put(key, bytes, {
-          httpMetadata: { contentType: kind.type },
-          customMetadata: { owner: String(sess.userId) }
-        });
-        return jsonResponse({ ok: true, path: key });
-      }
+      if (path === '/api/my-scripts') return saveMyScripts(env, ctx, request, sess);
+      if (path === '/api/my-scripts/image') return saveMyScriptImage(env, request, sess);
 
       /* ---------- TAG SUGGESTIONS (worker/autotag.js) ----------
          The editors' "Suggest tags" button. Reads nothing private and writes
@@ -19945,6 +20044,18 @@ const app = {
           await reinsertRows(env, 'comments', (bk.pageComments || []).filter(c => wikiBack.has(c.slug)));
           await reinsertRows(env, 'revisions', (bk.pageRevisions || []).filter(c => wikiBack.has(c.slug)));
         }
+        // The Script Builder's saved scripts, for the account given; one it has
+        // under the same id stays as it is.
+        let myScripts = 0;
+        if (!one && ownerId && Array.isArray(bk.myScripts) && bk.myScripts.length) {
+          await ensureMyScriptsTable(env);
+          for (const r of bk.myScripts) {
+            const res = await env.DB.prepare(
+              'INSERT OR IGNORE INTO script_library (user_id, id, data, updated, saved) VALUES (?,?,?,?,?)'
+            ).bind(ownerId, String(r.id), String(r.data), Number(r.updated) || 0, Number(r.saved) || 0).run().catch(() => null);
+            myScripts += (res && res.meta && res.meta.changes) || 0;
+          }
+        }
         let comments = 0;
         if (!one) {
           const ids = (bk.comments || []).filter(c => c.status === 'visible').map(c => Number(c.id)).filter(Boolean);
@@ -19960,7 +20071,7 @@ const app = {
         await bumpContentVersion(env, 'all');
         await logActivity(env, sess, 'restore-account', 'user', null,
           (bk.user && bk.user.username || '?') + ' (' + restored.length + ' page' + (restored.length === 1 ? '' : 's') + ')');
-        return jsonResponse({ ok: true, restored, skipped, comments });
+        return jsonResponse({ ok: true, restored, skipped, comments, myScripts });
       }
 
       // ---- admin: bulk actions across many pages ----
