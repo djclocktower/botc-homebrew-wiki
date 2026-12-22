@@ -284,7 +284,7 @@
     ['Big first letter', 'p:first-of-type::first-letter {\n  float: left;\n  font-size: 3.2em;\n  line-height: .9;\n  padding-right: 6px;\n}']
   ];
   var CHEATS = {
-    script: '.script-chars-panel (the main column), .script-json-panel (the side column), .card (each side box), .gen-sech (section headings), .script-char-row (a character), .script-char-name, .script-char-ability, .sv-night-item, .script-header-img (the banner), .sv-logo',
+    script: '.script-chars-panel (the main column), .script-json-panel (the side column), .card (each side box), .gen-sech (section headings), .script-char-row (a character), .script-char-name, .script-char-ability, .sv-night-item, .sv-mast (the top), .sv-jump (the strip under it), .sv-act (a button), .sv-sheet (the script image), .script-header-img (the banner), .sv-logo',
     collection: '.script-chars-panel (the prose box), .coll-title, .card (each character card and side box), .type-section (a team), .script-header-img (the banner), .info-h, .info',
     page: '.wiki-page-head (the title box), .wiki-title, .wiki-body (the text), .wiki-h (headings), .wiki-toc (contents), .wiki-infobox (fact box), .wiki-callout, .wiki-banner, .wiki-figure img',
     news: '.news-article, .news-article h1, .news-body, .news-hero, .wiki-h, .wiki-callout',
@@ -306,17 +306,16 @@
           '<div class="script-char-text"><span class="script-char-name">' + name + '</span>' +
           '<span class="script-char-ability">' + ab + '</span></div></a>';
       };
-      return '<h1 class="script-title-fallback">Your Script</h1>' +
+      return '<div class="sv-page"><h1 class="script-title-fallback">Your Script</h1>' +
         '<div class="script-view-layout"><section class="script-chars-panel sv-main">' +
-        '<div class="sv-section sv-s-synopsis"><div class="gen-sech-wrap"><h2 class="gen-sech">Synopsis</h2></div>' +
-        '<p class="script-desc">Body text looks like this, with a <a href="#">link</a> in it.</p></div>' +
         '<div class="sv-section sv-s-characters"><div class="script-team-group"><h3 class="script-team-head good">Townsfolk <span class="script-team-count">(3)</span></h3>' +
         '<div class="script-char-list">' +
         row('washerwoman', 'Washerwoman', 'You start knowing that 1 of 2 players is a particular Townsfolk.') +
         row('librarian', 'Librarian', 'You start knowing that 1 of 2 players is a particular Outsider.') +
         row('investigator', 'Investigator', 'You start knowing that 1 of 2 players is a particular Minion.') +
-        '</div></div></div></section>' +
-        '<aside class="script-json-panel"><div class="card"><h2 class="info-h">Information</h2><dl class="info"><dt>Author</dt><dd><a href="#">You</a></dd></dl></div></aside></div>';
+        '</div></div></div><div class="sv-section sv-s-synopsis"><div class="gen-sech-wrap"><h2 class="gen-sech">Synopsis</h2></div>' +
+        '<p>Body text looks like this, with a <a href="#">link</a> in it.</p></div></section>' +
+        '<aside class="script-json-panel"><div class="card"><h2 class="info-h">Character Credits</h2><ul class="sv-credits-list"><li><a href="#">You</a></li></ul></div></aside></div></div>';
     }
     var card = function (id, name, team, good, ab) {
       return '<a class="char-card" href="#"><span class="card-side"><img class="char-card-thumb" src="' + icon(id) + '" alt=""></span>' +

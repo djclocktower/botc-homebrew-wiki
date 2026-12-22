@@ -369,6 +369,13 @@ assets/
                        `node migration/optimize-images.js thumbs`.
   fonts/README.md      Which fonts are self-hosted and why there is no Google
                        Fonts @import any more; how to refresh the woff2 files.
+  script-tags.js       The script tag list (GROUPS), what a save keeps, the
+                       suggestions and the editor's picker. Browser + Worker.
+  script-filters.js    /scripts: filter card, sorts and tiles. The rules have no
+                       DOM, so the tests read them.
+  script-image.js      A script's stored images, browser side: draw() runs Fancy
+                       Scripts in a hidden frame, upload(), and the editor's
+                       panel. See "Script pages".
   range-type.js        A typed number for every slider: loaded (defer) by
                        the tool and editor pages, it finds each range input
                        (a MutationObserver catches ones built later) and
@@ -1220,16 +1227,8 @@ news.html              /news index (client-rendered from /api/news), with the
 publish-news.html      Admin-only news editor: the same kit as publish-page
                        (toolbar, images, boxes, fact box, theme) plus
                        summary/hero/pin, and preview/publish/delete
-scripts.html           /scripts — the script index. Filter chips for Curata and
-                       **Teensyville** (a small script; judged on the whole
-                       roster, which is the count the tile prints, because most
-                       rosters here are mostly official `off-` slugs this page
-                       has no team for — TEENSY_MAX is 15). A chip whose count
-                       is zero hides its group, and the bar hides with the last
-                       of them. It carries the mobile Filters toggle
-                       all-characters.html has: under 640px the CSS hides a
-                       .filter-bar that is not .open, so the bar was
-                       unreachable on a phone without it.
+scripts.html           /scripts: the filter card and the tiles, both from
+                       assets/script-filters.js. See "Script pages".
 script-view.html (legacy; /s/ is SSR now), create-script.html (→script), edit-script.html (→publish-script)
 tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
                        Fancy Scripts, Grimoire, Grimoire Forge, Icon Forge, The
@@ -1918,6 +1917,65 @@ wiki's own look in purple, textures kept, not a flat dark skin.
 - **Checking it:** `migration/tests/dark-mode.test.mjs` holds the invariants
   (every dark text colour is light, every opaque dark surface is dark, red
   stays red). A contrast pass over real pages needs a browser.
+
+## Script pages (`/s/`): layout, stored images, tags, the filter card
+
+**The page** (`renderPageBody()` / `renderMasthead()` / `renderJump()` in
+render-page.js, styles under "The script page" in styles.css, scoped to
+`.sv-page` because collections share many of the class names). Built to say a
+lot in a little room:
+
+- **Masthead**: banner (or logo when there is no banner), name, tagline,
+  author, count, version, last save, description (three lines, "Show more"),
+  complexity, tags, the buttons, and the script image on the right.
+- **The strip** under it (`.sv-jump`) sticks to the top bar: team counts and
+  sections, each a link. `pageview.js` sets `--bar-h` and marks where the
+  reader is.
+- **Main column**: characters first, then jinxes, bootlegger, synopsis,
+  gameplay, pages. **Side column**: night order (always open; a tick shows the
+  reminders), credits, custom boxes, the JSON.
+- `THEME_SECTIONS.script` has no `night` any more (it is not in the main
+  column). Offsets from "Move things" are kept only with `theme.movesV === 2`:
+  ones dragged on the old layout would throw parts about.
+- The title sits on the background, so it takes the theme's heading colour
+  only where that reads there (`--pg-ontop`, contrast 3 or more).
+
+**Stored images** (`data.sheets`: up to 8 `{src, thumb, label, w, h, kind}`, the
+first is the default). It is the picture at the top of the page (a tap opens
+the viewer in pageview.js), on `/scripts`, in link previews, and on any tile
+whose script has no banner or logo (`PageRender.sheetBanner()`).
+
+- **There is one renderer: Fancy Scripts.** `ScriptImage.draw(slug)` opens
+  `/fancyscripts?s={slug}&snap=1` in a hidden frame, which loads the design
+  saved with the script (or the default one), draws every page but the back
+  cover (`snapshotPages()` in export.js) and hands them over. `SNAP` in
+  state.js is that mode: it reads and writes none of the reader's own work.
+- It is drawn after a save in publish-script.html when
+  `PageRender.sheetsStale()` says so (`sheetSig` is a hash of what the sheet
+  shows), and by "Save design to this script" in Fancy Scripts.
+- **`POST /api/script-image` is the only writer** (`set` / `add` / `default` /
+  `remove`). The Worker mints the keys under `sheets/`, which `/api/upload`
+  cannot reach; files are immutable, a replaced one is deleted. Every other
+  write keeps what the row has (`keepSheets()`, `RESTORE_PINNED_KEYS`). It does
+  not move `updated_at`, or an open editor's next save would be refused.
+- A redraw never touches uploads. Taking every image off sets `sheetsOff`, and
+  nothing draws them again unasked.
+- Dashboard -> Maintenance -> **Script images** draws the missing and stale
+  ones, about 5 seconds each, in the admin's browser.
+
+**Tags** (`data.tags`, an array, at most 8) come from `assets/script-tags.js`
+and nothing else. `suggest()` reads the roster's character tags; the editor
+outlines what it suggests and a person picks. An empty list is stored, and
+means somebody looked and chose none: Dashboard -> Maintenance -> **Script
+tags** fills only scripts with no `tags` at all. A tag links to
+`/scripts?tag=`.
+
+**The filter card** (`assets/script-filters.js`): search, tags (all of / any
+of), size (Teensyville is 15 or fewer), homebrew/mixed/official, Curata,
+favorite lists, "includes this character", author, and four sorts. Chips go
+on, struck out, off, as on All Characters. A chip nothing matches is not
+drawn. "Images" shows the tiles as script images. Kept for Back
+(`BotcData.keep('scripts2')`).
 
 ## Night order (script pages)
 
@@ -5481,10 +5539,11 @@ seeded with whole collections whose characters all arrived unowned.
   `anywhere`, not `break-word` — several are flex/grid items and only
   `anywhere` shrinks their min-content width so the container stops being
   stretched.
-- **A script or collection tile's banner is `header || logo`, then the
-  fallback.** That order matches what the `/s/` and `/collection/` pages
+- **A script or collection tile's banner is `header || logo`, then (scripts)
+  `PageRender.sheetBanner()`, then the fallback.** (`/scripts` has its own tile,
+  image first: script-filters.js.) That order matches what the `/s/` and `/collection/` pages
   themselves fall back through, and it is hand-copied into all of these:
-  `scripts.html`, `index.html` (twice — scripts strip and collections grid),
+  `index.html` (twice — scripts strip and collections grid),
   `all-collections.html`, `profile.html` (twice) and `assets/search-page.js`
   (`scriptTile` / `collectionTile`). Change one, change them all. The tiles used to read `header` only, so every page with a logo and no
   header — which is every Bloodstar import — drew the text banner on its card

@@ -84,7 +84,7 @@ export function scriptTileHTML(sc) {
   const header = banner
     ? '<div class="script-card-header"><img loading="lazy" decoding="async" src="' + esc(PageRender.imgSrc('', banner, sc.v)) + '"' +
       PageRender.responsiveAttrs('', banner, sc.v, SIZES) + ' alt="' + esc(sc.name) + '"></div>'
-    : '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
+    : PageRender.sheetBanner(sc, '') || '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
   return '<a class="collection-tile script-tile" data-pick' + weightAttr(sc) + ' href="' + esc('s/' + encodeURIComponent(sc.slug)) + '">' + header +
     '<h3 class="collection-name">' + esc(sc.name) + '</h3><div class="collection-footer"><span class="collection-count">' +
     num(sc.count) + ' characters' + (sc.author ? ' · ' + esc(sc.author) : '') +

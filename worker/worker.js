@@ -132,6 +132,9 @@
  *   GET  /api/page-json       -> a script's or collection's export JSON as a
  *                                real downloadable file (?type=&slug=), which is
  *                                what the page's Download JSON button links to
+ *   POST /api/script-image    -> a script's stored images: set (the pages
+ *                                Fancy Scripts drew), add (an upload), default,
+ *                                remove. R2 sheets/{slug}/, keys minted here
  *   GET  /api/fancy-design    -> the Fancy Scripts design saved with a script or
  *   POST /api/fancy-design       collection (?type=&slug=), and saving one: R2
  *                                fancy/{type}/{slug}.json, editors of the page
@@ -322,6 +325,11 @@
  *                                skipping the members of the collections in
  *                                {except:[...]} (default: ravenswood-chronicle).
  *                                {dryRun:true} first.
+ *   GET  /api/admin/script-images -> scripts whose stored images are missing
+ *                               or older than the script; the dashboard draws
+ *                               them (assets/script-image.js)
+ *   POST /api/admin/script-tags -> {dryRun}: suggested tags (script-tags.js)
+ *                               for every script nobody has tagged yet
  *   POST /api/admin/demote-incomplete -> sweep published characters that no
  *                                longer meet the publish bar into drafts
  *                                (alias: /api/admin/demote-no-icon)
@@ -373,6 +381,7 @@ PageRender.init(Render);
 // browser, where saved/unsaved is known.
 import CardActions from '../assets/card-actions.js';
 PageRender.setCardActions(CardActions);
+PageRender.setScriptTags(ScriptTags);
 // Creator-symbol registry ("credit icons"), single source in creators.js.
 // Injected so SSR /c/ pages show a creator's symbol next to their name.
 import Creators from '../assets/creators.js';
@@ -426,6 +435,7 @@ import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collection
 import { LIST_PAGES, serveListPage } from './list-pages.js';
 import { AUTOTAG_MODEL, SUGGESTABLE, splitTags, suggestTags, cueTags, applyChecks, aiPrice, aiMaxTokens } from './autotag.js';
 import Tags from '../assets/tags.js';
+import ScriptTags from '../assets/script-tags.js';
 import ASSET_MANIFEST, { BUILD_ID, RUNTIME_ASSETS } from './asset-manifest.js';
 import OFFICIAL_TAGS from '../assets/official-tags.js';
 // Argon2id, the password hash (see "Account security" in CLAUDE.md).
@@ -638,7 +648,7 @@ const THUMB_MIN_BYTES = 512;
 // conversation images only through /api/attachment, and the Starlit Gallery's
 // files only through /api/starlit, both of which NAME the key themselves (see
 // ATTACH_PREFIX and GALLERIES).
-const R2_SERVE_PREFIXES = R2_PREFIXES.concat(['avatars/', 'attachments/', 'starlit/', 'fridge/', 'library/']);
+const R2_SERVE_PREFIXES = R2_PREFIXES.concat(['avatars/', 'attachments/', 'starlit/', 'fridge/', 'library/', 'sheets/']);
 
 /* ---- conversation images (comments + modmail) ----
    Every other R2 prefix names the PAGE an image belongs to, so who may write
@@ -691,7 +701,7 @@ function packAttachments(list) {
    banner key and are orphaned exactly when their original is (imageOrphaned);
    attachments/ are referenced from the images column of comments, modmail
    messages and modmail replies. */
-const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_PREFIX, 'media/', ATTACH_PREFIX, 'library/'];
+const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_PREFIX, 'media/', ATTACH_PREFIX, 'library/', 'sheets/'];
 
 /* An image path written anywhere in a row: from its folder to the first image
    extension after it. Deliberately loose about the file name — a key can hold
@@ -699,7 +709,7 @@ const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_P
    file the sweep offers to delete out from under a page. Matching too much
    only ever keeps a file. Bounded by a quote, a backslash, a line break or a
    tag bracket, so a scan never runs past the string it started in. */
-const IMAGE_REF_RE = /(?:art|scripts|collections|attachments|library)\/[^"\\\n\r<>]*?\.(?:png|jpe?g|webp|gif|svg)/gi;
+const IMAGE_REF_RE = /(?:art|scripts|collections|attachments|library|sheets)\/[^"\\\n\r<>]*?\.(?:png|jpe?g|webp|gif|svg)/gi;
 
 /* Every image key something on the wiki refers to (lower-cased), and the
    account ids — what imageOrphaned() judges by. Every page's JSON counts, all
@@ -1654,6 +1664,7 @@ const WRITE_LIMITS = {
   character:  { bucket: 'wchar',      limit: 200, window: 3600, msg: 'Too many character saves in the last hour. Try again later.' },
   collection: { bucket: 'wcoll',      limit: 40,  window: 3600, msg: 'Too many collection saves in the last hour. Try again later.' },
   script:     { bucket: 'wscript',    limit: 40,  window: 3600, msg: 'Too many script saves in the last hour. Try again later.' },
+  scriptImage: { bucket: 'wsheet',    limit: 120, window: 3600, msg: 'Too many script image changes in the last hour. Try again later.' },
   wikipage:   { bucket: 'wpage',      limit: 40,  window: 3600, msg: 'Too many page saves in the last hour. Try again later.' },
   // Importing as drafts and then publishing them from the account page is one
   // workflow, so this has to clear the same bar the character limit does.
@@ -2274,7 +2285,9 @@ const FEED_CHANGING_ACTIONS = new Set([
   // A set's custom page made into a standalone article.
   'to-article',
   // An admin stripping dead slugs out of a script roster or collection list.
-  'clean-refs'
+  'clean-refs',
+  // Suggested tags put on scripts that had none.
+  'script-tags'
 ]);
 
 // A Discord login brings the picture along. It replaces an earlier Discord
@@ -2417,7 +2430,7 @@ function diffFieldValues(beforeJSON, afterJSON) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   const out = [];
   for (const k of keys) {
-    if (k === 'slug' || k === 'page' || k === 'id' || k === 'tagsBy') continue;
+    if (k === 'slug' || k === 'page' || k === 'id' || k === 'tagsBy' || SHEET_KEYS.includes(k)) continue;
     const x = a[k] === undefined ? null : a[k];
     const y = b[k] === undefined ? null : b[k];
     if (JSON.stringify(x) === JSON.stringify(y)) continue;
@@ -6272,9 +6285,22 @@ function sanitizeScriptFields(s) {
     }
     if (Object.keys(out).length) s.grimoire = out; else delete s.grimoire;
   }
+  // An empty list is kept: it says whoever saved the page saw the tags and
+  // picked none, so /api/admin/script-tags leaves it alone.
+  if (Array.isArray(s.tags)) s.tags = ScriptTags.sanitizeScriptTags(s.tags); else delete s.tags;
   // Creator marks after the homebrew names, on the page and in its JSON.
   if (s.creatorMarks) s.creatorMarks = true; else delete s.creatorMarks;
   return '';
+}
+
+/* A script's stored images are written by /api/script-image and by nothing
+   else: every other write keeps what the row has. */
+const SHEETS_PREFIX = 'sheets/';
+const SHEET_KEYS = ['sheets', 'sheetSig', 'sheetsOff'];
+function keepSheets(d, stored) {
+  for (const k of SHEET_KEYS) {
+    if (stored && stored[k] !== undefined) d[k] = stored[k]; else delete d[k];
+  }
 }
 
 /* A stored version about to be written back over `row` — a rollback, or an
@@ -6292,7 +6318,7 @@ function sanitizeScriptFields(s) {
                            (an approval; a rollback restores what WAS live) */
 // customUrl too: the address lives in the custom_url column as well, and an
 // old version must not put the data and the column out of step.
-const RESTORE_PINNED_KEYS = ['curata', 'megaAward', 'megaAwardOptOut', 'curataOptOut', 'creditUnlinked', 'publicEdit', 'editors', 'tagsBy', '_draftNote', 'customUrl'];
+const RESTORE_PINNED_KEYS = [...SHEET_KEYS, 'curata', 'megaAward', 'megaAwardOptOut', 'curataOptOut', 'creditUnlinked', 'publicEdit', 'editors', 'tagsBy', '_draftNote', 'customUrl'];
 async function prepareRestore(env, type, row, d, opts) {
   opts = opts || {};
   const now = parseData(row);
@@ -7602,9 +7628,17 @@ function gridRow(d) {
 // Public display projections. Full/card endpoints retain their export schema.
 const BROWSE_FIELDS = ['id', 'slug', 'displayName', 'name', 'author', 'description',
   'tagline', 'header', 'logo', 'characters', 'match', 'include', 'exclude',
-  'classification', 'curata', 'curataFrom', 'megaAward', 'v'];
+  'classification', 'curata', 'curataFrom', 'megaAward', 'v',
+  // the script filter card and its tiles
+  'tags', 'stComplexity', 'playerComplexity', 'sheets'];
 function browseRow(d) {
-  return Object.fromEntries(BROWSE_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  const row = Object.fromEntries(BROWSE_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  // A tile draws the default image and counts the rest.
+  if (row.sheets) {
+    const list = PageRender.scriptSheets(d);
+    if (list.length) row.sheets = [{ src: list[0].src, thumb: list[0].thumb, w: list[0].w, h: list[0].h }]; else delete row.sheets;
+  }
+  return row;
 }
 
 /* ---- `v`: the row's version, for cache-busting image URLs ----
@@ -8334,7 +8368,7 @@ const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
-const FEED_FORMAT_V = 5;
+const FEED_FORMAT_V = 6;
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
@@ -10006,7 +10040,11 @@ async function fancyDesignRoute(env, request, url, method) {
     const obj = await env.ART.get(key).catch(() => null);
     let design = null;
     if (obj) { try { design = await obj.json(); } catch { design = null; } }
-    return jsonResponse({ design, savedAt: (obj && obj.customMetadata && obj.customMetadata.at) || '', canSave });
+    return jsonResponse({
+      design, savedAt: (obj && obj.customMetadata && obj.customMetadata.at) || '', canSave,
+      // which version of the script a picture drawn now is of (/api/script-image)
+      sig: type === 'script' ? PageRender.sheetSig(parseData(row)) : undefined
+    });
   }
 
   if (!canSave) return jsonResponse({ error: 'Only people who can edit this page can save its design.' }, { status: 403 });
@@ -10045,6 +10083,123 @@ async function fancyDesignRoute(env, request, url, method) {
     return stale(now && now.customMetadata && now.customMetadata.at);
   }
   return jsonResponse({ ok: true, savedAt: at });
+}
+
+/* ---- a script's stored images ----
+   data.sheets = [{src, thumb, kind, label, w, h}], the first one being the
+   script's default image: the picture its page, its tile on /scripts and its
+   link preview show. Two kinds live in the one list: pages Fancy Scripts drew
+   (kind front/night/jinx/back), replaced as a set whenever the script or its
+   design is saved, and uploads (kind upload), which nothing ever redraws over.
+   sheetSig is PageRender.sheetSig() of the script the drawn ones show;
+   sheetsOff says the owner took them all off, so nothing draws them again
+   unasked. The browser makes both sizes (the Worker has no image encoder);
+   the keys are minted here and never reused, so the files are immutable.
+   Who may edit the page may change them, as for its other art. */
+const SHEET_BYTES = 3 * 1024 * 1024, SHEET_THUMB_BYTES = 400 * 1024, SHEET_SIDE_MAX = 4000;
+const SHEET_BODY_MAX = 26 * 1024 * 1024;
+const sheetFiles = list => (Array.isArray(list) ? list : []).flatMap(x => x ? [x.src, x.thumb] : [])
+  .filter(k => typeof k === 'string' && k.startsWith(SHEETS_PREFIX));
+async function dropSheetFiles(env, list) {
+  const keys = sheetFiles(list);
+  if (keys.length && env.ART) await env.ART.delete(keys).catch(() => {});
+}
+function sheetBytes(dataUrl, max) {
+  const m = /^data:(image\/[a-z]+);base64,/.exec(String(dataUrl || '').slice(0, 40));
+  const kind = m && m[1] !== 'image/gif' && UPLOAD_CONTENT_TYPES[m[1]];
+  if (!kind) return { error: 'Images must be PNG, JPEG or WebP.' };
+  if (dataUrl.length > max * 1.4 + 64) return { error: 'That image is too large.' };
+  let bytes;
+  try { bytes = base64ToBytes(dataUrl.slice(m[0].length)); } catch { return { error: 'That image could not be read.' }; }
+  if (sniffImageType(bytes) !== kind.type) return { error: 'That image could not be read.' };
+  const dims = imageDims(bytes);
+  if (!dims || !dims.w || !dims.h || dims.w > SHEET_SIDE_MAX || dims.h > SHEET_SIDE_MAX) return { error: 'That image is too large.' };
+  return { bytes, kind, dims };
+}
+
+async function scriptImageRoute(env, request, sess) {
+  const bad = (error, status, more) => jsonResponse({ error, ...more }, { status: status || 400 });
+  if (!env.ART) return bad('Image storage is not configured.', 500);
+  if (Number(request.headers.get('content-length') || 0) > SHEET_BODY_MAX) return bad('Those images are too large.', 413);
+  const b = await request.json().catch(() => null);
+  if (!b || typeof b !== 'object') return bad(BAD_POST);
+  const row = await getEntityRow(env, 'script', String(b.slug || ''));
+  if (!row || row.status === 'deleted') return bad('Not found', 404);
+  if (!await canEditPageArt(env, sess, 'script', row)) return bad('Only people who can edit this script can change its images.', 403);
+  if (!sess.isAdmin && await isProtected(env, 'script', row.slug)) return bad(PROTECTED_MSG, 423);
+  const limited = await writeLimited(env, request, sess, 'scriptImage');
+  if (limited) return limited;
+
+  // The files first: they are only named by the row once they are stored.
+  const fresh = [];
+  const incoming = b.action === 'set' ? b.images : b.action === 'add' ? [b.image] : [];
+  if (b.action === 'set' && (!Array.isArray(incoming) || !incoming.length)) return bad(BAD_POST);
+  if (b.action === 'set' && b.auto && parseData(row).sheetsOff) return jsonResponse({ ok: true, skipped: true, sheets: [] });
+  const folder = SHEETS_PREFIX + (kebab(row.slug) || 'script').slice(0, 100) + '/';
+  const parsed = [];
+  for (const im of (incoming || []).slice(0, PageRender.SHEETS_MAX)) {
+    const full = sheetBytes(im && im.data, SHEET_BYTES), thumb = sheetBytes(im && im.thumb, SHEET_THUMB_BYTES);
+    if (full.error || thumb.error) return bad(full.error || thumb.error);
+    parsed.push({ im, full, thumb });
+  }
+  for (const { im, full, thumb } of parsed) {
+    const id = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 14);
+    const src = folder + id + '.' + full.kind.exts[0], th = folder + id + '-t.' + thumb.kind.exts[0];
+    for (const [k, f] of [[src, full], [th, thumb]]) {
+      await env.ART.put(k, f.bytes, {
+        httpMetadata: { contentType: f.kind.type }, customMetadata: { owner: String(sess.userId), w: String(f.dims.w) }
+      });
+    }
+    fresh.push({
+      src, thumb: th, kind: b.action === 'add' ? 'upload' : ['front', 'night', 'jinx', 'back'].includes(im.kind) ? im.kind : 'front',
+      label: String(im.label || '').replace(/\s+/g, ' ').trim().slice(0, 60), w: full.dims.w, h: full.dims.h
+    });
+  }
+
+  // Read, change and write the one field, against the row as it is NOW: a
+  // save of the page may have landed while the files went up. updated_at
+  // stays put, or an open editor's next save would read as a conflict.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const now = attempt ? await getEntityRow(env, 'script', row.slug) : row;
+    if (!now || now.status === 'deleted') break;
+    const d = parseData(now);
+    const had = PageRender.scriptSheets(d);
+    let list = had;
+    if (b.action === 'set') {
+      const ups = had.filter(x => x.kind === 'upload');
+      // An upload chosen as the default stays the default.
+      list = had.length && had[0].kind === 'upload' ? ups.concat(fresh) : fresh.concat(ups);
+    } else if (b.action === 'add') {
+      if (had.length >= PageRender.SHEETS_MAX) { await dropSheetFiles(env, fresh); return bad('A script holds ' + PageRender.SHEETS_MAX + ' images. Remove one first.', 409); }
+      list = fresh.concat(had);
+    } else if (b.action === 'default' || b.action === 'remove') {
+      const hit = had.find(x => x.src === b.src);
+      if (!hit) return bad('That image is no longer there.', 404, { sheets: had });
+      list = had.filter(x => x !== hit);
+      if (b.action === 'default') list.unshift(hit);
+    } else return bad(BAD_POST);
+    // Over the limit, the drawn pages at the end go before an upload does.
+    while (list.length > PageRender.SHEETS_MAX) {
+      let i = list.length - 1;
+      while (i > 0 && list[i].kind === 'upload') i--;
+      list.splice(i, 1);
+    }
+    if (list.length) d.sheets = list; else delete d.sheets;
+    if (b.action === 'set') d.sheetSig = /^[a-z0-9]{1,16}$/.test(String(b.sig || '')) ? String(b.sig) : '';
+    if (!list.some(x => x.kind !== 'upload')) delete d.sheetSig;
+    if (b.action === 'remove' && !list.length) d.sheetsOff = true;
+    else if (list.length) delete d.sheetsOff;
+    const done = await env.DB.prepare('UPDATE scripts SET data=? WHERE slug=? AND data=?').bind(JSON.stringify(d), row.slug, now.data).run();
+    if (!(done && done.meta && done.meta.changes)) continue;
+    await bumpContentVersion(env, 'script');
+    const kept = new Set(sheetFiles(list));
+    const gone = sheetFiles(had).concat(sheetFiles(fresh)).filter(k => !kept.has(k));
+    if (gone.length) await env.ART.delete(gone).catch(() => {});
+    if (!b.auto) await logActivity(env, sess, 'script-image', 'script', row.slug, d.name || row.slug);
+    return jsonResponse({ ok: true, sheets: list, sheetSig: d.sheetSig || '', sheetsOff: !!d.sheetsOff });
+  }
+  await dropSheetFiles(env, fresh);
+  return bad('The script changed while saving. Try again.', 409);
 }
 
 /* A design as a browser sent it, or null when it is not one. Uploaded images
@@ -10274,9 +10429,9 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   // table. A collection's membership is matched on `appearsIn` at read time,
   // so it does — but from the memoised card feed, not a fresh full parse.
   // Scripts can carry imported official roles ('off-' slugs), so resolve them.
-  // An arranged night order needs this call on an all-homebrew script too: it
-  // is what loads the night's non-character steps.
-  const needOfficial = isScript && ((d.characters || []).some(s => String(s).indexOf('off-') === 0) || d.nightOrder);
+  // An all-homebrew script needs it too: it is what loads the night's
+  // non-character steps, and the night order is always on the page.
+  const needOfficial = isScript;
   // Custom wiki pages hanging off this script/collection. They live nowhere
   // else on the site, so this list is the only way in (besides the author's
   // page). Drafts show only to whoever may edit them.
@@ -10342,7 +10497,8 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   const canonical = url.origin + (isScript ? '/s/' : '/collection/') + encodeURIComponent(address);
   // A banner or logo can be an absolute URL (Bloodstar imports, remote art),
   // which must not be glued onto this origin's /assets/ path.
-  const imgPath = String(d.header || d.logo || 'logo/og.png');
+  const sheet = isScript ? PageRender.scriptSheets(d)[0] : null;
+  const imgPath = String(d.header || d.logo || (sheet && sheet.src) || 'logo/og.png');
   const img = /^https?:\/\//i.test(imgPath) ? imgPath : url.origin + '/assets/' + imgPath;
   const draftBanner = isDraft
     ? '<div style="background:#7a5c18;color:#f7ecd0;text-align:center;padding:10px 16px;font-family:\'TradeGothicLT\',\'Libre Franklin\',sans-serif;letter-spacing:.04em">' + SYS.draftPage + ' <a href="' + attr(editHref) + '" style="color:#ffe9ad">' + SYS.draftEditorLink + '</a>.</div>' +
@@ -10351,7 +10507,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
 
   const html = pageShell({
     title: (isDraft ? 'Draft: ' : '') + name, desc, canonicalUrl: canonical,
-    ogImage: img, ogCard: d.header ? 'summary_large_image' : 'summary',
+    ogImage: img, ogCard: d.header || (sheet && !d.logo) ? 'summary_large_image' : 'summary',
     body, draftBanner,
     ...ta,
     bootstrap: `window.SSR = true; window.LINK_ROOT = '../'; window.PAGE_TYPE = ${jsStr(type)}; window.PAGE_SLUG = ${jsStr(isScript ? d.slug : (d.id || d.slug))};` +
@@ -10611,7 +10767,8 @@ function edgeImagePut(ctx, request, res) {
 }
 
 async function serveR2Image(env, ctx, request, url, key) {
-  const versioned = url.searchParams.has('v');
+  // A script image's key is minted once and never written again.
+  const versioned = url.searchParams.has('v') || key.startsWith(SHEETS_PREFIX);
   if (versioned) {
     const hit = await edgeImageHit(request);
     if (hit) return hit;
@@ -12193,6 +12350,8 @@ const app = {
           // no header — which is every Bloodstar import — drew the text
           // banner on its card while its own page showed the logo.
           o.logo = d.logo || '';
+          const sheet = PageRender.scriptSheets(d)[0];
+          if (sheet) o.sheets = [{ src: sheet.src, thumb: sheet.thumb, w: sheet.w, h: sheet.h }];
           o.characters = Array.isArray(d.characters) ? d.characters.length : 0;
         } else {
           // Collection URLs use the kebab id, never the PK slug — legacy rows
@@ -14846,6 +15005,15 @@ const app = {
       return jsonResponse({ view, comments: queue, openReports: (open && open.n) || 0 });
     }
 
+    // ---------- ADMIN: SCRIPT IMAGES ----------
+    if (method === 'GET' && path === '/api/admin/script-images') {
+      const sess = await adminSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+      const { results } = await env.DB.prepare("SELECT slug, name, data FROM scripts WHERE status='published' ORDER BY rowid DESC").all();
+      const items = (results || []).filter(r => PageRender.sheetsStale(parseData(r))).map(r => ({ slug: r.slug, name: r.name }));
+      return jsonResponse({ ok: true, total: (results || []).length, items });
+    }
+
     // ---------- ADMIN: CARD THUMBNAILS ----------
     // Which characters still draw their card from the full-size art because
     // no thumb/{file}.webp exists for it (see THUMB_PREFIX). "Missing" means:
@@ -15249,7 +15417,7 @@ const app = {
       // /api/attachment does not: modmail uses it too, and the comment it
       // would belong to is refused here anyway.
       const isContentWrite = ['/api/character', '/api/collection', '/api/script', '/api/wiki-page', '/api/publish', '/api/delete', '/api/upload', '/api/bloodstar-art', '/api/comments', '/api/jinx',
-        '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/fancy-design', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path) && method !== 'GET';
+        '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/fancy-design', '/api/script-image', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path) && method !== 'GET';
 
       // What a SUSPENDED account may still reach. Everything else that writes
       // is closed to them. The old rule only covered the content-write list
@@ -15283,6 +15451,7 @@ const app = {
         return jsonResponse({ error: 'Account changed.', accountChanged: true }, { status: 409 });
       }
       if (path === '/api/fancy-design') return fancyDesignRoute(env, request, url, method);
+      if (path === '/api/script-image') return scriptImageRoute(env, request, sess);
 
       // ---- account settings ----
       if (path === '/api/account/profile') {
@@ -17561,6 +17730,9 @@ const app = {
         let status = s.status === 'draft' ? 'draft' : 'published';
         delete s.status;
         const storedScript = existing ? parseData(existing) : null;
+        keepSheets(s, storedScript);
+        // A form from before tags existed posts none, which is not a choice.
+        if (!s.tags && storedScript && storedScript.tags) s.tags = ScriptTags.sanitizeScriptTags(storedScript.tags);
         let editorsAdded = [], editorsUnknown = [];
         if (existing && perm !== 'owner') {
           // Publishing, and who may edit, belong to the creator.
@@ -17937,6 +18109,7 @@ const app = {
         await dropPageRefs(env, type, row.slug);
         // its Fancy Scripts design too, or a new page on the slug would open with it
         if (type !== 'character') { try { await env.ART.delete(fancyDesignKey(type, row.slug)); } catch { /* a stray file must not fail the purge */ } }
+        if (type === 'script') await dropSheetFiles(env, parseData(row).sheets);
         // A script's or collection's custom wiki pages went down with it when
         // it was deleted; purged, there is nothing for them to come back
         // with, and a new set taking the same slug would adopt them. So they
@@ -19649,6 +19822,34 @@ const app = {
       // owner fills the gap. ALWAYS dry-run it first: {dryRun:true} returns
       // the count and the reasons without touching anything.
       // The old /api/admin/demote-no-icon path still works.
+      if (path === '/api/admin/script-tags') {
+        const b = await request.json().catch(() => ({}));
+        const [scripts, chars] = await Promise.all([
+          env.DB.prepare("SELECT slug, name, data FROM scripts WHERE status='published'").all(),
+          env.DB.prepare("SELECT slug, tags FROM characters WHERE status='published'").all()
+        ]);
+        const tagsOf = new Map((chars.results || []).map(c => [c.slug, c.tags || '']));
+        const hits = [];
+        for (const r of scripts.results || []) {
+          const d = readRowDataStrict(r);
+          if (!d || Array.isArray(d.tags)) continue;
+          const tags = ScriptTags.sanitizeScriptTags(ScriptTags.suggest((Array.isArray(d.characters) ? d.characters : []).map(s => (
+            { tags: String(s).startsWith('off-') ? OFFICIAL_TAGS[String(s).slice(4)] || '' : tagsOf.get(s) || '' }))));
+          if (tags.length) hits.push({ slug: r.slug, name: r.name, tags, was: r.data, d });
+        }
+        const pages = hits.slice(0, 300).map(h => ({ slug: h.slug, name: h.name, tags: h.tags }));
+        if (b.dryRun !== false) return jsonResponse({ ok: true, dryRun: true, count: hits.length, pages });
+        let count = 0;
+        // updated_at stays: this is not an edit of anybody's.
+        for (let i = 0; i < hits.length; i += 50) {
+          const done = await env.DB.batch(hits.slice(i, i + 50).map(h =>
+            env.DB.prepare('UPDATE scripts SET data=? WHERE slug=? AND data=?').bind(JSON.stringify({ ...h.d, tags: h.tags }), h.slug, h.was)));
+          for (const x of done) if (x && x.meta && x.meta.changes) count++;
+        }
+        await logActivity(env, sess, 'script-tags', 'script', null, count + ' script(s) given suggested tags');
+        return jsonResponse({ ok: true, count });
+      }
+
       if (path === '/api/admin/demote-incomplete' || path === '/api/admin/demote-no-icon') {
         const b = await request.json().catch(() => ({}));
         const { results } = await env.DB.prepare(

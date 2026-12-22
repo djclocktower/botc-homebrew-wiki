@@ -32,7 +32,10 @@ test('a script\'s owner saves its Fancy Scripts design, readers get it, others c
 
   let r = await get(f, 0, 'type=script&slug=night-set');
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { design: null, savedAt: '', canSave: false });
+  const none = await r.json();
+  assert.match(none.sig, /^[a-z0-9]+$/, 'which version of the script a drawing is of');
+  delete none.sig;
+  assert.deepEqual(none, { design: null, savedAt: '', canSave: false });
 
   assert.equal((await post(f, 0, { type: 'script', slug: 'night-set', design })).status, 401);
   assert.equal((await post(f, 2, { type: 'script', slug: 'night-set', design })).status, 403);

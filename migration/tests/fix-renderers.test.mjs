@@ -324,12 +324,12 @@ test('a script or collection author line links each credited name on its own', (
     const coll = PageRender.renderCollectionPage({ displayName: 'Set', author: 'Bim, Cole & Co' }, [], { linkRoot: '../' });
     assert.ok(coll.includes('<p class="sv-info-author">by ' + both + '</p>'), coll);
     const script = PageRender.renderScriptPage({ name: 'S', author: ' Bim ,Cole & Co,', characters: [] }, [], { linkRoot: '../' });
-    assert.ok(script.includes('<dt>Authors:</dt><dd>' + both + '</dd>'), script);
+    assert.ok(script.includes('<span>by\u00a0' + both + '</span>'), script);
     assert.ok(!/author\?a=[^"]*%2C/.test(coll + script));
     // One name is what it always was; none draws no line.
     const one = '<a class="author-link" href="../author?a=Bim">Bim</a> <i class="creator-mark">B</i>';
     assert.ok(PageRender.renderScriptPage({ name: 'S', author: 'Bim', characters: [] }, [], { linkRoot: '../' })
-      .includes('<dt>Author:</dt><dd>' + one + '</dd>'));
+      .includes('<span>by\u00a0' + one + '</span>'));
     assert.ok(PageRender.renderCollectionPage({ displayName: 'Set', author: 'Bim' }, [], { linkRoot: '../' })
       .includes('<p class="sv-info-author">by ' + one + '</p>'));
     const none = PageRender.renderCollectionPage({ displayName: 'Set', author: ' , ' }, [], { linkRoot: '../' });

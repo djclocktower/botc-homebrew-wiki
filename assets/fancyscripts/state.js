@@ -62,6 +62,13 @@ export function set(p) {
   if ('elementPanelStale' in p) elementPanelStale = p.elementPanelStale;
 }
 
+/* ?snap=1 in a frame of this site (assets/script-image.js): the page draws a
+   wiki script's stored images and does nothing else. It opens the design
+   saved with the script, or the default one, and never the reader's own; it
+   reads and keeps nothing of theirs. */
+export const SNAP = (() => {
+  try { return new URLSearchParams(location.search).has('snap') && window.parent !== window && !!window.parent.location.origin; } catch { return false; }
+})();
 export async function openSession() {
   session = await window.BotcData.toolSession();
   outbox = await designOutbox(session.owner).catch(() => null);

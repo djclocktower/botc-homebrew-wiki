@@ -103,7 +103,7 @@
     var nch = Math.max(String(sc.name || '').replace(/\s+/g, ' ').trim().length, 4);
     var headerHTML = banner
       ? '<div class="script-card-header"><img loading="lazy" decoding="async" src="' + esc(PR.imgSrc('', banner, sc.v)) + '"' + PR.responsiveAttrs('', banner, sc.v, PR.TILE_SIZES) + ' alt="' + esc(sc.name) + '"></div>'
-      : '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
+      : PR.sheetBanner(sc, '') || '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
     var blurb = sc.tagline || sc.description || '';
     return '<a class="collection-tile script-tile" href="s/' + esc(encodeURIComponent(sc.slug)) + '">' +
       headerHTML +

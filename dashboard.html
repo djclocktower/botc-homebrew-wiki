@@ -923,6 +923,8 @@
               <!-- A custom page put on / taken off Featured Articles. -->
               <option value="feature">featured an article</option>
               <option value="unfeature">unfeatured an article</option>
+              <option value="script-image">script image changed</option>
+              <option value="script-tags">script tags suggested</option>
               <option value="tags-open">tag editing opened</option>
               <option value="open-editing">editing opened (all but the ability)</option>
               <option value="to-article">made a standalone article</option>
@@ -984,6 +986,20 @@
           <a href="normalize-icons" style="color:var(--good-name,var(--fg-2c5b9a));font-weight:600">Standardize character icons &rarr;</a>
           &mdash; re-fit every character's art to the 591&times;591 frame so icon sizes are consistent site-wide.
         </p>
+      </section>
+      <section class="panel">
+        <h3>Script images <span class="count-pill" id="simg-count"></span></h3>
+        <p class="note">Draws the script image for every script that has none, or whose image is out of date. About 5 seconds each. Keep this tab open.</p>
+        <button type="button" class="small-btn" id="simg-scan">Scan</button>
+        <button type="button" class="small-btn alt" id="simg-run" hidden>Draw them</button>
+        <div id="simg-list" role="status"></div>
+      </section>
+      <section class="panel">
+        <h3>Script tags <span class="count-pill" id="stag-count"></span></h3>
+        <p class="note">Suggests tags for scripts nobody has tagged, from the tags on their characters.</p>
+        <button type="button" class="small-btn" id="stag-scan">Scan</button>
+        <button type="button" class="small-btn alt" id="stag-run" hidden>Add them</button>
+        <div id="stag-list" role="status"></div>
       </section>
       <section class="panel">
         <h3>Card thumbnails <span class="count-pill" id="thumb-count"></span></h3>
@@ -2496,6 +2512,50 @@
         $('nest-list').innerHTML = '<p class="note">Scan failed.</p>';
       });
     });
+    // ---- script images and script tags ----
+    var simgItems = [], simgStop = false, simgBusy = false;
+    function simgSay(t){ $('simg-list').innerHTML = '<p class="note">' + esc(t) + '</p>'; }
+    $('simg-scan').addEventListener('click', function(){
+      getJSON('/api/admin/script-images').then(function(d){
+        if (!d || !d.ok) return simgSay((d && d.error) || 'Scan failed.');
+        simgItems = d.items;
+        $('simg-count').textContent = simgItems.length;
+        $('simg-run').hidden = !simgItems.length;
+        simgSay(simgItems.length ? simgItems.length + ' of ' + d.total + ' scripts to draw.' : 'Every script has its image.');
+      }).catch(function(){ simgSay('Scan failed.'); });
+    });
+    $('simg-run').addEventListener('click', function(){
+      var btn = this;
+      if (simgBusy) { simgStop = true; btn.textContent = 'Stopping'; return; }
+      simgBusy = true; simgStop = false; btn.textContent = 'Stop'; $('simg-scan').disabled = true;
+      var todo = simgItems.slice(), total = todo.length, done = 0, failed = [];
+      (function step(){
+        var it = simgStop ? null : todo.shift();
+        if (!it) {
+          simgBusy = false; btn.textContent = 'Draw them'; $('simg-scan').disabled = false;
+          simgItems = todo.concat(failed); btn.hidden = !simgItems.length; $('simg-count').textContent = simgItems.length;
+          return simgSay(done + ' drawn' + (failed.length ? '. Could not draw: ' + failed.map(function(x){ return x.name + ' (' + x.why + ')'; }).join(', ') : '') + '.');
+        }
+        simgSay((total - todo.length) + ' of ' + total + ': ' + it.name);
+        ScriptImage.draw(it.slug, { auto: true }).then(function(){ done++; }, function(e){ it.why = e.message; failed.push(it); }).then(step);
+      })();
+    });
+    function stag(dry){
+      return postJSON('/api/admin/script-tags', { dryRun: dry }).then(function(res){
+        var d = res.body || {};
+        if (!d.ok) { $('stag-list').innerHTML = '<p class="note">' + esc(d.error || 'Failed.') + '</p>'; return; }
+        $('stag-count').textContent = dry ? d.count : '';
+        $('stag-run').hidden = !dry || !d.count;
+        $('stag-list').innerHTML = dry
+          ? (d.pages.length ? '<ul class="note" style="max-height:220px;overflow:auto;margin:6px 0 0;padding-left:18px">' + d.pages.map(function(p){ return '<li>' + esc(p.name) + ': ' + esc(p.tags.join(', ')) + '</li>'; }).join('') + '</ul>' : '<p class="note">Nothing to add.</p>')
+          : '<p class="note">' + d.count + ' scripts tagged.</p>';
+      });
+    }
+    $('stag-scan').addEventListener('click', function(){ stag(true); });
+    $('stag-run').addEventListener('click', function(){
+      if (confirm('Add the suggested tags to ' + $('stag-count').textContent + ' scripts? Their creators can change them.')) stag(false);
+    });
+
     // ---- card thumbnails (see /api/admin/thumb-missing + assets/art-thumb.js) ----
     var thumbItems = [];
     $('thumb-scan').addEventListener('click', function(){
@@ -3954,6 +4014,7 @@
   <script src="assets/attachment-view.js"></script>
   <script src="assets/attach.js"></script>
   <script src="assets/art-thumb.js"></script>
+<script src="assets/script-image.js"></script>
   <script src="assets/site.js"></script>
   <script src="assets/logo-admin.js"></script>
   <script src="assets/unsaved.js"></script>
