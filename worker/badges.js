@@ -85,6 +85,60 @@ export function levelFor(b, n) {
 const TEENSY_MAX = 15;
 const TYPES = ['townsfolk', 'outsider', 'minion', 'demon', 'traveller', 'fabled', 'loric'];
 
+// Which of an account's published pages count towards a badge: the one rule
+// for the counting and for the list on the badge's card. (page, deps) => bool.
+const abilityOf = c => String(c.ability || '').trim();
+const CHARACTER_BADGES = {
+  curata: (c, x) => x.isCurata(c),
+  almanac: (c, x) => !!abilityOf(c) && !x.isPartial(c),
+  wordsmith: c => !!abilityOf(c) && abilityOf(c).length < 40,
+  'town-square': c => c.team === 'townsfolk',
+  'demon-lord': c => c.team === 'demon',
+  'two-faced': (c, x) => c.team === 'traveller' && x.goodAndEvil(c)
+};
+const rosterOf = d => (Array.isArray(d.characters) ? d.characters : []);
+const SCRIPT_BADGES = {
+  scriptwriter: () => true,
+  showman: (d, x) => x.isFancy(d.theme, d.slug),
+  teensy: d => rosterOf(d).length > 0 && rosterOf(d).length <= TEENSY_MAX
+};
+const jinxed = c => (Array.isArray(c.jinxes) ? c.jinxes : []).filter(j => j && j.slug).map(j => String(j.slug));
+
+// A table nobody has needed yet holds nothing to count.
+const reader = env => async (sql, ...binds) => {
+  try { return (await env.DB.prepare(sql).bind(...binds).all()).results || []; }
+  catch (e) { if (/no such table/i.test(String((e && e.message) || e))) return []; throw e; }
+};
+// Published characters with an owner (or one account's), whole, 250 at a time.
+async function* ownedCharacters(all, deps, who, mine) {
+  for (let after = ''; ;) {
+    const rows = await all(
+      `SELECT slug, team, owner_id, data FROM characters WHERE status='published' AND ${who('owner_id')} AND slug>? ORDER BY slug LIMIT 250`, ...mine, after);
+    if (!rows.length) return;
+    after = rows[rows.length - 1].slug;
+    const chars = rows.map(r => ({ ...deps.parseData(r), slug: r.slug, team: r.team, _owner: r.owner_id }));
+    await deps.lendCurata(chars);
+    yield* chars;
+    if (rows.length < 250) return;
+  }
+}
+// The owners of these characters: Map(slug -> owner_id).
+const ownersOf = async (all, slugs) => new Map((await all(
+  'SELECT slug, owner_id FROM characters WHERE owner_id IS NOT NULL AND slug IN (SELECT value FROM json_each(?))', JSON.stringify([...slugs])
+)).map(r => [r.slug, r.owner_id]));
+// Somebody else's page: not theirs now, and not one they made and handed over.
+const helpedSQL = (cols, who) => `WITH edited AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log
+                      WHERE action='update' AND entity_type IN ${PAGES} AND ${who('user_id')}),
+          made AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log WHERE action='create' AND ${who('user_id')})
+     SELECT ${cols} FROM edited e
+       LEFT JOIN characters c ON e.entity_type='character' AND c.slug=e.entity_slug
+       LEFT JOIN scripts s ON e.entity_type='script' AND s.slug=e.entity_slug
+       LEFT JOIN collections k ON e.entity_type='collection' AND k.slug=e.entity_slug
+       LEFT JOIN made m ON m.user_id=e.user_id AND m.entity_type=e.entity_type AND m.entity_slug=e.entity_slug
+      WHERE m.user_id IS NULL AND (c.slug IS NOT NULL OR s.slug IS NOT NULL OR k.slug IS NOT NULL)
+        AND COALESCE(c.owner_id, s.owner_id, k.owner_id, 0) <> e.user_id`;
+const PAGES = "('character','script','collection','wikipage')";
+
 /* How far each account has got: Map(userId -> {badgeId: count}).
    `userId` counts one account and `only` (badge ids) skips the rest, which is
    what a save asks for; neither, and it is the nightly pass over everybody.
@@ -103,15 +157,10 @@ export async function countBadges(env, deps, { userId = null, only = null } = {}
   const one = userId != null;
   const mine = one ? [userId] : [];
   const who = col => (one ? col + '=?' : col + ' IS NOT NULL');
-  // A table nobody has needed yet holds nothing to count.
-  const all = async (sql, ...binds) => {
-    try { return (await env.DB.prepare(sql).bind(...binds).all()).results || []; }
-    catch (e) { if (/no such table/i.test(String((e && e.message) || e))) return []; throw e; }
-  };
+  const all = reader(env);
   // One query giving user_id and n.
   const jobs = [];
   const tally = (id, sql, ...binds) => { if (want(id)) jobs.push(all(sql, ...binds).then(rows => rows.forEach(r => add(r.user_id, id, r.n)))); };
-  const PAGES = "('character','script','collection','wikipage')";
   // Whose page `x` (entity_type, slug) is, as p.owner_id; published ones only.
   const OWNED = `(SELECT 'character' AS t, slug, owner_id FROM characters WHERE status='published'
      UNION ALL SELECT 'script', slug, owner_id FROM scripts WHERE status='published'
@@ -121,18 +170,7 @@ export async function countBadges(env, deps, { userId = null, only = null } = {}
   // One page saved ten times in a day is one edit.
   tally('editor', `SELECT user_id, COUNT(DISTINCT entity_type || ' ' || entity_slug || ' ' || date(ts)) AS n FROM activity_log
      WHERE action='update' AND entity_type IN ${PAGES} AND ${who('user_id')} GROUP BY user_id`, ...mine);
-  // Somebody else's page: not theirs now, and not one they made and handed over.
-  tally('helping-hand', `WITH edited AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log
-                      WHERE action='update' AND entity_type IN ${PAGES} AND ${who('user_id')}),
-          made AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log WHERE action='create' AND ${who('user_id')})
-     SELECT e.user_id, COUNT(*) AS n FROM edited e
-       LEFT JOIN characters c ON e.entity_type='character' AND c.slug=e.entity_slug
-       LEFT JOIN scripts s ON e.entity_type='script' AND s.slug=e.entity_slug
-       LEFT JOIN collections k ON e.entity_type='collection' AND k.slug=e.entity_slug
-       LEFT JOIN made m ON m.user_id=e.user_id AND m.entity_type=e.entity_type AND m.entity_slug=e.entity_slug
-      WHERE m.user_id IS NULL AND (c.slug IS NOT NULL OR s.slug IS NOT NULL OR k.slug IS NOT NULL)
-        AND COALESCE(c.owner_id, s.owner_id, k.owner_id, 0) <> e.user_id
-      GROUP BY e.user_id`, ...mine, ...mine);
+  tally('helping-hand', helpedSQL('e.user_id, COUNT(*) AS n', who) + ' GROUP BY e.user_id', ...mine, ...mine);
   tally('good-advice', `SELECT user_id, COUNT(*) AS n FROM suggestions WHERE status='approved' AND ${who('user_id')} GROUP BY user_id`, ...mine);
   tally('collector', `SELECT owner_id AS user_id, COUNT(*) AS n FROM collections WHERE status='published' AND ${who('owner_id')} GROUP BY owner_id`, ...mine);
   tally('scholar', `SELECT owner_id AS user_id, COUNT(*) AS n FROM pages WHERE status='published' AND ${deps.articleSQL} AND ${who('owner_id')} GROUP BY owner_id`, ...mine);
@@ -162,44 +200,25 @@ export async function countBadges(env, deps, { userId = null, only = null } = {}
   const rosters = [];              // [owner, slugs], for ensemble below
   if (want('scriptwriter', 'showman', 'teensy') || (!one && want('ensemble'))) jobs.push((async () => {
     for (const r of await all(`SELECT slug, owner_id, data FROM scripts WHERE status='published' AND ${who('owner_id')}`, ...mine)) {
-      const d = deps.parseData(r), roster = Array.isArray(d.characters) ? d.characters : [];
-      rosters.push([r.owner_id, roster]);
-      add(r.owner_id, 'scriptwriter', 1);
-      if (deps.isFancy(d.theme, r.slug)) add(r.owner_id, 'showman', 1);
-      if (roster.length && roster.length <= TEENSY_MAX) add(r.owner_id, 'teensy', 1);
+      const d = { ...deps.parseData(r), slug: r.slug };
+      rosters.push([r.owner_id, rosterOf(d)]);
+      for (const id in SCRIPT_BADGES) if (SCRIPT_BADGES[id](d, deps)) add(r.owner_id, id, 1);
     }
   })());
   const ownerOf = new Map();       // published characters, in the nightly pass
-  if (want('almanac', 'full-bag', 'town-square', 'demon-lord', 'two-faced', 'wordsmith', 'curata', 'matchmaker') || (!one && want('ensemble'))) jobs.push((async () => {
+  if (want(...Object.keys(CHARACTER_BADGES), 'full-bag', 'matchmaker') || (!one && want('ensemble'))) jobs.push((async () => {
     const jinxes = new Map();      // owner -> the characters their pages jinx
     const types = new Map();
-    for (let after = ''; ;) {
-      const rows = await all(
-        `SELECT slug, team, owner_id, data FROM characters WHERE status='published' AND ${who('owner_id')} AND slug>? ORDER BY slug LIMIT 250`, ...mine, after);
-      if (!rows.length) break;
-      after = rows[rows.length - 1].slug;
-      const chars = rows.map(r => ({ ...deps.parseData(r), slug: r.slug, team: r.team, _owner: r.owner_id }));
-      await deps.lendCurata(chars);
-      for (const c of chars) {
-        const o = c._owner, ability = String(c.ability || '').trim();
-        ownerOf.set(c.slug, o);
-        if (deps.isCurata(c)) add(o, 'curata', 1);
-        if (ability && !deps.isPartial(c)) add(o, 'almanac', 1);
-        if (ability && ability.length < 40) add(o, 'wordsmith', 1);
-        if (c.team === 'townsfolk') add(o, 'town-square', 1);
-        if (c.team === 'demon') add(o, 'demon-lord', 1);
-        if (c.team === 'traveller' && deps.goodAndEvil(c)) add(o, 'two-faced', 1);
-        if (TYPES.includes(c.team)) types.set(o, (types.get(o) || new Set()).add(c.team));
-        for (const j of Array.isArray(c.jinxes) ? c.jinxes : []) if (j && j.slug) jinxes.set(o, (jinxes.get(o) || new Set()).add(String(j.slug)));
-      }
-      if (rows.length < 250) break;
+    for await (const c of ownedCharacters(all, deps, who, mine)) {
+      const o = c._owner;
+      ownerOf.set(c.slug, o);
+      for (const id in CHARACTER_BADGES) if (CHARACTER_BADGES[id](c, deps)) add(o, id, 1);
+      if (TYPES.includes(c.team)) types.set(o, (types.get(o) || new Set()).add(c.team));
+      for (const j of jinxed(c)) jinxes.set(o, (jinxes.get(o) || new Set()).add(j));
     }
     for (const [o, set] of types) add(o, 'full-bag', set.size);
     if (!jinxes.size || !want('matchmaker')) return;
-    const slugs = JSON.stringify([...new Set([...jinxes.values()].flatMap(s => [...s]))]);
-    const owner = new Map((await all(
-      'SELECT slug, owner_id FROM characters WHERE owner_id IS NOT NULL AND slug IN (SELECT value FROM json_each(?))', slugs
-    )).map(r => [r.slug, r.owner_id]));
+    const owner = await ownersOf(all, new Set([...jinxes.values()].flatMap(s => [...s])));
     for (const [o, set] of jinxes) for (const s of set) if (owner.has(s) && Number(owner.get(s)) !== Number(o)) add(o, 'matchmaker', 1);
   })());
   await Promise.all(jobs);
@@ -210,4 +229,128 @@ export async function countBadges(env, deps, { userId = null, only = null } = {}
     for (const o of cast) add(o, 'ensemble', 1);
   }
   return out;
+}
+
+/* What one account's badge stands on, for its card: {n, items, more}. `n` is
+   how far they have got and `items` the pages behind it ({name, href, note}).
+   Only published pages are ever named. What nobody else can see on the wiki
+   (views, who saves what, drafts, visits) is there for the account itself,
+   `own`, and for nobody else.
+   deps: countBadges' own, and pages(type, slugs, {own, drafts}) -> [{slug,
+   name, href}], articles(rows) (the ones listed), galleries(userId),
+   teamLabel(team), listable(row) (a page they have not disowned). */
+const CARD_ITEMS = 60;
+const OWN_COUNT = ['hoarder', 'beloved', 'crowd-pleaser', 'regular', 'gambler', 'icon-smith'];
+const times = (n, one, many) => Number(n).toLocaleString('en-US') + ' ' + (Number(n) === 1 ? one : many);
+const andMore = names => (names.length > 6 ? names.slice(0, 5).join(', ') + ' and ' + (names.length - 5) + ' more' : names.join(', '));
+export async function badgeDetails(env, deps, { id, userId, own }) {
+  const all = reader(env), who = col => col + '=?', mine = [userId];
+  const byName = list => list.sort((a, b) => a.name.localeCompare(b.name));
+  // [{type, slug, note}] -> the ones that can be named, in the order given.
+  const name = async (rows, opts = {}) => {
+    const found = new Map();
+    await Promise.all([...new Set(rows.map(r => r.type))].map(async type => {
+      for (const p of await deps.pages(type, rows.filter(r => r.type === type).map(r => r.slug), { own, ...opts })) found.set(type + ' ' + p.slug, p);
+    }));
+    return rows.filter(r => found.has(r.type + ' ' + r.slug)).map(r => {
+      const p = found.get(r.type + ' ' + r.slug);
+      return { name: p.name, href: p.href, ...(r.note ? { note: r.note } : {}) };
+    });
+  };
+  const slugs = (type, list) => list.map(slug => ({ type, slug }));
+  const counted = async () => ((await countBadges(env, deps, { userId, only: [id] })).get(Number(userId)) || {})[id] || 0;
+  const done = (items, n = items.length) => {
+    const out = { items: items.slice(0, CARD_ITEMS) };
+    if (items.length > CARD_ITEMS) out.more = items.length - CARD_ITEMS;
+    if (own || !OWN_COUNT.includes(id)) out.n = n;
+    return out;
+  };
+  // Their published pages, each joined to another table's rows about it.
+  const onMine = (cols, join, order) => all(
+    ['character', 'script', 'collection'].map((t, i) =>
+      `SELECT '${t}' AS type, p.slug, ${cols} FROM ${['characters', 'scripts', 'collections'][i]} p CROSS JOIN ${join}
+        WHERE p.owner_id=?1 AND p.status='published' AND x.entity_type='${t}' AND x.slug=p.slug GROUP BY p.slug`).join(' UNION ALL ') + ' ORDER BY ' + order, userId);
+
+  if (CHARACTER_BADGES[id]) {
+    const list = [];
+    for await (const c of ownedCharacters(all, deps, who, mine)) if (CHARACTER_BADGES[id](c, deps)) list.push(c.slug);
+    return done(byName(await name(slugs('character', list), { theirs: true })));
+  }
+  if (SCRIPT_BADGES[id]) {
+    const rows = await all("SELECT slug, data FROM scripts WHERE status='published' AND owner_id=?", userId);
+    const list = rows.filter(r => SCRIPT_BADGES[id]({ ...deps.parseData(r), slug: r.slug }, deps)).map(r => r.slug);
+    return done(byName(await name(slugs('script', list), { theirs: true })));
+  }
+  switch (id) {
+    case 'collector': {
+      const rows = await all("SELECT slug FROM collections WHERE status='published' AND owner_id=?", userId);
+      return done(byName(await name(slugs('collection', rows.map(r => r.slug)), { theirs: true })));
+    }
+    case 'scholar': {
+      const rows = await all(`SELECT slug FROM pages WHERE status='published' AND ${deps.articleSQL} AND owner_id=?`, userId);
+      return done(byName(await name(slugs('wikipage', rows.map(r => r.slug)))));
+    }
+    case 'full-bag': {
+      const rows = await all("SELECT team, COUNT(*) AS n FROM characters WHERE status='published' AND owner_id=? GROUP BY team", userId);
+      return done(TYPES.map(t => rows.find(r => r.team === t)).filter(Boolean).map(r => ({ name: deps.teamLabel(r.team), note: String(r.n) })));
+    }
+    case 'matchmaker': {
+      const by = new Map();        // their character -> mine that jinx it
+      for await (const c of ownedCharacters(all, deps, who, mine)) for (const j of jinxed(c)) by.set(j, (by.get(j) || new Set()).add(String(c.name || c.slug)));
+      const owner = await ownersOf(all, by.keys());
+      const rows = [...by].filter(([s]) => owner.has(s) && Number(owner.get(s)) !== Number(userId));
+      return done(byName(await name(rows.map(([slug, set]) => ({ type: 'character', slug, note: 'with ' + andMore([...set].sort()) })))), rows.length);
+    }
+    case 'ensemble': {
+      const [rows, scripts] = await Promise.all([
+        all("SELECT slug FROM characters WHERE status='published' AND owner_id=?", userId),
+        all("SELECT slug, data FROM scripts WHERE status='published' AND owner_id<>?", userId)
+      ]);
+      const mineNow = new Map((await deps.pages('character', rows.map(r => r.slug), { own, theirs: true })).map(p => [p.slug, p.name]));
+      return done(byName(await name(scripts.map(r => ({
+        type: 'script', slug: r.slug, note: andMore([...new Set(rosterOf(deps.parseData(r)))].filter(s => mineNow.has(s)).map(s => mineNow.get(s)))
+      })).filter(r => r.note))));
+    }
+    case 'editor': return done(await name((await all(
+      `SELECT entity_type AS type, entity_slug AS slug, COUNT(DISTINCT date(ts)) AS n FROM activity_log
+        WHERE action='update' AND entity_type IN ${PAGES} AND user_id=? GROUP BY 1, 2 ORDER BY n DESC, MAX(ts) DESC`, userId
+    )).map(r => ({ ...r, note: times(r.n, 'edit', 'edits') }))), await counted());
+    case 'helping-hand': return done(byName(await name(await all(helpedSQL('e.entity_type AS type, e.entity_slug AS slug', who), userId, userId))), await counted());
+    case 'good-advice': return done(byName(await name((await all(
+      "SELECT entity_type AS type, slug, COUNT(*) AS n FROM suggestions WHERE status='approved' AND user_id=? GROUP BY 1, 2", userId
+    )).map(r => ({ ...r, note: r.n > 1 ? times(r.n, 'suggestion', 'suggestions') : '' })))), await counted());
+    case 'tagger':
+    case 'necromancer': {
+      const marks = (await all("SELECT mark FROM badge_counts WHERE user_id=? AND badge_id=? AND mark<>''", userId, id)).map(r => r.mark);
+      return done(byName(await name(marks.map(m => {
+        const cut = m.indexOf(' ');
+        return id === 'tagger' ? { type: 'character', slug: m } : { type: m.slice(0, cut), slug: m.slice(cut + 1) };
+      }))), marks.length);
+    }
+    case 'chatterbox': return done(await name((await all(
+      "SELECT entity_type AS type, slug, COUNT(*) AS n FROM comments WHERE status='visible' AND user_id=? GROUP BY 1, 2 ORDER BY n DESC, MAX(id) DESC", userId
+    )).map(r => ({ ...r, note: times(r.n, 'comment', 'comments') }))), await counted());
+    case 'talk-of-the-town': {
+      const rows = await onMine('COUNT(*) AS n', "comments x ON x.status='visible' AND x.user_id<>?1", 'n DESC');
+      return done(await name(rows.map(r => ({ ...r, note: times(r.n, 'comment', 'comments') })), { theirs: true }), rows.length ? rows[0].n : 0);
+    }
+    case 'beloved': {
+      const rows = await onMine('COUNT(*) AS n, group_concat(x.user_id) AS readers', 'favorites x ON x.user_id<>?1', 'n DESC');
+      return done(await name(rows.map(r => ({ ...r, note: own ? times(r.n, 'person', 'people') : '' })), { theirs: true }),
+        new Set(rows.flatMap(r => String(r.readers).split(','))).size);
+    }
+    case 'crowd-pleaser': {
+      const rows = await onMine('SUM(x.n) AS n', 'page_views x', 'n DESC');
+      return done(await name(rows.map(r => ({ ...r, note: own ? times(r.n, 'view', 'views') : '' })), { theirs: true }), rows.reduce((a, r) => a + r.n, 0));
+    }
+    case 'hoarder': {
+      if (!own) return done([]);
+      const rows = (await Promise.all([['character', 'characters'], ['script', 'scripts'], ['collection', 'collections'], ['wikipage', 'pages']].map(([type, table]) =>
+        all(`SELECT '${type}' AS type, slug FROM ${table} WHERE status='draft' AND owner_id=?`, userId)))).flat();
+      return done(byName(await name(rows, { drafts: true })), rows.length);
+    }
+    case 'gallerist': return done(await deps.galleries(userId));
+    case 'regular': case 'gambler': case 'icon-smith': return done([], own ? await counted() : 0);
+    default: return { items: [] };
+  }
 }

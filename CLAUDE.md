@@ -4780,6 +4780,14 @@ only (never a credited name with no login) and that a member may hide one.
   the gallery (`assets/badge-gallery.js`) on that badge: swipe, arrows or arrow
   keys through every one they have, hidden-behind-the-button ones included. The
   account page's list opens the same one. No badges, no row.
+- **The card says what the badge stands on** (`GET /api/badge?u=&badge=`,
+  `badgeDetails()`, asked as each card is shown): the pages, linked, with a
+  note where one helps (Ensemble: which characters are on each script).
+  Counting and listing share one rule per badge (`CHARACTER_BADGES`,
+  `SCRIPT_BADGES`). Published pages only, no unlisted `/p/` pages, and none
+  whose credit the owner disowned. Drafts, view and save numbers, visit counts
+  and "7 of 10 for gold" are sent to the account itself alone; everybody else
+  shares one edge copy. A hidden badge is a 404 to others.
 - **Hiding**: "Your Badges" on the account page (`GET/POST
   /api/account/badges`). Moving a hidden badge up leaves it hidden.
 - Every change bumps the `badge` cache scope, which no feed depends on; only

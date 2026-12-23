@@ -1,6 +1,7 @@
 /* One person's badges, large, one at a time: swipe, the arrow buttons or the
-   arrow keys. BadgeGallery.open(list, i) takes what /api/user and
-   /api/account/badges send. Loaded on the first tap (profile.html and
+   arrow keys. BadgeGallery.open(list, i, username) takes what /api/user and
+   /api/account/badges send; the pages behind a badge come from /api/badge as
+   its card is shown. Loaded on the first tap (profile.html and
    account.html). The swipe is the browser's own scroll-snap. */
 (function () {
   'use strict';
@@ -18,14 +19,26 @@
       '<h2>' + esc(b.name) + ', ' + esc(b.level) + '</h2>' +
       (b.about ? '<p>' + esc(b.about) + '</p>' : '') +
       (b.reason ? '<p>&ldquo;' + esc(b.reason) + '&rdquo;</p>' : '') +
-      (when(b.at) ? '<p class="bg-when">' + esc(when(b.at)) + '</p>' : '') + '</div>';
+      (when(b.at) ? '<p class="bg-when">' + esc(when(b.at)) + '</p>' : '') + '<div class="bg-more"></div></div>';
+  }
+  // The pages behind a badge, and how far off the next level is.
+  function details(d) {
+    var n = Number(d.n || 0).toLocaleString('en-US'), items = d.items || [];
+    var line = d.next ? n + ' of ' + d.next.n.toLocaleString('en-US') + ' for ' + d.next.level : d.n > 1 ? n + ' so far' : '';
+    var notes = items.some(function (i) { return i.note; });
+    return (line ? '<p class="bg-when">' + esc(line) + '</p>' : '') +
+      (items.length ? '<ul class="bg-list' + (notes || items.length < 2 ? '' : ' bg-names') + '">' + items.map(function (i) {
+        return '<li>' + (i.href ? '<a href="' + esc(i.href) + '">' + esc(i.name) + '</a>' : '<b>' + esc(i.name) + '</b>') +
+          (i.note ? '<span>' + esc(i.note) + '</span>' : '') + '</li>';
+      }).join('') + '</ul>' : '') +
+      (d.more ? '<p class="bg-when">and ' + d.more.toLocaleString('en-US') + ' more</p>' : '');
   }
   function arrow(step, label, d) {
     return '<button type="button" class="bg-arrow" data-step="' + step + '" aria-label="' + label + '">' +
       '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="' + d + '"/></svg></button>';
   }
 
-  function open(list, start) {
+  function open(list, start, username) {
     var box = document.createElement('dialog');
     box.className = 'bg-box';
     box.setAttribute('data-user-content', '');
@@ -39,6 +52,15 @@
     var arrows = box.querySelectorAll('.bg-arrow'), slides = strip.children;
     var at = -1, going = false;   // `going`: an arrow is scrolling there, so the badges passed on the way do not count
 
+    function load(i) {
+      var box = slides[i].querySelector('.bg-more');
+      if (!username || box.getAttribute('data-asked')) return;
+      box.setAttribute('data-asked', '1');
+      fetch('/api/badge?u=' + encodeURIComponent(username) + '&badge=' + encodeURIComponent(list[i].id), { credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) { box.innerHTML = details(d); })
+        .catch(function () { box.removeAttribute('data-asked'); /* coming back to it asks again */ });
+    }
     function show(i) {
       if (i === at) return;
       at = i;
@@ -47,7 +69,8 @@
         var img = slides[n] && slides[n].querySelector('img[data-src]');
         if (img) { img.src = img.getAttribute('data-src'); img.removeAttribute('data-src'); }
       });
-      for (var n = 0; n < slides.length; n++) slides[n].setAttribute('aria-hidden', n === i ? 'false' : 'true');
+      for (var n = 0; n < slides.length; n++) slides[n].inert = n !== i;   // its links too
+      load(i);
       if (count) count.innerHTML = '<span class="bg-sr">' + esc(list[i].name) + ', ' + esc(list[i].level) + ', </span>' + (i + 1) + ' / ' + list.length;
       if (arrows.length) { arrows[0].disabled = i === 0; arrows[1].disabled = i === list.length - 1; }
     }

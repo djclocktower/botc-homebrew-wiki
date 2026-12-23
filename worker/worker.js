@@ -38,6 +38,7 @@
  *   GET  /api/creator-marks   -> every creator mark (public registry)
  *   POST /api/admin/creator-mark -> assign/move/clear an account's mark
  *   GET  /api/account/badges  -> badges you were given, hidden ones included
+ *   GET  /api/badge?u=&badge= -> the pages one member's badge stands on
  *   POST /api/account/badges  -> show or hide one on your profile ({id, hidden})
  *   POST /api/badge-event     -> something only the browser sees, counted
  *                                 towards an automatic badge ({badge})
@@ -437,7 +438,7 @@ function loadBloodstar() {
 }
 import { homeData } from './home-data.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
-import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, countBadges, levelFor } from './badges.js';
+import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
 import { LIST_PAGES, serveListPage } from './list-pages.js';
@@ -8118,6 +8119,64 @@ function isFancyScript(theme, slug) {
   const t = PageRender.sanitizeTheme(theme, 'scripts/' + slug);
   return !!t && (PageRender.ownsColours(t) || ['font', 'bodyFont', 'gFont', 'gBodyFont', 'background'].some(k => t[k]));
 }
+// What worker/badges.js needs from here to count.
+const badgeDeps = env => ({
+  parseData, isFancy: isFancyScript, isCurata: Classify.isCurata, isPartial: Classify.isPartial,
+  lendCurata: chars => applyCollectionCurata(env, chars),
+  goodAndEvil: d => ['alt', 'alt2'].every(k => Render.artVersions(d, '').some(v => v.key === k)),
+  articleSQL: listedArticleSQL(''),
+  galleryTeam: async () => (await Promise.all(Object.values(GALLERIES).map(g => galleryUploaders(env, g)))).flat().map(e => e.id)
+});
+/* The card behind one of an account's badges (badgeDetails), or null when they
+   do not have it, or hide it from this reader. `u` is {id, username}. What the
+   account itself sees is never cached; everybody else shares one copy. */
+async function badgeCard(env, ctx, u, badgeId, own) {
+  const held = (await badgesOf(env, u.id, own)).find(b => b.id === badgeId);
+  if (!held) return null;
+  const def = autoBadge(badgeId);
+  if (!def) return { items: [] };
+  const key = own ? null : 'https://feed.internal/badge.json?u=' + u.id + '&badge=' + badgeId +
+    '&v=' + (await contentVersion(env)) + '&r=' + CREDIT_RULE_V + '&b=' + BUILD_ID;
+  const hit = key && await edgeCacheGet(key);
+  if (hit) return JSON.parse(hit);
+  await ensureUrlSlugColumn(env);
+  // A page they own but say is not their work stays off their public card, as
+  // it does off their profile.
+  const disowned = own ? [] : (await creatorNamesFor(env, u.id, u.username)).disowned;
+  const card = await badgeDetails(env, {
+    ...badgeDeps(env),
+    teamLabel: t => Render.TEAM_LABEL[t] || t,
+    galleries: async id => (await Promise.all(Object.values(GALLERIES).map(async g =>
+      ((await galleryUploaders(env, g)).some(e => Number(e.id) === Number(id)) ? { name: g.name, href: '/' + g.id } : null)))).filter(Boolean),
+    async pages(type, slugs, { drafts, theirs }) {
+      const from = {
+        character: 'slug, name, url_slug, creator AS credit, data FROM characters',
+        script: 'slug, name, author AS credit, data FROM scripts',
+        collection: 'slug, display_name AS name, data FROM collections',
+        wikipage: 'slug, title AS name, parent_type, parent_slug, data FROM pages',
+        news: 'slug, title AS name FROM news'
+      }[type];
+      if (!from || !slugs.length) return [];
+      // The blob is only wanted where something is read out of it.
+      const cols = type === 'character' || type === 'script' ? from.replace(', data', `, ${CREDIT_UNLINKED_SQL} AS dis`) : from;
+      let { results: rows } = await env.DB.prepare(
+        `SELECT ${cols} WHERE status=? AND slug IN (SELECT value FROM json_each(?))`).bind(drafts ? 'draft' : 'published', JSON.stringify([...new Set(slugs)])).all();
+      if (type === 'collection') rows = rows.map(r => { const d = parseData(r); return { ...r, id: d.id, credit: d.author, dis: d.creditUnlinked ? 1 : 0 }; });
+      // A set's own pages are unlisted; an article is not.
+      if (type === 'wikipage' && !drafts) rows = (await listedArticleRows(env, rows)).map(x => x.r);
+      if (theirs && !own) rows = rows.filter(r => !Number(r.dis) && !creditHas(r.credit, disowned));
+      const at = { character: r => 'c/' + charAddress(r), script: r => 's/' + r.slug, collection: r => 'collection/' + (r.id || r.slug), wikipage: r => 'p/' + r.slug, news: r => 'news/' + r.slug }[type];
+      return rows.map(r => ({ slug: r.slug, name: r.name || 'Untitled ' + (type === 'wikipage' ? 'page' : type), href: '/' + at(r).split('/').map(encodeURIComponent).join('/') }));
+    }
+  }, { id: badgeId, userId: u.id, own });
+  if (own) {
+    // The next level up, when the badge has one.
+    const next = BADGE_LEVELS.find((l, i) => i > BADGE_LEVELS.indexOf(held.level) && def.steps[l]);
+    if (next && card.n != null) card.next = { level: next, n: def.steps[next] };
+  }
+  if (key) edgeCachePut(ctx, key, JSON.stringify(card), PEOPLE_CACHE_CONTROL);
+  return card;
+}
 /* Give everybody (or one account) the automatic badges they have earned.
    A level only ever goes up, and one an admin took away stays away. A save
    before the first pass over everybody messages nobody; that pass sends each
@@ -8140,13 +8199,7 @@ async function awardBadges(env, { userId = null, only = null, dryRun = false } =
     (userId == null || !(has.has(userId + ' ' + b.id) && (has.get(userId + ' ' + b.id) === 0 || has.get(userId + ' ' + b.id) >= top(b)))));
   const given = [];
   if (open.length) {
-    const counts = await countBadges(env, {
-      parseData, isFancy: isFancyScript, isCurata: Classify.isCurata, isPartial: Classify.isPartial,
-      lendCurata: chars => applyCollectionCurata(env, chars),
-      goodAndEvil: d => ['alt', 'alt2'].every(k => Render.artVersions(d, '').some(v => v.key === k)),
-      articleSQL: listedArticleSQL(''),
-      galleryTeam: async () => (await Promise.all(Object.values(GALLERIES).map(g => galleryUploaders(env, g)))).flat().map(e => e.id)
-    }, { userId, only: open.map(b => b.id) });
+    const counts = await countBadges(env, badgeDeps(env), { userId, only: open.map(b => b.id) });
     for (const [id, n] of counts) {
       if (!people.has(id)) continue;
       for (const b of open) {
@@ -12895,6 +12948,14 @@ const app = {
       const sess = await getSession(env, request);
       if (!sess) return jsonResponse({ error: 'Not logged in' }, { status: 401 });
       return jsonResponse({ badges: await badgesOf(env, sess.userId, true) });
+    }
+
+    // What one badge stands on, for its card (assets/badge-gallery.js).
+    if (method === 'GET' && path === '/api/badge') {
+      const [sess, u] = await Promise.all([getSession(env, request),
+        selectUserByName(env, 'id, username', url.searchParams.get('u') || '')]);
+      const card = u && await badgeCard(env, ctx, u, url.searchParams.get('badge') || '', !!sess && Number(sess.userId) === Number(u.id));
+      return card ? jsonResponse(card) : jsonResponse({ error: 'No such badge.' }, { status: 404 });
     }
 
     if (method === 'GET' && path === '/api/account/mark') {
