@@ -1273,6 +1273,11 @@
       var sbc = findLinks('script', drop)[0];
       if (sbc) drop.insertBefore(ccLink, sbc.nextSibling); else drop.appendChild(ccLink);
     }
+    // Every way to it on any page counts towards the Gambler badge.
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href]');
+      if (a && a.pathname === '/random' && a.host === location.host) window.BotcData.badgeEvent('gambler');
+    });
     // Random Character link (/random is a Worker route, so the path is absolute).
     if (!drop.querySelector('a[href="/random"]')) {
       var rcLink = document.createElement('a');

@@ -5381,6 +5381,26 @@ input.rt-num:disabled { opacity: .5; }
   text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
 }
 
+/* ─── Badge gallery (badge-gallery.js) ──────────────────────── */
+.bg-box { box-sizing: border-box; width: min(420px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8) var(--tex-parch) center/cover; color: var(--fg-241a12); font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
+.bg-box::backdrop { background: rgba(0,0,0,.75) /*keep*/; }
+.bg-in { display: flex; flex-direction: column; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.bg-strip { flex: 1 1 auto; min-height: 0; display: flex; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
+.bg-strip::-webkit-scrollbar { display: none; }
+.bg-slide { box-sizing: border-box; flex: 0 0 100%; min-width: 0; padding: 16px 16px 4px; overflow-y: auto; text-align: center; scroll-snap-align: start; scroll-snap-stop: always; }
+.bg-slide img { display: block; width: min(380px, 100%, 58vh); height: auto; aspect-ratio: 1; margin: 0 auto; user-select: none; -webkit-user-drag: none; }
+@media (max-height: 520px) { .bg-slide { padding-top: 10px; } .bg-slide img { width: 44vh; } }
+.bg-slide h2 { font-family: 'Dumbledor2',serif; font-weight: 400; font-size: 1.6rem; margin: 10px 0 2px; overflow-wrap: anywhere; }
+.bg-slide p { margin: 6px 0 0; font-size: .95rem; overflow-wrap: anywhere; }
+.bg-slide .bg-when { font-size: .82rem; opacity: .75; }
+.bg-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 12px 16px 16px; }
+.bg-bar button { min-height: 44px; font: inherit; font-size: .9rem; color: inherit; background: none; border: 1px solid var(--bd-cdbfa0); cursor: pointer; }
+.bg-bar button:disabled { opacity: .35; cursor: default; }
+.bg-arrow { width: 44px; padding: 0; line-height: 0; }
+.bg-count { min-width: 62px; text-align: center; font-size: .9rem; }
+.bg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bg-close { margin-left: auto; padding: 8px 18px; }
+
 /* ─── Dark theme ────────────────────────────────────────────────
    Dark mode is the colour table near the top of this file: every colour on
    the wiki is a variable, and :root[data-theme="dark"] gives each one its

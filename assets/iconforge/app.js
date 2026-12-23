@@ -937,6 +937,7 @@ $('if-export').addEventListener('click', () => {
       a.click();
       a.remove();
       showExportDialog(exportUrl, fileName);
+      window.BotcData.badgeEvent('icon-smith');
     } catch (e) {
       toast('Export failed: ' + (e && e.message ? e.message : e), 'err');
     } finally {
@@ -1071,6 +1072,7 @@ $('if-save').addEventListener('click', async () => {
     // assets/char-icon-save.js, shared with the galleries.
     const savedSlug = await window.CharIconSave.save(slug, dataUrl);
     const page = { slug: savedSlug };
+    window.BotcData.badgeEvent('icon-smith');
 
     setSaveMsg(
       'ok',

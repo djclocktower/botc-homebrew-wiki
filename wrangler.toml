@@ -54,6 +54,8 @@ run_worker_first = [
   # The galleries' icon layers and textures (see GALLERIES), and the Fridge
   # Gallery's page, which the Worker draws from starlit.html.
   "/assets/starlit/*", "/assets/fridge/*", "/assets/sheets/*", "/fridge",
+  # Badge pictures: uploaded ones in R2, the first set committed.
+  "/assets/badges/*",
   # The wiki's rules, drawn into rules.html from the database.
   "/rules",
   # The wiki's logo: the Worker answers these with the version in use (see

@@ -373,6 +373,8 @@
     // Kept from a past visit rather than this one: filters, no scroll.
     var FROM_STORE = !!(SAVED && SAVED.y == null);
 
+    window.BotcData.badgeEvent('regular');
+
     function mountFilters(saved) {
       var typed = document.getElementById('fc-creator-search');
       typed = typed ? typed.value : '';
@@ -383,7 +385,10 @@
         // A character on a collection counts as From Collection before it
         // counts as From Script.
         sourceOf: CF.makeSourceOf(AC_COLLECTIONS, AC_SCRIPTS),
-        onChange: function () { render({ tap: true }); }
+        onChange: function () {
+          render({ tap: true });
+          if (!COLLECTION_PARAM && FILTERS.allStruck()) window.BotcData.badgeEvent('nothing-left');
+        }
       });
       if (saved) FILTERS.restore(saved);
       var note = document.querySelector('#filter-count .cf-loading-note');
