@@ -181,7 +181,13 @@ check('columns: half and half by default', [S.DEFAULT_OPTIONS.columnSplit, S.nor
 
 // the ribbon: its width and the gold edge beside it
 check('ribbon: full width and a gold edge by default', [S.DEFAULT_OPTIONS.sidebarWidth, S.DEFAULT_OPTIONS.ribbonEdge], [1, true]);
-check('ribbon: damask pattern at full strength by default', S.DEFAULT_OPTIONS.sidebarContrast, 1);
+check('ribbon: shading 35%, pattern 75% by default', [S.DEFAULT_OPTIONS.sidebarShade, S.DEFAULT_OPTIONS.sidebarContrast, S.DEFAULT_OPTIONS.app.sidebarContrast], [0.35, 0.75, 0.75]);
+{
+  const saved = S.normalizeOptions({ sidebarShade: 0, sidebarContrast: 1, app: { sidebarContrast: 1 } });
+  check('ribbon: a saved design keeps what it was saved with', [saved.sidebarShade, saved.sidebarContrast, saved.app.sidebarContrast], [0, 1, 1]);
+  const old = S.normalizeOptions({ sidebarShade: 0, app: {} });
+  check('ribbon: a design from before Pattern strength stays at full', [old.sidebarContrast, old.app.sidebarContrast], [1, 1]);
+}
 // the footnote: centred in a pack garland's oval, moving with the garland
 {
   const bmr = '/assets/fancyscripts/decor/botc-app/bad-moon-rising/sheet-bottom.webp';

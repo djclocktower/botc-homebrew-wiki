@@ -913,7 +913,7 @@ needs its ratio re-measured or it is picked at the wrong size.
   `ribbonEdge` (on by default) lays `art/ribbon-edge.png` along that edge
   top to bottom: the parchment's own gold band, cut where it is brightest,
   mirrored out to the full height and darkened with the paper's vignette.
-  `sidebarContrast` ("Pattern strength", 1 by default) softens the damask
+  `sidebarContrast` ("Pattern strength", 0.75 by default, in every style) softens the damask
   by laying a wash of the ribbon's own colour over it (`appendRibbon`, the
   classic sheet and the ribbon-style night sheets). The printed sheets'
   pattern is soft: Trouble Brewing matches at about 0.6, Bad Moon Rising 0.35.
@@ -974,16 +974,16 @@ needs its ratio re-measured or it is picked at the wrong size.
   blend. The ribbon is TWO files: `sidebar-flat.webp` (q95, 357 KB; it was a
   2.6 MB PNG and is recoloured through pixel.js either way: the damask stretched
   full-bleed over the whole ribbon column — sheet edge to sidebarX+sidebarW,
-  full height) and `sidebar-shade.png`, the parchment frame's shading as a
+  full height) and `sidebar-shade.webp`, the parchment frame's shading as a
   black overlay whose alpha is 1 minus that column's normalized luminance.
   They were one baked composite at first, which pushed a hard left-to-right
   lightness ramp through the ribbon (measured 9 → 27 luminance): nearly
   invisible in navy, an obvious band in any other colour. So the shading is
-  now the `sidebarShade` option, **0 by default** (a solid, even strip); at
+  now the `sidebarShade` option, **0.35 by default** (0 is a solid, even strip); at
   1 it reproduces the old composite exactly, because drawing black at
   opacity IS the multiply that baked it. The overlay element is only created
-  when the option is above 0 — it is a 1.6 MB image nobody should fetch to
-  see the default. The divider (`divider-taper.png`) is generated to the official
+  when the option is above 0. It was a 1.6 MB PNG until the default needed
+  it; the WebP is 0.5 MB. The divider (`divider-taper.png`) is generated to the official
   sheet's shape — a hairline with a small knot where it meets the ribbon,
   near-constant thickness, fading to fully transparent by the right end;
   the handoff's spindle art (thin ends, fat middle) was the wrong shape and
