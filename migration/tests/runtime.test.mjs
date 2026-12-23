@@ -234,3 +234,42 @@ test('who is reading: no /api/me without a login hint, one shared request with i
   assert.deepEqual(r.calls, ['/api/boot', '/api/me']);
   assert.equal(r.a.loggedIn, true);
 });
+
+test('tool drafts follow the verified account even with a stale login cache', async () => {
+  const data = await read('assets/data.js');
+  const storage = map => ({
+    getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k)
+  });
+  const localStorage = storage(new Map());
+  const sessionStorage = storage(new Map());
+  async function open(userId) {
+    const context = vm.createContext({
+      window: { addEventListener() {} }, URL,
+      location: { pathname: '/script', protocol: 'https:', origin: 'https://botchomebrew.wiki' },
+      document: { baseURI: 'https://botchomebrew.wiki/', cookie: userId ? 'botc_li=1' : '', addEventListener() {} },
+      localStorage, sessionStorage, fetch: async () => ({
+        ok: true, json: async () => ({ loggedIn: !!userId, username: 'user' + userId, userId })
+      })
+    });
+    vm.runInContext(data, context);
+    return context.window.BotcData.toolSession();
+  }
+  localStorage.setItem('botc_script_library_owner', JSON.stringify('id:7'));
+  localStorage.setItem('botc_script', 'legacy');
+  const guest = await open(null);
+  assert.equal(localStorage.getItem(guest.key('botc_script')), null);
+  const a = await open(7);
+  assert.equal(a.owner, '7');
+  assert.equal(localStorage.getItem(a.key('botc_script')), 'legacy');
+  const keys = ['botc_script_meta', 'botc_fancy_v2', 'botc_token_set', 'botc_script_library'];
+  for (const k of keys) localStorage.setItem(a.key(k), '[{"id":"unsent"}]');
+  const b = await open(8);
+  assert.equal(b.owner, '8');
+  const loggedOut = await open(null);
+  const again = await open(7);
+  for (const k of keys) {
+    assert.equal(localStorage.getItem(b.key(k)), null);
+    assert.equal(localStorage.getItem(loggedOut.key(k)), null);
+    assert.equal(localStorage.getItem(again.key(k)), '[{"id":"unsent"}]');
+  }
+});

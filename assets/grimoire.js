@@ -128,42 +128,96 @@
     return { kind: 'edition', id: id, name: name, author: '', roles: roles, fabled: [] };
   }
   // A roster of wiki slugs ('off-imp' is an official character).
-  function rosterScript(base, slugs) {
+  function rosterScript(base, slugs, find) {
     var roles = [], fabled = [], missing = 0;
     (slugs || []).forEach(function (slug) {
-      var role = /^off-/.test(slug) ? officialById[slug.slice(4)] : (wikiBySlug[slug] ? makeRole(wikiBySlug[slug]) : null);
+      var role = /^off-/.test(slug) ? officialById[slug.slice(4)] : find ? find(slug) : (wikiBySlug[slug] ? makeRole(wikiBySlug[slug]) : null);
       if (!role) { missing++; return; }
       (isStory(role) ? fabled : roles).push(role);
     });
     return Object.assign({ roles: roles, fabled: fabled, missing: missing }, base);
   }
+  /* A script JSON. Its own night order (`_meta.firstNight`, written by the
+     Script Builder and the wiki's exports) is the order here, and the wiki's
+     credits entry is not a character. */
   function customScript(entries, name) {
-    var got = L.customRoles(entries, function (id) { return officialById[id] || null; });
+    var credits = window.CREDITS_FABLED_ID || 'botchomebrewwiki';
+    var got = L.customRoles(entries.filter(function (e) {
+      return L.cleanId(e && typeof e === 'object' ? e.id : e) !== credits;
+    }), function (id) { return officialById[id] || null; });
     function wrap(r) {
       if (r.src) return r;
       var c = Object.assign({}, r, { slug: 'x-' + r.id, isCustom: true });
       if (Array.isArray(c.jinxes)) c.jinxes = c.jinxes.map(function (j) { return Object.assign({}, j); });
       return makeRole(c);
     }
+    var roles = got.roles.map(wrap), fabled = got.fabled.map(wrap), meta = got.meta || {}, slugOf = Object.create(null), night = {};
+    roles.concat(fabled).forEach(function (r) { slugOf[r.official ? r.id.replace(/^off-/, '') : r.src.id] = r.id; });
+    [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
+      var order = list(meta[p[1]]).map(function (id) {
+        id = L.cleanId(id);
+        return /^(dusk|minioninfo|demoninfo|dawn)$/.test(id) ? '@' + id : slugOf[id];
+      }).filter(Boolean);
+      if (order.length) night[p[0]] = order;
+    });
     return {
       kind: 'custom', json: entries,
-      name: (got.meta && got.meta.name) || name || 'Custom script', author: (got.meta && got.meta.author) || '',
-      logo: (got.meta && got.meta.logo) || '',
-      roles: got.roles.map(wrap), fabled: got.fabled.map(wrap)
+      name: meta.name || name || 'Custom script', author: meta.author || '',
+      logo: meta.logo || '', hideTitle: !!meta.hideTitle,
+      nightOrder: night.first || night.other ? night : null,
+      roles: roles, fabled: fabled
     };
+  }
+  /* The Script Builder's scripts. They sit in the browser under the account
+     that is signed in (BotcData.toolSession), so a key is asked for, never
+     assumed. */
+  function builderKeys() {
+    return window.BotcData && window.BotcData.toolSession ? window.BotcData.toolSession()
+      : Promise.resolve({ owner: '', key: function (k) { return k; } });
+  }
+  function readJSON(key, or) {
+    try { var v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : or; } catch (e) { return or; }
+  }
+  function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  /* A builder script as roles, with what it changes for itself: a reworded
+     ability (`abilities`) and characters made for it alone (`ownChars`, 'x-'
+     slugs). The script is kept WITH the game (chars, meta): the builder moves
+     on to another script, and a game under way must not lose its characters. */
+  function builderScript(chars, meta) {
+    chars = list(chars); meta = obj(meta);
+    var own = obj(meta.ownChars), said = obj(meta.abilities), theme = obj(meta.theme), keep = {}, made = [], logo = meta.exportLogo || meta.logo || meta.header || '';
+    ['name', 'author', 'exportLogo', 'logo', 'header', 'exportBg', 'hideTitle', 'theme', 'grimoire', 'nightOrder', 'jinxEdits', 'abilities', 'ownChars'].forEach(function (k) {
+      if (meta[k]) keep[k] = meta[k];
+    });
+    if (meta.exportBg) theme = Object.assign({}, theme, { background: meta.exportBg });
+    var next = rosterScript({ kind: 'builder', chars: chars, meta: keep, name: meta.name || 'Untitled script', author: meta.author || '', logo: logo, hideTitle: !!meta.hideTitle,
+      theme: theme, look: meta.grimoire || null, nightOrder: meta.nightOrder || null, jinxEdits: meta.jinxEdits || null }, chars, function (slug) {
+      if (has(own, slug)) return makeRole(Object.assign({ creator: meta.author || '' }, obj(own[slug]), { slug: slug, isCustom: true }));
+      var row = wikiBySlug[slug];
+      return row ? makeRole(typeof said[slug] === 'string' && has(said, slug) ? Object.assign({}, row, { ability: said[slug] }) : row) : null;
+    });
+    return next;
   }
   // Rebuild the script a saved game names. Resolves to a script object.
   function resolveScript(d) {
     d = d || {};
     if (d.kind === 'custom' && Array.isArray(d.json)) return Promise.resolve(customScript(d.json, d.name));
     if (d.kind === 'builder') {
-      return loadWiki().then(function () {
-        var slugs = [];
-        try { slugs = JSON.parse(localStorage.getItem('botc_script')) || []; } catch (e) {}
-        var meta = {};
-        try { meta = JSON.parse(localStorage.getItem('botc_script_meta')) || {}; } catch (e) {}
-        return rosterScript({ kind: 'builder', name: meta.name || 'Script Builder', author: meta.author || '', logo: meta.logo || meta.header || '', hideTitle: !!meta.hideTitle, theme: meta.theme || null, look: meta.grimoire || null,
-          nightOrder: meta.nightOrder || null, jinxEdits: meta.jinxEdits || null }, slugs);
+      // A game's own copy, or (none given) the script open in the builder now.
+      return Promise.all([loadWiki(), Array.isArray(d.chars) ? null : builderKeys()]).then(function (got) {
+        var at = got[1];
+        return at ? builderScript(readJSON(at.key('botc_script'), []), readJSON(at.key('botc_script_meta'), {})) : builderScript(d.chars, d.meta);
+      });
+    }
+    if (d.kind === 'collection' && d.id) {
+      return Promise.all([loadWiki(), json('collections.json')]).then(function (got) {
+        var row = got[1].filter(function (c) { return (c.id || c.slug) === d.id || c.slug === d.id; })[0];
+        if (!row) throw new Error('That collection is not on the wiki.');
+        var PR = window.PageRender, rows = Object.keys(wikiBySlug).map(function (k) { return wikiBySlug[k]; });
+        return rosterScript({ kind: 'collection', id: row.id || row.slug, name: row.displayName || row.id, author: row.author || '',
+          logo: row.logo || row.header || '', theme: row.theme || null },
+          PR.sortCollectionMembers(row, PR.resolveCollectionMembers(row, rows)).map(function (c) { return c.slug; }));
       });
     }
     if (d.kind === 'wiki' && d.slug) {
@@ -213,7 +267,7 @@
   function gameData() {
     return {
         v: 1,
-        script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json },
+        script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json, chars: script.chars, meta: script.meta },
         players: S.players.map(function (p) {
           return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '', cause: p.cause ? p.cause.id : '',
             reminders: p.reminders.map(function (r) { return r.until ? { k: r.k, role: r.role, name: r.name, until: r.until, at: r.at || 0 } : { k: r.k, role: r.role, name: r.name }; }),
@@ -2209,26 +2263,53 @@
     ]) + '<p class="gm-credit">Rules from <a href="https://github.com/bra1n/townsquare" target="_blank" rel="noopener">Town Square</a> by bra1n, <a href="assets/grimoire-LICENSE.txt">GPL-3.0</a>.</p>', 'gm-narrow');
   }
 
+  /* The scripts of the Script Builder: the open one, then My Scripts. Signed
+     in, the account's list too (/api/my-scripts), as this device may never
+     have opened the builder; of two copies the newer one is offered. */
+  var mine = [];
+  function loadMine() {
+    return builderKeys().then(function (at) {
+      var open = list(readJSON(at.key('botc_script'), [])), meta = readJSON(at.key('botc_script_meta'), {}), saved = readJSON(at.key('botc_script_library'), []);
+      function done(more) {
+        var by = Object.create(null);
+        (Array.isArray(saved) ? saved : []).concat(more).forEach(function (e) {
+          if (!e || !e.id || !list(e.chars).length) return;
+          if (!by[e.id] || (Number(e.updated) || 0) > (Number(by[e.id].updated) || 0)) by[e.id] = e;
+        });
+        if (meta.libId) delete by[meta.libId];
+        mine = (open.length ? [{ chars: open, meta: meta, open: true }] : []).concat(Object.keys(by).map(function (k) { return by[k]; })
+          .sort(function (a, b) { return (Number(b.updated) || 0) - (Number(a.updated) || 0); }));
+      }
+      done([]);
+      if (!at.owner) return;
+      return fetch('/api/my-scripts', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (d && String(d.owner) === at.owner && Array.isArray(d.scripts)) done(d.scripts);
+      }).catch(function () {});
+    });
+  }
+  function drawMine() {
+    var el = $('gm-mine');
+    if (!el) return;
+    el.innerHTML = mine.length ? '<h3>My Scripts</h3><div class="gm-group">' + mine.map(function (e, i) {
+      return '<button type="button" class="gm-item" data-act="builder" data-i="' + i + '"><span class="gm-ii">' + MI.log + '</span><span><span data-user-content>' + esc(obj(e.meta).name || 'Untitled script') +
+        '</span> <small>' + (e.open ? 'Open in the Script Builder, ' : '') + e.chars.length + ' characters</small></span></button>';
+    }).join('') + '</div>' : '';
+  }
   var scripts = null;
   function openScripts() {
-    var builder = 0;
-    try { builder = (JSON.parse(localStorage.getItem('botc_script')) || []).length; } catch (e) {}
     openModal('Script', '<div class="gm-menu"><div class="gm-group">' + EDITIONS.map(function (e) {
       return '<button type="button" class="gm-item" data-act="edition" data-id="' + e[0] + '"><span class="gm-ii">' + MI.script + '</span><span>' + e[1] + '</span></button>';
-    }).join('') + (builder ? '<button type="button" class="gm-item" data-act="builder"><span class="gm-ii">' + MI.log + '</span><span>Your Script Builder roster (' + builder + ')</span></button>' : '') + '</div></div>' +
-      '<h3>Wiki scripts</h3><div class="gm-bar"><input type="search" id="gm-find" class="gm-input" placeholder="Search scripts" aria-label="Search scripts" autocomplete="off"></div>' +
+    }).join('') + '</div></div><div id="gm-mine" class="gm-menu"></div>' +
+      '<h3>Scripts and collections</h3><div class="gm-bar"><input type="search" id="gm-find" class="gm-input" placeholder="Search by name or author" aria-label="Search scripts and collections" autocomplete="off"></div>' +
       '<div id="gm-found" class="gm-menu"></div>' +
       '<h3>Script JSON</h3><p class="gm-foot"><label class="gm-btn">Upload a file<input type="file" id="gm-file" accept=".json,application/json" hidden></label></p>' +
       '<p id="gm-script-msg" class="gm-warn" hidden></p>');
     function show() {
-      var q = ($('gm-find').value || '').toLowerCase().trim();
-      var rows = (scripts || []).filter(function (s) {
-        return !q || (String(s.name) + ' ' + String(s.author || '')).toLowerCase().indexOf(q) >= 0;
-      }).slice(0, 40);
+      var rows = scripts ? window.ToolShell.findPages(scripts, $('gm-find').value).slice(0, 40) : [];
       $('gm-found').innerHTML = scripts ? (rows.length ? '<div class="gm-group">' : '') + rows.map(function (s) {
-        return '<button type="button" class="gm-item" data-act="wiki" data-id="' + esc(s.slug) + '"><span class="gm-ii">' + MI.script + '</span><span><span data-user-content>' + esc(s.name) +
-          '</span>' + (s.author ? ' <small data-user-content>' + esc(s.author) + '</small>' : '') + '</span></button>';
-      }).join('') + (rows.length ? '</div>' : '<p class="gm-none">No script by that name.</p>') : '<p class="gm-none">Loading…</p>';
+        return '<button type="button" class="gm-item" data-act="' + (s.type === 'collection' ? 'collection' : 'wiki') + '" data-id="' + esc(s.key) + '"><span class="gm-ii">' + MI.script + '</span><span><span data-user-content>' + esc(s.name) +
+          '</span> <small>' + (s.type === 'collection' ? 'Collection' : 'Script') + (s.author ? ', <span data-user-content>' + esc(s.author) + '</span>' : '') + '</small></span></button>';
+      }).join('') + (rows.length ? '</div>' : '<p class="gm-none">Nothing matches that.</p>') : '<p class="gm-none">Loading…</p>';
     }
     $('gm-find').addEventListener('input', show);
     $('gm-file').addEventListener('change', function () {
@@ -2243,9 +2324,11 @@
       }).catch(function () { scriptMsg('That file is not a script JSON.'); });
     });
     show();
+    drawMine();
+    loadMine().then(drawMine);
     if (!scripts) {
-      json('scripts.json?fields=browse').then(function (rows) {
-        scripts = rows.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+      window.ToolShell.wikiPages().then(function (rows) {
+        scripts = rows;
         if ($('gm-find')) show();
       }).catch(function () { if ($('gm-found')) $('gm-found').innerHTML = '<p class="gm-warn">The script list could not be loaded.</p>'; });
     }
@@ -2453,7 +2536,8 @@
     },
     scripts: function () { openScripts(); },
     edition: function (el) { pickScript({ kind: 'edition', id: el.dataset.id }); },
-    builder: function () { pickScript({ kind: 'builder' }); },
+    builder: function (el) { var e = mine[+el.dataset.i]; if (e) pickScript({ kind: 'builder', chars: e.chars, meta: obj(e.meta) }); },
+    collection: function (el) { pickScript({ kind: 'collection', id: el.dataset.id }); },
     wiki: function (el) { pickScript({ kind: 'wiki', slug: el.dataset.id }); },
     view: function () { S.isPublic = !S.isPublic; changed(); },
     phase: function () {
@@ -2923,7 +3007,7 @@
   function start() {
     var d = saved();
     var asked = new URLSearchParams(location.search);
-    var want = asked.get('s') ? { kind: 'wiki', slug: asked.get('s') }
+    var want = asked.get('s') ? { kind: 'wiki', slug: asked.get('s') } : asked.get('c') ? { kind: 'collection', id: asked.get('c') }
       : asked.get('from') === 'builder' ? { kind: 'builder' } : (d && d.script) || { kind: 'edition', id: 'tb' };
     loadOfficials().then(function () {
       return resolveScript(want).catch(function () { toast('That script could not be loaded.'); return editionScript('tb'); });
@@ -2933,7 +3017,7 @@
       $('gm-loading').hidden = true;
       $('gm-app').hidden = false;
       changed();
-      if (asked.get('s') || asked.get('from')) history.replaceState(history.state, '', location.pathname);
+      if (asked.get('s') || asked.get('c') || asked.get('from')) history.replaceState(history.state, '', location.pathname);
     }).catch(function () {
       $('gm-loading').innerHTML = '<span>The Grimoire could not load. Reload the page to try again.</span>';
     });

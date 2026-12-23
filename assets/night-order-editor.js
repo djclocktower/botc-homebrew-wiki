@@ -9,16 +9,22 @@
  *
  * Two ways to move a character, on purpose:
  *   - drag a row (pointer events: mouse, pen and touch on one path)
- *   - the ▲▼ buttons, which work with a keyboard, with a screen reader, and
+ *   - the two arrow buttons, which work with a keyboard, with a screen
+ *     reader, and
  *     for anyone who finds dragging on a phone fiddly.
  *
  * Who ACTS is never editable here. A character is on a list because its own
  * firstNight / otherNight says so; this only changes the order.
  *
- *   NightOrderEditor.mount(container, {getEntries, getOrder, setOrder})
+ *   NightOrderEditor.mount(container, {getEntries, getOrder, setOrder,
+ *                                      getView, artOf})
+ *
+ * getView() may answer {reminders, icons}: whether each row prints its
+ * reminder text (default yes) and its icon (default no; artOf(c) gives the
+ * src). The publish page passes neither and gets the plain list.
  *
  * Returns {render}. The host calls render() whenever the roster changes.
- * Browser only (DOM + pointer events). Styles are .no-* in styles.css.
+ * Browser only (DOM + pointer events). Styles are .no-* in editor.css.
  */
 (function (global) {
   'use strict';
@@ -70,6 +76,9 @@
 
     function render() {
       var L = lists();
+      var v = (opts.getView && opts.getView()) || {};
+      var showRem = v.reminders !== false;
+      var icons = !!v.icons && typeof opts.artOf === 'function';
       if (!chars(L.first) && !chars(L.other)) {
         container.innerHTML = '<p class="no-empty">No character on this script wakes at night.</p>';
         if (opts.onEmpty) opts.onEmpty(true);
@@ -83,16 +92,18 @@
             return '<div class="no-row' + (it.mark ? ' no-step' : '') + '" data-slug="' + esc(it.c.slug) + '" data-i="' + i + '">' +
               '<span class="no-grip" aria-hidden="true" title="Drag to move"><span class="ico ico-grip" aria-hidden="true"></span></span>' +
               '<span class="no-pos">' + (i + 1) + '</span>' +
+              (icons && !it.mark ? '<img class="no-ico" loading="lazy" decoding="async" src="' + esc(opts.artOf(it.c)) +
+                '" alt="" onerror="this.style.visibility=\'hidden\'">' : '') +
               '<span class="no-text">' +
                 '<span class="no-name">' + esc(it.c.name) +
                   (it.c.official ? ' <span class="no-official">(official)</span>' : '') + '</span>' +
-                (it.r ? '<span class="no-reminder">' + esc(it.r) + '</span>' : '') +
+                (showRem && it.r ? '<span class="no-reminder">' + esc(it.r) + '</span>' : '') +
               '</span>' +
               '<span class="no-moves">' +
                 '<button type="button" class="no-move" data-move="up"' + (i === 0 ? ' disabled' : '') +
-                  ' aria-label="Move ' + esc(it.c.name) + ' earlier">&#9650;</button>' +
+                  ' aria-label="Move ' + esc(it.c.name) + ' earlier">' + (window.UIIcons ? UIIcons.svg('up') : '&#9650;') + '</button>' +
                 '<button type="button" class="no-move" data-move="down"' + (i === items.length - 1 ? ' disabled' : '') +
-                  ' aria-label="Move ' + esc(it.c.name) + ' later">&#9660;</button>' +
+                  ' aria-label="Move ' + esc(it.c.name) + ' later">' + (window.UIIcons ? UIIcons.svg('down') : '&#9660;') + '</button>' +
               '</span></div>';
           }).join('')
           : '<p class="no-empty">Nobody acts.</p>';
@@ -102,7 +113,7 @@
       }).join('');
     }
 
-    /* ── ▲▼ ── */
+    /* ── the arrows ── */
     container.addEventListener('click', function (e) {
       var btn = e.target.closest && e.target.closest('.no-move');
       if (!btn) return;
@@ -113,7 +124,13 @@
       var j = i + (btn.getAttribute('data-move') === 'up' ? -1 : 1);
       if (i < 0 || j < 0 || j >= slugs.length) return;
       var tmp = slugs[i]; slugs[i] = slugs[j]; slugs[j] = tmp;
-      commit(listEl.parentNode.getAttribute('data-list'), slugs);
+      var which = listEl.parentNode.getAttribute('data-list'), slug = row.getAttribute('data-slug'), dir = btn.getAttribute('data-move');
+      commit(which, slugs);
+      // The list was drawn again: the same arrow, on the row that moved.
+      var now = [].slice.call(container.querySelectorAll('[data-list="' + which + '"] .no-row'))
+        .filter(function (r) { return r.getAttribute('data-slug') === slug; })[0];
+      var to = now && (now.querySelector('.no-move[data-move="' + dir + '"]:not(:disabled)') || now.querySelector('.no-move:not(:disabled)'));
+      if (to) to.focus();
     });
 
     /* ── drag ──

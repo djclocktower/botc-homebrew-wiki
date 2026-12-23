@@ -363,3 +363,9 @@ test('help: suggested bluffs are good, unheld, distinct, and keep a chosen slot'
   }
   assert.deepEqual(H.bluffs([roles[0]], players, [null, null, null], r), [null, null, null]);
 });
+test('script and collection pages both open in the Grimoire', () => {
+  const P = require('../../assets/render-page.js');
+  P.init(require('../../assets/render.js'));
+  assert.match(P.renderScriptPage({ slug: 'moon-fall', name: 'Moonfall', characters: [] }, [], { linkRoot: '../' }), /href="\.\.\/grimoire\?s=moon-fall"/);
+  assert.match(P.renderCollectionPage({ id: 'a-set', slug: 'A Set', displayName: 'A Set' }, [], { linkRoot: '../' }), /href="\.\.\/grimoire\?c=a-set"/);
+});

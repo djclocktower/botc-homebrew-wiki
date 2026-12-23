@@ -257,24 +257,25 @@
             // of data to fill a box most readers never open.
             var collJsonText = '';
             var collJsonLoad = null;
-            function buildCollJson(cards) {
-              var want = {}; list.forEach(function (c) { want[c.slug] = true; });
-              var rows = cards.filter(function (c) { return want[c.slug]; });
-              var meta = { id: '_meta', name: displayName };
-              var teamOrder = {}; TEAMS.forEach(function (t, i) { teamOrder[t[0]] = i; });
-              rows.sort(function (a, b) {
-                var ta = teamOrder[a.team] != null ? teamOrder[a.team] : 99;
-                var tb = teamOrder[b.team] != null ? teamOrder[b.team] : 99;
-                return ta !== tb ? ta - tb : (a.name || '').localeCompare(b.name || '');
-              });
-              return JSON.stringify([meta].concat(rows.map(window.buildSchema)), null, 2);
+            // A collection's own file is its page's file. "Standalone" is no
+            // stored collection, so that one is built here.
+            function loadCollJson() {
+              if (activeCollection.id && !activeCollection.standalone) {
+                return fetch('api/page-json?type=collection&slug=' + encodeURIComponent(activeCollection.id))
+                  .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+              }
+              return Promise.all([BotcData.json('characters.json?fields=card'), BotcData.script('render.js'), BotcData.script('render-page.js')])
+                .then(function (loaded) {
+                  var want = Object.create(null); list.forEach(function (c) { want[c.slug] = true; });
+                  var rows = window.PageRender.sortCollectionMembers({}, (loaded[0] || []).filter(function (c) { return want[c.slug]; }));
+                  return window.PageRender.buildPageExport(displayName, '', '', rows, {});
+                });
             }
             function ensureCollJson() {
               if (collJsonLoad) return collJsonLoad;
-              collJsonLoad = Promise.all([BotcData.json('characters.json?fields=card'), BotcData.script('render.js')])
-                .then(function (loaded) {
-                  var cards = loaded[0];
-                  collJsonText = buildCollJson(cards || []);
+              collJsonLoad = loadCollJson()
+                .then(function (text) {
+                  collJsonText = text;
                   var code = stack.querySelector('.collection-json code');
                   if (code) code.textContent = collJsonText;
                   var cdl2 = stack.querySelector('#coll-json-download');

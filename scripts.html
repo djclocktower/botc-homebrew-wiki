@@ -50,205 +50,42 @@
     <a href="script">Script Builder</a>
   </nav>
 
-  <div class="home-hero">
-    <h1 id="hero-title">Homebrew Scripts</h1>
-    <p id="hero-subtitle">Custom scripts built from characters on the wiki.</p>
+  <div class="sc-hero">
+    <h1>Homebrew Scripts</h1>
     <a class="create-btn" href="script">+ Create a Script</a>
   </div>
 
-  <div class="home-panel" style="padding-bottom:0">
-    <!-- Below 640px the CSS hides .filter-bar unless it is .open, so a bar
-         with no toggle beside it is a bar nobody on a phone can reach — which
-         is what the Curata chip here was. The button is display:none on
-         desktop, so it costs that view nothing. Same wiring as
-         all-characters.html. -->
+  <main class="home-panel">
     <button type="button" id="filter-toggle" class="filter-toggle" hidden
       aria-expanded="false" aria-controls="filter-bar">Filters <span class="filter-toggle-arrow">&#9662;</span></button>
-    <div class="filter-bar" id="filter-bar" hidden>
-      <div class="filter-group"><span class="filter-group-label">Status</span>
-        <div class="filter-chips">
-          <button type="button" class="filter-chip filter-chip-curata" id="fc-curata"
-            title="Curata: scripts the wiki admins have picked out.">Curata only</button>
-        </div>
-      </div>
-      <!-- Your favorite lists (assets/favorites.js). Shown only once a
-           script is on one; logged-out readers never see it. -->
-      <div class="filter-group" hidden><span class="filter-group-label">Saved</span>
-        <div class="filter-chips"><span class="fc-favs" id="fc-favs" hidden></span></div>
-      </div>
-      <div class="filter-group"><span class="filter-group-label">Size</span>
-        <div class="filter-chips">
-          <button type="button" class="filter-chip" id="fc-teensy"
-            title="Teensyville: small scripts of 15 characters or fewer.">Teensyville</button>
-        </div>
-      </div>
+    <div class="filter-bar sf-bar" id="filter-bar" hidden></div>
+    <div class="sc-head">
+      <span><span id="scripts-count" role="status"></span><button type="button" class="filter-reset" id="scripts-reset" hidden>Reset filters</button></span>
+      <span class="sc-views" id="scripts-views">
+        <button type="button" data-view="cards" aria-pressed="true">Details</button><button type="button" data-view="sheets" aria-pressed="false">Images</button>
+      </span>
     </div>
-  </div>
-  <main class="home-panel">
-    <section class="landing-section">
-      <div class="collections-grid" id="scripts-grid">
-        <p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">Loading scripts…</p>
-      </div>
-    </section>
+    <div class="sc-grid" id="scripts-grid"><p class="sc-none">Loading scripts</p></div>
   </main>
 
   <p class="foot">Fan-made content for <em>Blood on the Clocktower</em> &middot; Not affiliated with The Pandemonium Institute</p>
 
-  <!-- render-page.js first: the tiles resolve their banner through
-       PageRender.imgSrc(), so without it cardHTML() throws and the
-       catch below reports it as "Could not load scripts." -->
   <script src="assets/render-page.js"></script>
   <script src="assets/classify.js"></script>
+  <script src="assets/creators.js"></script>
   <script src="assets/favorites.js"></script>
+  <script src="assets/script-tags.js"></script>
+  <script src="assets/script-filters.js"></script>
   <script>
   (function(){
-    function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-    var grid = document.getElementById('scripts-grid');
+    function el(id){ return document.getElementById(id); }
     BotcData.json('scripts.json?fields=browse')
       .then(function(scripts){
-        if (!scripts.length){
-          grid.innerHTML = '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No scripts yet. <a href="script" style="color:var(--fg-7fb2e6)">Create the first one →</a></p>';
-          return;
-        }
-        var curataOnly = false, teensyOnly = false, FAVST = {}, FAVDATA = null;
-        /* Teensyville is a small script — the classic shape is 6 townsfolk,
-           2 outsiders, 2 minions and 1 demon — so it is judged on the size of
-           the roster. It is judged on the WHOLE roster, which is also the
-           number printed on the tile, rather than on the four core teams:
-           most rosters here are mostly official characters (`off-` slugs)
-           that this page has no team for, so counting core teams would call
-           a 25-strong official script tiny. 15 leaves room for a traveller or
-           two above the canonical 11 and sits well clear of a standard 25. */
-        var TEENSY_MAX = 15;
-        function isTeensy(sc){ return (sc.characters || []).length <= TEENSY_MAX; }
-        function cardHTML(sc){
-          var n = (sc.characters || []).length;
-          var href = 's/' + encodeURIComponent(sc.slug);
-          // Header image first, then the logo, then the name as a drawn
-          // banner. The /s/ page has always fallen back header -> logo -> title;
-          // the tiles only looked at the header, so a script with a logo and no
-          // header (every Bloodstar import, for one) showed a text banner here
-          // while its own page showed the logo. The 21:9 box is object-fit:
-          // contain, so a square logo letterboxes rather than being cropped.
-          var banner = sc.header || sc.logo;
-          // --nch (letter count, spaces collapsed) drives the banner text's
-          // font-size in styles.css, so a long name shrinks to fit the 21:9
-          // box instead of being clipped. Same trick as the /c/ page title.
-          var nch = Math.max(String(sc.name || '').replace(/\s+/g, ' ').trim().length, 4);
-          var headerHTML = banner
-            ? '<div class="script-card-header"><img loading="lazy" decoding="async" src="' + esc(PageRender.imgSrc('', banner, sc.v)) + '"' + PageRender.responsiveAttrs('', banner, sc.v, PageRender.TILE_SIZES) + ' alt="' + esc(sc.name) + '"></div>'
-            : '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
-          var blurb = sc.tagline || sc.description || '';
-          return '<a class="collection-tile script-tile" href="' + esc(href) + '">' +
-            headerHTML +
-            '<h3 class="collection-name">' + esc(sc.name) + '</h3>' +
-            (blurb ? '<p class="script-tile-desc">' + esc(blurb) + '</p>' : '') +
-            // Same footer shape as the collection tiles and the homepage:
-            // count, then who made it, then the Curata wreath behind a
-            // hairline. The mark used to sit against the title here, which was
-            // the odd one out of the wiki's three tile grids.
-            '<div class="collection-footer">' +
-              '<span class="collection-count">' + n + ' character' + (n===1?'':'s') +
-                (sc.author ? ' · ' + esc(sc.author) : '') +
-                (sc.curata ? window.classBadgeHTML('curata', { sep: true }) : '') + '</span>' +
-              '<span class="collection-arrow">View →</span>' +
-            '</div></a>';
-        }
-        function draw(){
-          var rows = scripts.filter(function(sc){
-            if (curataOnly && !sc.curata) return false;
-            if (teensyOnly && !isTeensy(sc)) return false;
-            if (FAVDATA && !window.Favorites.passes(FAVST, window.Favorites.listOf(FAVDATA, 'script', sc.slug))) return false;
-            return true;
-          });
-          // The chips combine, so the empty message cannot name one of them.
-          grid.innerHTML = rows.map(cardHTML).join('') ||
-            '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No scripts match those filters.</p>';
-        }
-        // A chip only shows up once something matches it, and the bar only
-        // shows up once a chip does — a filter that can only ever empty the
-        // page is worse than no filter.
-        var bar = document.getElementById('filter-bar');
-        var toggle = document.getElementById('filter-toggle');
-        function showBar(){
-          bar.hidden = false;
-          if (toggle) toggle.hidden = false;
-        }
-        function mountChip(id, label, n, onToggle){
-          var btn = document.getElementById(id);
-          if (!btn) return;
-          if (!n){ btn.closest('.filter-group').hidden = true; return; }
-          btn.textContent = label + ' (' + n + ')';
-          showBar();
-          btn.addEventListener('click', function(){
-            btn.classList.toggle('active', onToggle());
-            draw();
-          });
-        }
-        mountChip('fc-curata', 'Curata only',
-          scripts.filter(function(sc){ return sc.curata; }).length,
-          function(){ return (curataOnly = !curataOnly); });
-        mountChip('fc-teensy', 'Teensyville',
-          scripts.filter(isTeensy).length,
-          function(){ return (teensyOnly = !teensyOnly); });
-        // Favorite lists: the counts are only known once the reader's lists
-        // arrive (assets/favorites.js), so these chips are drawn then rather
-        // than with the two above. ?favorites=1 opens the page on Favorites —
-        // the account page links here that way.
-        var favBox = document.getElementById('fc-favs');
-        if (window.Favorites && window.Favorites.listChips && favBox) {
-          var favChips = window.Favorites.listChips(favBox, {
-            state: function(){ return FAVST; },
-            load: function(){ return window.Favorites.lists().then(function(d){ FAVDATA = d; return d; }); },
-            count: function(d, id){
-              return scripts.filter(function(sc){ return window.Favorites.listOf(d, 'script', sc.slug) === id; }).length;
-            },
-            onPick: draw
-          });
-          var favOpened = false;
-          var favLoad = function(){
-            favChips.refresh().then(function(r){
-              favBox.closest('.filter-group').hidden = !r.any;
-              if (r.any) showBar();
-              if (!favOpened && r.any && /[?&]favorites=1(&|$)/.test(location.search) && favBox.querySelector('[data-fav-list="0"]')) {
-                favOpened = true; FAVST[0] = 1; favChips.paint(); r.active = true;
-              }
-              if (r.was || r.active) draw();
-            });
-          };
-          favLoad();
-          window.Favorites.onChange(favLoad);
-        }
-        if (toggle) {
-          toggle.addEventListener('click', function(){
-            var open = bar.classList.toggle('open');
-            toggle.classList.toggle('open', open);
-            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-          });
-        }
-        // Back (or a reload) finds the chips as they were left.
-        var kept = BotcData.keep('scripts', function(){
-          return { c: curataOnly, t: teensyOnly, fav: FAVST, open: bar.classList.contains('open') };
-        });
-        if (kept) {
-          [['fc-curata', 'c'], ['fc-teensy', 't']].forEach(function(p){
-            var b = document.getElementById(p[0]);
-            if (!kept[p[1]] || !b || b.closest('.filter-group').hidden) return;
-            if (p[1] === 'c') curataOnly = true; else teensyOnly = true;
-            b.classList.add('active');
-          });
-          Object.keys(kept.fav || {}).forEach(function(id){ FAVST[id] = kept.fav[id]; });
-          if (favChips) favChips.paint();
-          if (kept.open && toggle && !bar.hidden) toggle.click();
-        }
-        draw();
+        ScriptFilters.mount({ scripts: scripts, bar: el('filter-bar'), toggle: el('filter-toggle'), grid: el('scripts-grid'), count: el('scripts-count'), reset: el('scripts-reset'), views: el('scripts-views') });
       })
-      // This catches a failed fetch AND anything cardHTML() throws, and the
-      // two read identically on the page. Log the real error, or the next
-      // rendering bug looks like the feed being down.
       .catch(function(err){
         if (window.console && console.error) console.error('scripts:', err);
-        grid.innerHTML = '<p style="grid-column:1/-1;text-align:center;color:var(--fg-e6a);padding:30px">Could not load scripts.</p>';
+        el('scripts-grid').innerHTML = '<p class="sc-none">Could not load scripts.</p>';
       });
   })();
   </script>

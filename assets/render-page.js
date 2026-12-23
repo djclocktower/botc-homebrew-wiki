@@ -21,6 +21,13 @@
      Worker hands the module in through setCardActions(); in the browser it is
      window.CardActions. Without either, cards simply draw no slot. */
   var cardActions = null;
+  // The script tag list (assets/script-tags.js), for a tag's description.
+  var scriptTags = null;
+  function setScriptTags(st) { scriptTags = st || null; }
+  function tagDesc(t) {
+    var st = scriptTags || (typeof window !== 'undefined' && window.ScriptTags);
+    return st ? st.describe(t) : '';
+  }
   function setCardActions(ca) { cardActions = ca || null; }
   function quickSlot(c) {
     var ca = cardActions || (typeof window !== 'undefined' ? window.CardActions : null);
@@ -56,6 +63,8 @@
   ];
   // A team this list does not know (a typo in an old import) is drawn with
   // Other rather than vanishing from the roster.
+  // What a count is called: "4 Outsiders", but "13 Townsfolk".
+  var PLURAL = { outsider: 'Outsiders', minion: 'Minions', demon: 'Demons', traveller: 'Travellers' };
   function teamOf(c) {
     for (var i = 0; i < TEAMS.length; i++) if (TEAMS[i][0] === c.team) return c.team;
     return 'other';
@@ -217,8 +226,8 @@
      Each page kind draws its own few; a key a page does not draw sets a
      custom property nothing reads. Listed per kind for the editor. */
   var THEME_SECTIONS = {
-    script: [['synopsis', 'Synopsis'], ['gameplay', 'Gameplay'], ['pages', 'Pages'],
-      ['characters', 'Characters and jinxes'], ['bootlegger', 'Bootlegger rules'], ['night', 'Night order']],
+    script: [['characters', 'Characters and jinxes'], ['bootlegger', 'Bootlegger rules'],
+      ['synopsis', 'Synopsis'], ['gameplay', 'Gameplay'], ['pages', 'Pages']],
     collection: [['info', 'Information and JSON'], ['about', 'Synopsis, gameplay and boxes'],
       ['characters', 'Characters'], ['jinx', 'Jinxes']],
     profile: [['pinned', 'Pinned'], ['characters', 'Characters'], ['scripts', 'Scripts'],
@@ -246,7 +255,9 @@
     meta:       ['Byline', '.script-meta-line, .wiki-meta'],
     favs:       ['Favorites button', '.page-fav-bar'],
     head:       ['Title box', '.wiki-page-head'],
-    info:       ['Information box', '.script-json-panel, .coll-meta-row, .wiki-side'],
+    info:       ['Side column', '.script-json-panel, .coll-meta-row, .wiki-side'],
+    sheet:      ['Script image', '.sv-sheet'],
+    buttons:    ['Buttons', '.sv-acts'],
     main:       ['Main box', '.sv-main, .coll-prose, .wiki-body, .news-body'],
     synopsis:   ['Synopsis', '.sv-s-synopsis'],
     gameplay:   ['Gameplay', '.sv-s-gameplay'],
@@ -389,8 +400,10 @@
     if (st.length) out.stickers = st;
     var ord = sanitizeOrder(theme.order);
     if (ord.length) out.order = ord;
-    var mv = sanitizeMoves(theme.moves);
-    if (Object.keys(mv).length) out.moves = mv;
+    // Offsets are only good for the layout they were dragged on. The script
+    // page was laid out afresh (movesV 2), so an older set is dropped.
+    var mv = /^scripts\//.test(allowedBgBase || '') && theme.movesV !== 2 ? {} : sanitizeMoves(theme.moves);
+    if (Object.keys(mv).length) { out.moves = mv; if (theme.movesV === 2) out.movesV = 2; }
     return Object.keys(out).length ? out : null;
   }
 
@@ -516,6 +529,18 @@
     if (theme.css || theme.panelAlpha != null) return true;
     return THEME_COLORS.some(function (k) { return !!theme[k]; });
   }
+  // WCAG contrast of two #rrggbb colours
+  function luminance(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [[n >> 16 & 255, .2126], [n >> 8 & 255, .7152], [n & 255, .0722]].reduce(function (t, c) {
+      var v = c[0] / 255;
+      return t + c[1] * (v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
+    }, 0);
+  }
+  function contrast(a, b) {
+    var x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  }
   function themeAttrs(theme, linkRoot) {
     if (!theme) return { cls: '', style: '', fonts: [], movesCss: '' };
     var cls = ['page-themed'];
@@ -553,6 +578,9 @@
     }
     if (theme.textScale) { cls.push('theme-scale'); style.push('--pg-scale:' + (theme.textScale / 100)); }
     // Text drawn straight on the page background: its colour, and an edge.
+    // The heading colour for a title drawn on the background, where it reads.
+    var head = theme.heading || theme.accent;
+    if (head && contrast(head, theme.bgColor || '#2a1030') >= 3) style.push('--pg-ontop:' + head);
     if (theme.bgText) { cls.push('theme-bgtext'); style.push('--pg-bgtext:' + theme.bgText); }
     if (theme.textEdge) {
       cls.push('te-' + theme.textEdge);
@@ -990,16 +1018,15 @@
     TEAMS.forEach(function (t) {
       var grp = entries.filter(function (c) { return teamOf(c) === t[0]; });
       if (!grp.length) return;
-      html += '<div class="script-team-group" data-team="' + t[0] + '"><h3 class="script-team-head' + teamCls(t[0]) + '">' +
+      html += '<div class="script-team-group" id="team-' + t[0] + '" data-team="' + t[0] + '"><h3 class="script-team-head' + teamCls(t[0]) + '">' +
         esc(groupLabel(t[0], t[1], grp)) + ' <span class="script-team-count">(' + grp.length + ')</span></h3>' +
         '<div class="script-char-list">';
       grp.forEach(function (c) {
         html += '<a class="script-char-row" href="' + esc(charHref(c, root)) + '" data-slug="' + esc(c.slug || '') + '"' +
           filterAttrs(c, orderMap[c.slug]) + offsite(c) + '>' +
-          '<span class="card-side">' +
           '<img loading="lazy" decoding="async" class="script-char-thumb" src="' + esc(thumbSrc(c, root)) + '" alt=""' + fbAttrs(thumbFallback(c), 'this.onerror=null;this.src=\'' + esc(root) + 'assets/logo/favicon.png\'') + '>' +
+          '<div class="script-char-text"><span class="sv-row-top"><span class="script-char-name">' + rosterName(c, marks) + offMark(c) + '</span>' +
           quickSlot(c) + '</span>' +
-          '<div class="script-char-text"><span class="script-char-name">' + rosterName(c, marks) + offMark(c) + '</span>' +
           '<span class="script-char-ability">' + esc(c.ability || '') + '</span></div></a>';
       });
       html += '</div></div>';
@@ -1246,6 +1273,12 @@
      slug is '@' + id (no identity has an '@', so the arrangement can store
      them beside the characters and an owner can put a character either side
      of one). Without NIGHT_META they are simply absent. */
+  /* ':reminder:' marks where the official app places a reminder token. A
+     list has no token to place, so it is dropped — in any case, because
+     homebrew text writes ':Reminder:' and it was printed as words. */
+  function listReminder(t) {
+    return String(t || '').replace(/:reminder:/gi, '').replace(/\s{2,}/g, ' ').trim();
+  }
   function nightItems(entries, order) {
     var buildSchema = dep('buildSchema');
     if (!buildSchema) return { first: [], other: [] };
@@ -1253,8 +1286,8 @@
     (entries || []).forEach(function (c) {
       var s;
       try { s = buildSchema(c); } catch (e) { return; }
-      if (s.firstNight > 0) first.push({ c: c, n: s.firstNight, r: s.firstNightReminder || '' });
-      if (s.otherNight > 0) other.push({ c: c, n: s.otherNight, r: s.otherNightReminder || '' });
+      if (s.firstNight > 0) first.push({ c: c, n: s.firstNight, r: listReminder(s.firstNightReminder) });
+      if (s.otherNight > 0) other.push({ c: c, n: s.otherNight, r: listReminder(s.otherNightReminder) });
     });
     (NIGHT_META || []).forEach(function (m) {
       var t = NIGHT_MARK_TEXT[m.id] || { name: m.id, r: '' };
@@ -1293,6 +1326,10 @@
     }).map(function (x) { return x.it; });
   }
 
+  /* The night order is a side box, always open: names only, the two nights
+     side by side. The "Reminders" tick (a checkbox and :has in styles.css, so
+     it works before any script runs) stacks them and prints what the
+     Storyteller does. */
   function renderNightOrder(entries, root, order) {
     var lists = nightItems(entries, order);
     var first = lists.first, other = lists.other;
@@ -1301,31 +1338,27 @@
     function list(items) {
       if (!chars(items)) return '<p class="sv-night-empty">No characters act.</p>';
       return '<ol class="sv-night-list">' + items.map(function (it) {
+        var rem = it.r ? '<span class="sv-night-reminder">' + esc(it.r) + '</span>' : '';
         if (it.mark) {
-          return '<li class="sv-night-item sv-night-step">' +
-            '<span class="sv-night-thumb" aria-hidden="true"></span>' +
-            '<div class="sv-night-text"><span class="sv-night-name">' + esc(it.c.name) + '</span>' +
-            (it.r ? '<span class="sv-night-reminder">' + esc(it.r) + '</span>' : '') +
-            '</div></li>';
+          return '<li class="sv-night-item sv-night-step"><span class="sv-night-thumb" aria-hidden="true"></span>' +
+            '<div class="sv-night-text"><span class="sv-night-name">' + esc(it.c.name) + '</span>' + rem + '</div></li>';
         }
         return '<li class="sv-night-item">' +
           '<img loading="lazy" decoding="async" class="sv-night-thumb" src="' + esc(thumbSrc(it.c, root)) + '" alt=""' + fbAttrs(thumbFallback(it.c), 'this.style.display=\'none\'') + '>' +
           '<div class="sv-night-text"><a class="sv-night-name" href="' + esc(charHref(it.c, root)) + '"' + offsite(it.c) + '>' + esc(it.c.name) + offMark(it.c) + '</a>' +
-          (it.r ? '<span class="sv-night-reminder">' + esc(it.r) + '</span>' : '') +
-          '</div></li>';
+          rem + '</div></li>';
       }).join('') + '</ol>';
     }
-    return '<div class="jinx-drop sv-night" id="sec-nightorder">' +
-      '<div class="jinx-drop-bar" role="button" tabindex="0" aria-expanded="false">' +
-      '<span class="jinx-drop-title">Night Order</span>' +
-      '<span class="jinx-drop-arrow">&#9662;</span></div>' +
-      '<div class="jinx-drop-body" hidden><div class="sv-night-cols">' +
-      '<div class="sv-night-col"><h4 class="sv-night-head">First Night</h4>' + list(first) + '</div>' +
-      '<div class="sv-night-col"><h4 class="sv-night-head">Other Nights</h4>' + list(other) + '</div>' +
-      '</div></div></div>';
+    return '<div class="card sv-night" id="sec-nightorder">' +
+      '<div class="sv-box-head"><h2 class="info-h">Night Order</h2>' +
+      '<label class="sv-night-tog"><input type="checkbox" class="sv-night-check"> Reminders</label></div>' +
+      '<div class="sv-night-cols">' +
+      '<div class="sv-night-col"><h3 class="sv-night-head">First Night</h3>' + list(first) + '</div>' +
+      '<div class="sv-night-col"><h3 class="sv-night-head">Other Nights</h3>' + list(other) + '</div>' +
+      '</div></div>';
   }
 
-  function renderCredits(entries, root) {
+  function renderCredits(entries, root, author) {
     var counts = Object.create(null);
     // Co-credited characters count towards each creator separately, so the
     // credits list matches the links on the character pages themselves.
@@ -1336,16 +1369,16 @@
       split(c.creator).forEach(function (cr) { counts[cr] = (counts[cr] || 0) + 1; });
     });
     var names = Object.keys(counts);
-    if (!names.length) return '';
+    // One creator who is also the script's author: the byline said it.
+    if (!names.length || (names.length === 1 && names[0].toLowerCase() === String(author || '').trim().toLowerCase())) return '';
     names.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); });
     return '<div class="card sv-credits" id="sec-credits">' +
       '<h2 class="info-h">Character Credits</h2>' +
-      '<p class="sv-credits-sub">Creators with characters on this page</p>' +
       '<ul class="sv-credits-list">' + names.map(function (n) {
         var mf = dep('creatorMarkHTML'), mk = mf ? mf(n) : '';
         return '<li><a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' +
           (mk ? ' ' + mk : '') +
-          ' <span class="sv-credits-count">(' + counts[n] + ')</span></li>';
+          ' <span class="sv-credits-count">' + counts[n] + '</span></li>';
       }).join('') + '</ul></div>';
   }
 
@@ -1430,57 +1463,63 @@
   }
 
   /* The id the exported JSON uses for a character, the same one buildSchema
-     writes, so a jinx can point at it. */
-  function exportId(c) {
-    var slugId = dep('slugId') || function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
-    return c.jsonId || slugId(c.name) || slugId(c.slug);
+     writes, so a jinx, a night list and the roster all name it identically
+     (Render.exportId). */
+  function exportId(c, opts) {
+    var f = dep('exportId');
+    if (f) return f(c, opts);
+    return c.official ? String(c.slug).replace(/^off-/, '') : String(c.slug || c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
-  /* The ids of one export, which have to differ: the app tells characters
-     apart by them and nothing else. Two pages of one name on one roster are
-     ordinary here, so the first keeps the plain id and a later one takes its
-     identity (unique on the wiki), or a number after that. An official
-     character always keeps its own. Returns {of(c), changed(c), has(id)};
-     with no clash `of` is exportId and nothing is `changed`. */
-  function exportIds(entries) {
-    var taken = Object.create(null), bySlug = Object.create(null);
-    var list = asList(entries);
-    list.forEach(function (c) { if (c.official) taken[String(c.slug).replace(/^off-/, '')] = 1; });
-    list.forEach(function (c) {
-      if (c.official || !c.slug || bySlug[c.slug]) return;
-      var id = String(exportId(c)), use = id;
-      if (taken[use]) use = String(c.slug).toLowerCase().replace(/[^a-z0-9]/g, '') || id;
-      for (var n = 2; taken[use]; n++) use = id + n;
-      taken[use] = 1;
-      bySlug[c.slug] = { id: use, changed: use !== id };
-    });
-    function own(c) { return c.official ? null : bySlug[c.slug]; }
-    return {
-      of: function (c) { var o = own(c); return o && o.changed ? o.id : exportId(c); },
-      changed: function (c) { var o = own(c); return !!(o && o.changed); },
-      has: function (id) { return !!taken[id]; }
+
+  /* The export settings a script or collection carries, as buildSchema wants
+     them, with this file's ids worked out (Render.rosterIds). `setName` is
+     the page the export is for: its address rather than its name, which can
+     be edited. */
+  function exportOpts(sc, setName, entries) {
+    var e = (sc && sc.exportIds) || {};
+    var xo = { mode: e.mode || '', prefix: e.prefix || '', suffix: e.suffix || '', set: setName || undefined };
+    var allocate = dep('rosterIds');
+    if (allocate) xo.ids = allocate(entries, xo);
+    return xo;
+  }
+
+  /* (host) => (jinx) => the id that jinx is written with. The app pairs
+     jinxes by id, so one with somebody on this script takes the id they
+     export under here. '' means leave the jinx out: its other half is not on
+     this script, and a different character here has the id it would carry. */
+  function jinxIdWriter(entries, xo) {
+    var resolver = dep('scriptJinxResolver'), schemaJinxId = dep('schemaJinxId');
+    if (!resolver || !schemaJinxId) return null;
+    var resolve = resolver(entries), here = Object.create(null);
+    entries.forEach(function (c) { here[exportId(c, xo)] = 1; });
+    return function (host) {
+      return function (j) {
+        var t = resolve(j, host);
+        if (t) return t === host ? '' : exportId(t, xo);
+        var id = schemaJinxId(j, host);
+        return here[id] ? '' : id;
+      };
     };
   }
-  /* A character's jinx with somebody who is NOT on this roster, but whose id
-     belongs to a character who is: written out, the app would pair the two. */
-  function strayJinx(j, c, ids) {
-    var jid = dep('jinxExportId');
-    var id = jid && jid(j, c);
-    return !!id && ids.has(id);
+
+  /* A character's jinx list as this file writes it. */
+  function exportedJinxes(c, idOf) {
+    return asList(c.jinxes).filter(Boolean).map(function (j) {
+      return { id: idOf(j), reason: j.text || j.reason || '' };
+    }).filter(function (j) { return j.id; });
   }
 
   /* Per-character jinx lists for the export, but ONLY for the characters this
      script's own jinx edits actually touch. Everyone else exports exactly what
      they always did. Returns null when the script has no jinx edits at all. */
-  function jinxExportMap(entries, edits, ids) {
+  function jinxExportMap(entries, edits, xo, writer) {
     edits = edits || {};
-    var off = Array.isArray(edits.off) ? edits.off : [];
-    var add = Array.isArray(edits.add) ? edits.add : [];
-    if (!off.length && !add.length) return null;
+    var off = asList(edits.off), add = asList(edits.add);
+    if (!writer || (!off.length && !add.length)) return null;
 
     var bySlug = Object.create(null);
-    (entries || []).forEach(function (c) { bySlug[c.slug] = c; });
-    var resolver = dep('scriptJinxResolver');
-    var resolve = resolver ? resolver(entries || []) : function () { return null; };
+    entries.forEach(function (c) { bySlug[c.slug] = c; });
+    var resolve = dep('scriptJinxResolver')(entries);
     var touched = Object.create(null);
     off.forEach(function (k) {
       String(k).split('|').forEach(function (s) { if (bySlug[s]) touched[s] = 1; });
@@ -1489,35 +1528,23 @@
 
     var final = scriptJinxes(entries, edits);
     var map = Object.create(null);
+    function flat(list) {
+      return JSON.stringify(list.map(function (j) { return [j.id, j.reason]; }).sort());
+    }
     Object.keys(touched).forEach(function (slug) {
-      var c = bySlug[slug];
+      var c = bySlug[slug], idOf = writer(c);
       // Jinxes this character carries with someone who is NOT on this script
-      // stay exactly as written: they are part of the character, and this
-      // script has no business editing them out of it.
-      var kept = asList(c.jinxes).filter(function (j) {
-        return j && !resolve(j, c) && !strayJinx(j, c, ids);
-      }).map(function (j) {
-        // The same id the character's own export would write for this jinx
-        // (render.js jinxExportId), so the two cannot disagree.
-        var jid = dep('jinxExportId');
-        return { id: jid ? jid(j, c) : (j.id || exportId({ name: j.name })), reason: j.text || j.reason || '' };
-      });
+      // are part of the character, and not this script's to edit out of it.
+      var kept = exportedJinxes({ jinxes: asList(c.jinxes).filter(function (j) { return j && !resolve(j, c); }) }, idOf);
       final.forEach(function (j) {
-        if (j.a !== c) return;
-        kept.push({ id: ids.of(j.b), reason: j.text });
+        if (j.a === c) kept.push({ id: exportId(j.b, xo), reason: j.text });
       });
       // Only characters whose jinxes actually CHANGED go in the map. Switching
       // a jinx off touches both ends of the pair, but the text usually lives
       // on one of them, and forcing the other into the map would export an
       // official character as a full object, quietly replacing the app's own
       // copy of it to say nothing at all.
-      var before = JSON.stringify(asList(c.jinxes).filter(Boolean).map(function (j) {
-        return [j.id || '', j.text || j.reason || ''];
-      }));
-      var after = JSON.stringify(kept.map(function (j) {
-        return [j.id || '', j.reason || ''];
-      }));
-      if (before !== after) map[slug] = { list: kept };
+      if (flat(exportedJinxes(c, idOf)) !== flat(kept)) map[slug] = kept;
     });
     return map;
   }
@@ -1536,12 +1563,12 @@
   var NIGHT_META = null;
   function setNightMeta(list) { NIGHT_META = Array.isArray(list) ? list : null; }
 
-  function nightSequences(entries, nightOrder, ids) {
+  function nightSequences(entries, nightOrder, xo) {
     if (!nightOrder || (!(nightOrder.first || []).length && !(nightOrder.other || []).length)) return null;
     if (!NIGHT_META || !NIGHT_META.length) return null;
     var lists = nightItems(entries, nightOrder);
     function seq(which) {
-      return lists[which].map(function (it) { return it.mark || ids.of(it.c); });
+      return lists[which].map(function (it) { return it.mark || exportId(it.c, xo); });
     }
     return { first: seq('first'), other: seq('other') };
   }
@@ -1607,6 +1634,9 @@
     var buildSchema = dep('buildSchema');
     sc = sc || {};
     opts = opts || {};
+    entries = asList(entries);
+    var xo = exportOpts(sc, sc.id || sc.slug || sc.editSlug || sc.name || sc.displayName || '', entries);
+    var writer = jinxIdWriter(entries, xo);
     var meta = { id: '_meta', name: name || 'Homebrew Script' };
     if (author) meta.author = author;
     if (logoPath) meta.logo = exportImageURL(logoPath);
@@ -1617,37 +1647,25 @@
     var boot = asList(sc.bootlegger).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     if (boot.length) meta.bootlegger = boot;
 
-    var ids = exportIds(entries);
-    var jinxMap = jinxExportMap(entries, sc.jinxEdits, ids);
-    var resolver = dep('scriptJinxResolver');
-    var resolve = resolver && resolver(entries);
+    var jinxMap = jinxExportMap(entries, sc.jinxEdits, xo, writer);
     var arr = [meta];
     entries.forEach(function (c) {
       var own = jinxMap && jinxMap[c.slug];
       if (c.official && !own) { arr.push(String(c.slug).replace(/^off-/, '')); return; }
       if (!buildSchema) return;
-      var src = c;
-      if (own) { src = {}; for (var k in c) src[k] = c[k]; src.jinxes = own.list; }
-      else if (resolve && asList(c.jinxes).length) {
-        // A jinx with another homebrew character on this script goes out
-        // under the id THAT character exports as, or the app cannot pair them.
-        src = {}; for (var k2 in c) src[k2] = c[k2];
-        src.jinxes = c.jinxes.filter(function (j) {
-          return j && (resolve(j, c) || !strayJinx(j, c, ids));
-        }).map(function (j) {
-          var t = resolve(j, c);
-          return (t && t !== c && !t.official) ? { id: ids.of(t), text: j.text || j.reason || '' } : j;
-        });
-      }
-      var o = buildSchema(src);
-      if (ids.changed(c)) o.id = ids.of(c);
+      var src = {};
+      for (var k in c) src[k] = c[k];
+      if (writer) src.jinxes = own || exportedJinxes(c, writer(c));
+      // The ids are this file's already.
+      var o = buildSchema(src, { ids: xo.ids, mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set,
+        jinxId: writer ? function (j) { return j.id; } : undefined });
       // The script asked for its creators' marks on the names: the official
       // app prints names as text, so this is the mark's glyph.
       var nwm = sc.creatorMarks && dep('nameWithMarks');
       if (nwm && o && o.name) o.name = nwm(o.name, c.creator);
       arr.push(o);
     });
-    var seq = nightSequences(entries, sc.nightOrder, ids);
+    var seq = nightSequences(entries, sc.nightOrder, xo);
     if (seq) { meta.firstNight = seq.first; meta.otherNight = seq.other; }
     // Last, so it reads as the script's footer and never joins a night list.
     if (opts.credits) arr.push(opts.credits);
@@ -1688,29 +1706,166 @@
      call the character editor makes, so the three page types cannot word it
      differently. Nothing about a page's sharing is announced to readers. */
 
-  /* ── shared page body ── */
-  function renderPageBody(cfg) {
-    /* cfg: {root, name, header, logo, tagline, author, version, stComplexity, playerComplexity,
-             synopsis, gameplay, strategyGood, strategyEvil, description,
-             entries, missing[], jsonText, actions[], extraInfoRows[],
-             creditsEntries, pagesHTML, boxesHTML, newPageHref} */
+  /* ── a script's stored images ──
+     data.sheets: pictures of the finished script (Fancy Scripts pages, or an
+     upload), the first one being the script's default image. Written only by
+     POST /api/script-image, whose keys these patterns are; anything else is
+     dropped here, so a path can go straight into an <img>. */
+  var SHEET_SRC = /^sheets\/[a-z0-9][a-z0-9_-]{0,120}\/[a-z0-9-]{4,40}\.(webp|jpg|png)$/;
+  var SHEETS_MAX = 8;
+  function scriptSheets(d) {
+    return asList(d && d.sheets).filter(function (s) {
+      return s && SHEET_SRC.test(s.src) && SHEET_SRC.test(s.thumb);
+    }).slice(0, SHEETS_MAX).map(function (s) {
+      return {
+        src: s.src, thumb: s.thumb, label: String(s.label || '').slice(0, 60),
+        w: Math.max(1, Math.min(9999, +s.w || 1200)), h: Math.max(1, Math.min(9999, +s.h || 1600)),
+        kind: /^(front|night|jinx|back|upload)$/.test(s.kind) ? s.kind : 'upload'
+      };
+    });
+  }
+  /* A fingerprint of everything a drawn script image prints. Stored beside
+     the images; when it no longer matches the script, they are out of date. */
+  function sheetSig(d) {
+    d = d || {};
+    var je = d.jinxEdits || {}, no = d.nightOrder || {};
+    var s = JSON.stringify([d.name || '', d.author || '', asList(d.characters), asList(je.off), asList(je.add),
+      asList(d.bootlegger), asList(no.first), asList(no.other), d.logo || d.header || '', d.customJson || '', !!d.creatorMarks]);
+    for (var h = 5381, i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36) + s.length.toString(36);
+  }
+  // Drawn images to (re)make: none yet, or not of this version. Never when
+  // the owner took them off, or keeps only pictures of their own.
+  function sheetsStale(d) {
+    if (!d || d.sheetsOff || !asList(d.characters).length) return false;
+    var list = scriptSheets(d);
+    if (list.length && !list.some(function (s) { return s.kind !== 'upload'; })) return false;
+    return !list.length || d.sheetSig !== sheetSig(d);
+  }
+  // A script tile's picture where the page has no banner and no logo: the
+  // top of its script image. '' when it has none either.
+  function sheetBanner(sc, root) {
+    var s = scriptSheets(sc)[0];
+    return s ? '<div class="script-card-header sheet-banner"><img loading="lazy" decoding="async" src="' + esc(root || '') + 'assets/' + s.thumb + '" alt="' + esc(sc.name || '') + '"></div>' : '';
+  }
+  // The thumb at the top of the page. A plain link to the full picture;
+  // pageview.js opens the viewer over it with every page of the set.
+  function sheetThumb(d, root, name) {
+    var list = scriptSheets(d);
+    if (!list.length) return '';
+    var s = list[0];
+    return '<a class="sv-sheet" id="sv-sheet" href="' + esc(root) + 'assets/' + s.src + '" target="_blank" rel="noopener"' +
+      ' data-sheets="' + esc(JSON.stringify(list.map(function (x) { return [x.src, x.label, x.w, x.h, x.thumb]; }))) + '">' +
+      '<img src="' + esc(root) + 'assets/' + s.thumb + '" width="' + s.w + '" height="' + s.h + '" decoding="async" alt="Script image of ' + esc(name) + '">' +
+      (list.length > 1 ? '<span class="sv-sheet-n">' + list.length + ' pages</span>' : '') + '</a>';
+  }
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // `v` is the row's updated_at in base-36 seconds.
+  function savedDate(v) {
+    var n = /^[0-9a-z]{4,8}$/.test(String(v || '')) ? parseInt(v, 36) : NaN;
+    if (!(n > 1.5e9 && n < 4e9)) return '';
+    var dt = new Date(n * 1000);
+    return dt.getUTCDate() + ' ' + MONTHS[dt.getUTCMonth()] + ' ' + dt.getUTCFullYear();
+  }
+
+  /* The top of a script page: what it is, who made it and what to do with
+     it, beside its banner and its script image. Everything the old
+     information box said is here, once. */
+  function renderMasthead(cfg) {
     var root = cfg.root;
-    var top = cfg.header
-      ? '<div class="script-header-wrap"><img class="script-header-img" src="' + esc(imgSrc(root, cfg.header, cfg.artVersion)) + '"' + responsiveAttrs(root, cfg.header, cfg.artVersion, '(max-width: 640px) 94vw, 1000px', cfg.imageW) + ' alt="' + esc(cfg.name) + '"></div>'
-      : ((cfg.logo ? '<div class="sv-logo-wrap"><img class="sv-logo" src="' + esc(imgSrc(root, cfg.logo, cfg.artVersion)) + '"' + responsiveAttrs(root, cfg.logo, cfg.artVersion, '(max-width: 640px) 80vw, 400px', cfg.imageW) + ' alt="" onerror="this.style.display=\'none\'"></div>' : '') +
-         '<h1 class="script-title-fallback">' + esc(cfg.name) + '</h1>');
-    if (cfg.tagline) top += '<p class="sv-tagline">' + esc(cfg.tagline) + '</p>';
-    if (cfg.description) top += '<p class="script-desc">' + esc(cfg.description) + '</p>';
+    // The banner, or the logo when there is none: most pages with both use
+    // the same art twice.
+    function artImg(cls, src, px) {
+      return !src ? '' : '<div class="' + (cls === 'sv-logo' ? 'sv-logo-wrap' : 'script-header-wrap') + '"><img class="' + cls + '" src="' + esc(imgSrc(root, src, cfg.artVersion)) + '"' +
+        responsiveAttrs(root, src, cfg.artVersion, '(max-width: 640px) 60vw, ' + px, cfg.imageW) + ' alt="" onerror="this.parentNode.style.display=\'none\'"></div>';
+    }
+    var art = artImg('script-header-img', cfg.header, '340px') || artImg('sv-logo', cfg.logo, '240px');
+    if (art) art = '<div class="sv-mast-art">' + art + '</div>';
 
-    var metaParts = [cfg.entries.length + ' character' + (cfg.entries.length === 1 ? '' : 's')];
-    if (cfg.author) metaParts.push('by ' + esc(cfg.author));
-    if (cfg.version) metaParts.push('v' + esc(String(cfg.version).replace(/^v/i, '')));
-    top += '<p class="script-meta-line">' + metaParts.join(' · ') + '</p>';
-    top += ownerBar(cfg.editHref, 'Edit this script');
+    // A credit can name several people: each gets a link and their mark.
+    var markFn = dep('creatorMarkHTML');
+    var by = (dep('splitCreators') ||
+      function (s) { return String(s || '').split(',').map(function (n) { return n.trim(); }).filter(Boolean); })(cfg.author)
+      .map(function (n) {
+        var mk = typeof markFn === 'function' ? (markFn(n) || '') : '';
+        return '<a class="author-link" href="' + esc(root) + 'author?a=' + encURI(n) + '">' + esc(n) + '</a>' + (mk ? ' ' + mk : '');
+      }).join(', ');
+    var n = cfg.entries.length + (cfg.missing || []).length;
+    var date = savedDate(cfg.artVersion);
+    var meta = [by && 'by\u00a0' + by, n + ' character' + (n === 1 ? '' : 's'),
+      cfg.version && 'v' + esc(String(cfg.version).replace(/^v/i, '')), date && 'Updated ' + date,
+      cfg.curata && '<span class="curata-mark" title="Awarded by the wiki admins." role="img" aria-label="Curata"></span> Curata']
+      .filter(Boolean).map(function (m) { return '<span>' + m + '</span>'; }).join('');
 
-    var main = '';
+    var facts = '';
+    [['stComplexity', 'Storyteller complexity'], ['playerComplexity', 'Player complexity']].forEach(function (c) {
+      var v = complexityValue(cfg[c[0]]);
+      if (v !== null) facts += '<span class="sv-fact">' + c[1] + ' ' + complexityHTML(v) + '</span>';
+    });
+    asList(cfg.tags).forEach(function (t) {
+      var desc = tagDesc(t);
+      facts += '<a class="sv-tag" href="' + esc(root) + 'scripts?tag=' + encURI(t) + '"' + (desc ? ' title="' + esc(desc) + '"' : '') + '>' + esc(t) + '</a>';
+    });
+
+    var desc = '';
+    if (cfg.description) {
+      // A long one shows its first lines; the tick under it opens the rest.
+      var long = String(cfg.description).length > 230;
+      desc = (long ? '<input type="checkbox" class="sv-more-check" id="sv-more" aria-label="Show the whole description">' : '') +
+        '<p class="script-desc">' + esc(cfg.description) + '</p>' +
+        (long ? '<label class="sv-more" for="sv-more" aria-hidden="true"></label>' : '');
+    }
+    var sheet = sheetThumb(cfg.sc, root, cfg.name);
+    return '<header class="sv-mast' + (art ? ' has-art' : '') + (sheet ? ' has-sheet' : '') + '">' + art +
+      '<div class="sv-mast-head"><h1 class="script-title-fallback">' + esc(cfg.name) + '</h1>' +
+      (cfg.tagline ? '<p class="sv-tagline">' + esc(cfg.tagline) + '</p>' : '') +
+      '<p class="script-meta-line">' + meta + '</p></div>' +
+      '<div class="sv-mast-body">' + desc +
+      (facts ? '<div class="sv-facts">' + facts + '</div>' : '') +
+      '<div class="sv-acts">' + (cfg.actions || []).map(function (a) {
+        return '<a class="sv-act' + (a.main ? ' sv-act-main' : '') + '"' + (a.id ? ' id="' + a.id + '"' : '') + (a.download ? ' download' : '') +
+          ' href="' + esc(a.href) + '">' + a.label + '</a>';
+      }).join('') + ownerBar(cfg.editHref, 'Edit') + '</div></div>' + sheet + '</header>';
+  }
+
+  /* The strip under it: the team counts, which are also the way to each
+     team, then the page's other sections. It stays in view while reading. */
+  function renderJump(cfg, secs) {
+    var items = '';
+    TEAMS.forEach(function (t) {
+      var grp = cfg.entries.filter(function (c) { return teamOf(c) === t[0]; });
+      if (!grp.length) return;
+      items += '<a class="sv-jump-i' + teamCls(t[0]) + '" data-team="' + t[0] + '" href="#team-' + t[0] + '"><b>' + grp.length + '</b> ' +
+        esc(grp.length > 1 && PLURAL[t[0]] ? PLURAL[t[0]] : groupLabel(t[0], t[1], grp)) + '</a>';
+    });
+    secs.forEach(function (s) {
+      items += '<a class="sv-jump-i" href="#' + s[0] + '">' + (s[2] ? '<b>' + s[2] + '</b> ' : '') + esc(s[1]) + '</a>';
+    });
+    return items ? '<nav class="sv-jump" aria-label="On this page">' + items + '</nav>' : '';
+  }
+
+  /* ── script page body ── */
+  function renderPageBody(cfg) {
+    /* cfg: {root, sc, name, header, logo, tagline, author, version, stComplexity, playerComplexity,
+             tags[], curata, synopsis, gameplay, strategyGood, strategyEvil, description,
+             entries, missing[], jsonText, actions[], pagesHTML, boxesHTML, newPageHref} */
+    var root = cfg.root;
     var boot = renderBootlegger(cfg.bootlegger, cfg.bootleggerAt === 'side');
-    if (cfg.bootleggerAt === 'top') main += boot;
+    var jinx = renderJinxGroup(cfg.entries, root, cfg.missing, cfg.jinxEdits);
+    var night = renderNightOrder(cfg.entries, root, cfg.nightOrder);
+
+    var main = cfg.bootleggerAt === 'top' ? boot : '';
+    main += '<div class="sv-section sv-s-characters" id="sec-characters">' +
+      // Collapsed filter box; card-filters.js fills the bar in the browser.
+      (cfg.entries.length > 1 ? filterBoxHTML('sv', 'Filter') : '') +
+      '<div id="sv-roster">' + renderRoster(cfg.entries, root, cfg.creatorMarks, cfg.orderMap) + '</div>' +
+      jinx + '</div>';
+    if (cfg.missing && cfg.missing.length) {
+      main += '<p class="script-missing"><span class="ico ico-warning" aria-hidden="true"></span> ' + cfg.missing.length + ' character' + (cfg.missing.length === 1 ? '' : 's') + ' on this page ' +
+        (cfg.missing.length === 1 ? 'is' : 'are') + ' not in the wiki: ' + cfg.missing.map(esc).join(', ') + '</p>';
+    }
+    if (!cfg.bootleggerAt) main += boot;
     if (cfg.synopsis) main += '<div class="sv-section sv-s-synopsis">' + sech('sec-synopsis', 'Synopsis') + prose(cfg.synopsis) + '</div>';
     var gameplay = '';
     if (cfg.gameplay) gameplay += prose(cfg.gameplay);
@@ -1719,34 +1874,28 @@
     if (gameplay) main += '<div class="sv-section sv-s-gameplay">' + sech('sec-gameplay', 'Gameplay') + gameplay + '</div>';
     main += '<div id="page-wiki-links">' + pagesSection(cfg.pagesHTML, cfg.newPageHref) + '</div>';
 
-    main += '<div class="sv-section sv-s-characters">' +
-      (main ? sech('sec-characters', 'Characters') : '') +
-      // Collapsed filter box; card-filters.js fills the bar in the browser.
-      (cfg.entries.length > 1 ? filterBoxHTML('sv') : '') +
-      '<div id="sv-roster">' + renderRoster(cfg.entries, root, cfg.creatorMarks, cfg.orderMap) + '</div>' +
-      renderJinxGroup(cfg.entries, root, cfg.missing, cfg.jinxEdits) + '</div>';
-    if (!cfg.bootleggerAt) main += boot;
-    main += renderNightOrder(cfg.entries, root, cfg.nightOrder);
-    if (cfg.missing && cfg.missing.length) {
-      main += '<p class="script-missing"><span class="ico ico-warning" aria-hidden="true"></span> ' + cfg.missing.length + ' character' + (cfg.missing.length === 1 ? '' : 's') + ' on this page ' +
-        (cfg.missing.length === 1 ? 'is' : 'are') + ' not in the wiki: ' + cfg.missing.map(esc).join(', ') + '</p>';
-    }
-
-    var aside = renderInfobox({
-      root: root, logoPath: cfg.logo, artVersion: cfg.artVersion, imageW: cfg.imageW, author: cfg.author, version: cfg.version,
-      stComplexity: cfg.stComplexity, playerComplexity: cfg.playerComplexity,
-      entries: cfg.entries, extraRows: cfg.extraInfoRows
-    });
+    var aside = night;
     if (cfg.bootleggerAt === 'side') aside += boot;
-    aside += renderCredits(cfg.creditsEntries || cfg.entries, root);
+    aside += renderCredits(cfg.entries, root, cfg.author);
     aside += cfg.boxesHTML || '';
-    aside += '<div class="sv-json-wrap">' + renderJsonPanel(cfg.jsonText, cfg.actions, cfg.jsonLabel) + '</div>';
+    aside += '<div class="sv-json-wrap">' + renderJsonPanel(cfg.jsonText, [], cfg.jsonLabel, true) + '</div>';
 
-    return top +
+    var jinxN = (jinx.match(/jx-pair-row/g) || []).length;
+    var jump = renderJump(cfg, [
+      jinxN && ['sec-jinxes', jinxN > 1 ? 'Jinxes' : 'Jinx', jinxN],
+      boot && ['sec-bootlegger', 'Bootlegger'],
+      cfg.synopsis && ['sec-synopsis', 'Synopsis'],
+      gameplay && ['sec-gameplay', 'Gameplay'],
+      cfg.pagesHTML && ['sec-pages', 'Pages'],
+      night && ['sec-nightorder', 'Night Order'],
+      !cfg.isDraft && ['comments', 'Comments']
+    ].filter(Boolean));
+
+    return '<div class="sv-page">' + renderMasthead(cfg) + jump +
       '<div class="script-view-layout">' +
       '<section class="script-chars-panel sv-main">' + main + '</section>' +
       '<aside class="script-json-panel">' + aside + '</aside>' +
-      '</div>';
+      '</div></div>';
   }
 
   /* ── collection page body ──
@@ -1822,28 +1971,29 @@
     var jsonText = customExport(sc.customJson) || buildPageExport(sc.name, sc.author, sc.logo || sc.header, entries, sc);
 
     var share = b64url(JSON.stringify({ n: sc.name || '', a: sc.author || '', c: (sc.characters || []) }));
+    var slug = encURI(sc.slug || '');
     var actions = [
+      { href: root + 'script' + (share ? '?share=' + share : ''), label: 'Script Builder', main: true },
+      { href: root + 'fancyscripts?s=' + slug, label: 'Fancy Scripts' },
+      { href: root + 'grimoire?s=' + slug, label: 'Grimoire' },
+      { href: root + 'tokens?script=' + slug, label: 'Tokens' },
       // A real link to the file, not an href="#" that script has to fill in
-      // later: the server builds this JSON to render the page anyway, so the
-      // button can just point at it. Works with no JavaScript, survives
-      // "save link as", and cannot fail silently. See pageJsonResponse().
+      // later: it works with no JavaScript, survives "save link as", and
+      // cannot fail silently. See pageJsonResponse().
       { id: 'json-download', download: true,
-        href: root + 'api/page-json?type=script&slug=' + encURI(sc.slug || ''),
-        label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
-      { href: root + 'script' + (share ? '?share=' + share : ''), label: 'Open in Script Builder' },
-      { href: root + 'tokens?script=' + encURI(sc.slug || ''), label: 'Print Tokens' }
+        href: root + 'api/page-json?type=script&slug=' + slug,
+        label: '<span class="ico ico-download" aria-hidden="true"></span> JSON' }
     ];
     return renderPageBody({
-      root: root, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
-      tagline: sc.tagline, author: sc.author, version: sc.version,
+      root: root, sc: sc, isDraft: !!opts.isDraft, name: sc.name || 'Untitled Script', header: sc.header, logo: sc.logo, artVersion: sc.v, imageW: sc.imageW,
+      tagline: sc.tagline, author: sc.author, version: sc.version, tags: sc.tags, curata: !!sc.curata,
       stComplexity: sc.stComplexity, playerComplexity: sc.playerComplexity,
       synopsis: sc.synopsis, gameplay: sc.gameplay, strategyGood: sc.strategyGood,
       strategyEvil: sc.strategyEvil, description: sc.description,
       entries: entries, orderMap: orderMap, missing: missing, jsonText: jsonText, actions: actions,
       jsonLabel: 'Script JSON', editHref: opts.editHref, nightOrder: sc.nightOrder,
       jinxEdits: sc.jinxEdits, bootlegger: sc.bootlegger, bootleggerAt: sc.bootleggerAt, creatorMarks: !!sc.creatorMarks,
-      pagesHTML: opts.pagesHTML, boxesHTML: opts.boxesHTML, newPageHref: opts.newPageHref,
-      extraInfoRows: curataRow(sc)
+      pagesHTML: opts.pagesHTML, boxesHTML: opts.boxesHTML, newPageHref: opts.newPageHref
     });
   }
 
@@ -1852,7 +2002,12 @@
     var root = opts.linkRoot || '';
     var members = sortCollectionMembers(coll, resolveCollectionMembers(coll, allChars || []));
     var name = coll.displayName || coll.slug || 'Collection';
-    var jsonText = customExport(coll.customJson) || buildPageExport(name, coll.author, coll.logo || coll.header, members);
+    // A narrow view of the collection, not the whole row: buildPageExport
+    // reads a SCRIPT's _meta fields off this object (background, hideTitle,
+    // almanac, bootlegger, the night order) and a collection has none of
+    // them — it only needs to say which set it is and how it wants its ids.
+    var jsonText = customExport(coll.customJson) || buildPageExport(name, coll.author, coll.logo || coll.header, members,
+      { id: coll.id, slug: coll.slug, name: name, exportIds: coll.exportIds });
     // orderMap: each slug's index in the full character list, for "recently
     // added" sorting in the on-page filter (higher index = more recent).
     var orderMap = Object.create(null);
@@ -1862,7 +2017,9 @@
       { id: 'json-download', download: true,
         href: root + 'api/page-json?type=collection&slug=' + encURI(coll.id || coll.slug || ''),
         label: '<span class="ico ico-download" aria-hidden="true"></span> Download JSON' },
-      { href: root + 'tokens?collection=' + encURI(coll.slug || coll.id || ''), label: 'Print Tokens' }
+      { href: root + 'tokens?collection=' + encURI(coll.slug || coll.id || ''), label: 'Print Tokens' },
+      { href: root + 'fancyscripts?c=' + encURI(coll.id || coll.slug || ''), label: 'Fancy Sheet' },
+      { href: root + 'grimoire?c=' + encURI(coll.id || coll.slug || ''), label: 'Open in Grimoire' }
     ];
     return renderCollectionBody({
       root: root, name: name, header: coll.header, logo: coll.logo, artVersion: coll.v, imageW: coll.imageW,
@@ -1881,7 +2038,8 @@
     renderScriptPage: renderScriptPage,
     renderCollectionPage: renderCollectionPage,
     renderRosterCards: renderRosterCards,
-    setCardActions: setCardActions,
+    setCardActions: setCardActions, setScriptTags: setScriptTags,
+    sheetBanner: sheetBanner, scriptSheets: scriptSheets, sheetSig: sheetSig, sheetsStale: sheetsStale, savedDate: savedDate, SHEETS_MAX: SHEETS_MAX,
     nightItems: nightItems,
     filterBoxHTML: filterBoxHTML,
     scriptJinxes: scriptJinxes,

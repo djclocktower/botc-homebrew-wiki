@@ -100,7 +100,8 @@ Key dynamic behavior:
   first**, falling back to committed files (`avatars/` is R2-only: profile
   pictures, uploaded via `/api/account/avatar`, never via `/api/upload`; so is
   `starlit/` and `fridge/`, the galleries' files, written only by
-  `/api/starlit`).
+  `/api/starlit`, and `library/`, a saved script's logo and background,
+  written only by `/api/my-scripts/image`).
 - `/api/*` — auth (signup/login/Discord OAuth/password reset), account
   management, content writes (`/api/character|collection|script|publish|
   delete|upload`), direct messages (`/api/messages*` — user↔user DMs backing
@@ -261,6 +262,9 @@ _headers               Cache rules for static assets. Matching rules COMBINE
                        Gotcha 14. Also the Link preload header for the pages.
 .assetsignore          Files excluded from asset upload — CRITICAL, see Gotchas
 assets/
+  tools.css            The Script Builder's frame and rows (.sbx-*), shared by
+                       the Token Tool, Icon Forge and Fancy Scripts, which
+                       load it after styles.css. No other page does.
   styles.css           Shared reading styles. editor.css is loaded by tool/editor
                        pages; comments.css is loaded with deferred comments.
                        Holds the generated colour table (light and dark) and,
@@ -367,6 +371,24 @@ assets/
                        `node migration/optimize-images.js thumbs`.
   fonts/README.md      Which fonts are self-hosted and why there is no Google
                        Fonts @import any more; how to refresh the woff2 files.
+  script-tags.js       The script tag list (GROUPS), what a save keeps, the
+                       suggestions and the editor's picker. Browser + Worker.
+  script-filters.js    /scripts: filter card, sorts and tiles. The rules have no
+                       DOM, so the tests read them.
+  script-image.js      A script's stored images, browser side: draw() runs Fancy
+                       Scripts in a hidden frame, upload(), and the editor's
+                       panel. See "Script pages".
+  range-type.js        A typed number for every slider: loaded (defer) by
+                       the tool and editor pages, it finds each range input
+                       (a MutationObserver catches ones built later) and
+                       hides its readout behind a text box showing the same
+                       words, or adds a box where there is none. Enter sets
+                       the slider and fires input + change, so the tools'
+                       own listeners run. A tool whose readout is not the
+                       raw value (96% for 0.96) sets `rtFmt` on the slider
+                       to its formatter and the typed number is mapped back
+                       through it (Fancy Scripts, Icon Forge, Token Tool).
+                       Colour hue strips are skipped (`data-no-type` too).
   art-labels.js        Names the three art slots for the team being written:
                        a traveller's are its unaligned, good and evil tokens,
                        and slot three is drawn for a traveller alone. Mounted
@@ -593,24 +615,28 @@ assets/
                        order first; filterAttrs() in render-page.js writes
                        the rows' and the cards' data-*). What follows
                        describes what the box does on those pages.
+                       The Script Builder does NOT use it: its panel mounts
+                       char-filters.js directly over the character list
+                       (see "The Script Builder").
                        The collapsed filter box (3-state team/tag chips, Hide
                        Partial, Curata only, creator, sort). Sort offers Page
                        order / A–Z / Z–A / Recently added / Steven Approved
                        Order; SAO needs sao.js loaded first or the option is not
                        built, and it reads the ability off the card rather than
-                       a repeated data-* attribute. mountCardFilters()
+                       a repeated data-* attribute. On a grid of 400+
+                       cards the search box waits for a 160 ms pause in the
+                       typing before it filters (each pass re-lays out every
+                       row, and on the Script Builder's 3,700 keystrokes
+                       queued behind each other); the returned flush() runs
+                       a waiting pass at once, and apply() always reads the
+                       box. mountCardFilters()
                        wires one box to one grid; auto-mounts on SSR collection
                        pages with defaultSort:'page' so the author's arranged
                        order is what a reader sees first, and profile.html
                        mounts its own (no page order there — the creator feed is
                        newest-first, so it stays on A–Z). Reads the card
                        data-* attributes renderRosterCards() writes — one filter
-                       implementation, not one per page. The Script Builder's
-                       Add sidebar mounts it too, over its own compact rows
-                       rather than cards: sectionSel/innerSel/cardSel/
-                       sectionCountSel/abilitySel name the markup, `search`
-                       hands it the name box so the chips and the text box
-                       narrow one list instead of fighting.
+                       implementation, not one per page.
                        A **Group** select (By team / All together) sits beside
                        Sort on the renderRosterCards grids when there is more
                        than one team: All together moves every card into one
@@ -638,6 +664,42 @@ assets/
                        every insert and walks the wrong character to the
                        bottom. On a phone the drag starts from the grip so the
                        list can still be scrolled with a finger.
+  ui-icons.js          The interface icons, as inline SVG drawn in
+                       currentColor — so a mark is the colour of the text it
+                       sits in and a new paper tone needs no icon work. Two
+                       doors on one set of path data: UIIcons.svg(name) for
+                       markup built in JS, and UIIcons.paint(root), which
+                       fills the <i class="sbi-i" data-icon="name"> the
+                       static pages write. Used by the Script Builder and
+                       its widgets; the rest of the site uses the CSS
+                       .ico-{name} set in styles.css (see "Frontend
+                       conventions"). NO EMOJI anywhere in the interface.
+  tool-shell.js        What script.html, tokens.html and iconforge.html share:
+                       the panel's drawer on a phone, tabs that work from the
+                       keyboard, the search over this wiki's scripts and
+                       collections, and how a name answers a search. The
+                       Grimoire takes that search (wikiPages, findPages).
+  script-builder.js    The Script Builder's controller (script.html is the
+                       markup). Selection, the roster, undo/redo, the shape,
+                       the Analyse tab, the saved-script library,
+                       export/import/share/print, the peek card, the details
+                       form and the panel all live here. Its header explains
+                       the performance rules it is built around — read them
+                       before adding anything to a click path.
+  script-builder-view.js  The builder's VIEW settings: the schema of every
+                       "how it is drawn" setting (layout, columns, sizes, what
+                       a row shows, panel side...), the normaliser, apply()
+                       (settings -> custom properties / attributes / classes
+                       on #sbx, so most cost no re-render) and the popover
+                       the schema builds. A new setting is one schema row
+                       plus the CSS that reads it. See "The Script Builder".
+  script-art.js        The Script Builder's logo and background makers
+                       (Export -> Make one). See "The Script Builder".
+  script-builder-tools.js  The builder's PURE half: the script's shape and
+                       the random fill that reaches it, the Analyse tab's
+                       reading, the player-count seating table, the text
+                       formats. No DOM, no fetch — node --check-able and
+                       tested by migration/script-builder-test.mjs.
   classify.js          Partial / Standard / Curata rules — SINGLE SOURCE OF
                        TRUTH. hasIcon/hasAlmanac/isPartial/classifyPage, the
                        badge builder, and the Curata weighting used by
@@ -699,6 +761,9 @@ assets/
                        render-wiki.js; re-exports inlineFormat() because
                        site.js lazy-loads it for links in announcements.
                        In the Worker it gets the engine through init().
+  export-ids-editor.js The "Character IDs in the JSON export" control, mounted
+                       by publish-script.html, publish-collection.html and the
+                       Script Builder. See "The id a character exports under".
   unsaved.js           "Leave without saving?" on the editors: Unsaved.watch(read).
                        Warns only after a real tap or key AND a difference
                        from the last save; mark() at the start of a save keeps
@@ -967,6 +1032,35 @@ assets/
                        (DOMParser). SEED_PAGES/SEED_ASSETS are the known
                        files; anything newer is found by crawling <a href>
                        and <script src>.
+  fancyscripts/        Fancy Scripts (/fancyscripts) — the whole tool, as ES
+                       modules. script.js is the engine (parsing, sorting, the
+                       night order, the calibrated SHEET + NIGHT geometry, the
+                       OPTION MODEL every page shares, presets, fonts, the
+                       element registry — pure, no DOM, node-testable);
+                       sheet.js renders the script sheet(s), night.js the
+                       night-order and jinx pages, back.js the back cover —
+                       all three captured by the export; appview.js the
+                       second style of the sheet and the night sheets (the
+                       official app's own view); columns.js the third
+                       style of the script sheet (the night order down
+                       both edges, from the owner's own PSD sheets);
+                       elements.js is what
+                       they share (page frame + backgrounds, text/image
+                       stickers, the asset resolver); util.js the DOM/colour/
+                       measure helpers; drag.js the one pointer layer that
+                       moves anything marked data-fs-drag; pixel.js the
+                       per-pixel passes, run in pixel-worker.js through
+                       jobs.js; app.js boots the page's own modules. art/, fonts/ and
+                       icons/ (the REAL official painted icons — see the
+                       section below) are the sealed payload, vendor/ the
+                       export libraries. See "Fancy Scripts" below before
+                       touching ANY number in script.js. decor/ is official
+                       decoration art (edition skulls with the logo lettering
+                       cut out, botc.app's token leaves and garlands, the
+                       shop site's cutouts), offered as art choices and as
+                       "+ Decoration" stickers (see "Art from the decoration
+                       pack" below). Its README.md says where each file came
+                       from.
   iconforge/           Icon Forge (/iconforge) — the whole tool, as ES modules.
                        engine.js is the handoff's iconEngine.ts with the types
                        stripped; app.js is the wiki's own UI controller (the
@@ -1075,64 +1169,21 @@ create.html, edit.html Character editor (POSTs to /api/character; R2 uploads).
                        Both carry a Snapshot button in the sticky action bar
                        (char-snapshot.js) — the two are the same form, so a
                        change to one is a change to both.
-script.html            Script Builder — roster only (localStorage botc_script;
-                       randomize/SAO sort/export/copy/share/import/clear). A
-                       share link, an import that replaces and Randomize start
-                       a new script: the old one's details and page address go,
-                       or publishing it would overwrite the old page. Naming
-                       + publishing live on publish-script.html; links there.
-                       The Add sidebar holds the official roster as well as the
-                       homebrew one, told apart by a Source chip pair;
-                       The sidebar and roster draw from the small GRID feed;
-                       the CARD feed (night positions, reminders, jinxes,
-                       jsonId — what export, import, the jinx and night-order
-                       panels read) starts downloading the moment the grid is
-                       in and is applied only after the first paint
-                       (`cardReady`). Until then those two panels say
-                       "Loading…", the roster lists no jinxes, and Export,
-                       Copy and Import wait for it rather than draw from grid
-                       rows. Its 30/50px thumbs are the 192px card thumbnails
-                       (PageRender.thumbSrc), not the full icons;
-                       Randomize stays homebrew-only on purpose (180 official
-                       characters would swamp the pool). Export goes through
-                       PageRender.buildPageExport, the same call the published
-                       page's JSON box makes, so the two cannot drift.
-                       The Add sidebar carries the shared filter box (team/tag
-                       chips, creator, sort) over the name search, so it is
-                       built ONCE and filtered in place, so adding a character
-                       only repaints the ticks, because re-rendering the list
-                       would throw away whatever the reader filtered to. A
-                       Night Order panel sits under the roster, the same
-                       widget publish-script.html uses.
-                       Jinx and Night Order panels sit under the roster
-                       (shared widgets; see "Jinxes" and "Night order").
-                       Every export/copy from HERE gets one extra entry, and
-                       nowhere else does: the **botchomebrew.wiki credits
-                       Fabled** (the site's pirate skull, id
-                       `botchomebrewwiki`), whose ability reads "This script was
-                       made on botchomebrew.wiki and contains characters by: …".
-                       The "Detailed credits" tick (localStorage
-                       botc_script_credits_detail) swaps the plain name list for
-                       one naming each creator's characters; the page shows the
-                       exact line above the publish CTA. buildCreditsFabled() in
-                       render.js builds the object and buildPageExport takes it
-                       as `opts.credits`, which ONLY this page passes — a
-                       published /s/ or /collection/ JSON box is the author's own
-                       script and must never carry the wiki's signature. The
-                       builder's Import, mass-upload.html and the Token Tool all
-                       skip the id, so a round-trip neither reports it missing,
-                       nor turns it into a character page, nor prints a token
-                       for it.
+script.html            Script Builder — the markup only; the behaviour is
+                       assets/script-builder.js (+ -view.js, -tools.js). A
+                       fixed-height app shell (.sbx-* in tools.css): the
+                       document does not scroll, the character panel and the
+                       main column do. Tabs: Script, Night Order, Jinxes,
+                       Analyse, Import, Export, and beside them Fancy
+                       Scripts and the Grimoire, which take the script over
+                       (doFancy(), doGrimoire()). See "The Script Builder".
                        Import matches each entry with matchEntry(): a bare id
                        is an official character, and so is an object entry
-                       carrying the official ability (a page here with that
-                       same ability is a copy of it); any other object entry
-                       is matched by ABILITY among the pages answering to its id or name
-                       (there are five Phantoms, and the export writes the
-                       bare name as the id), then the set the file is named
-                       after. Its questions (replace or add, keep the file as
-                       the script's JSON) are one in-page dialog with real
-                       buttons, never confirm(): Cancel there cancels.
+                       carrying the official ability; any other is matched by
+                       ABILITY among the pages answering to its id or name,
+                       then the set the file is named after. Its questions
+                       (replace or add, keep the file as the JSON) are one
+                       dialog (importChoices), never confirm().
 publish-script.html    (A script opened with ?s= that this account cannot save
                        is held in memory, never written over the one in the
                        browser.) Script publishing page: name/author/tagline/version/
@@ -1152,13 +1203,16 @@ publish-script.html    (A script opened with ?s= that this account cannot save
                        wiki has no character for are carried along untouched,
                        never dropped. A Night Order panel arranges the two
                        night lists the same way (see "Night order" below).
-                       Publish + Save as
+                       A Character IDs panel sets how the JSON export names
+                       each character (shared widget; see "The id a character
+                       exports under"). Publish + Save as
                        Draft (/api/script status=draft|published), ?s={slug} edit.
 publish-collection.html Collection maker/editor (replaces register-/edit-collection,
                        now redirect stubs). Same fields as publish-script + hybrid
                        membership manager (match terms + manual include/exclude)
                        plus roster arranging: ▲▼ per character, a Sort (SAO)
                        button and Reset order, saved as `order[]`.
+                       The same Character IDs panel as publish-script.
                        Publish/Draft via /api/collection; ?c={id} edit mode.
 publish-page.html      Custom wiki page editor (/p/): title/subtitle/blurb/author,
                        markdown-ish body with toolbar + live preview, banner and
@@ -1183,31 +1237,29 @@ news.html              /news index (client-rendered from /api/news), with the
 publish-news.html      Admin-only news editor: the same kit as publish-page
                        (toolbar, images, boxes, fact box, theme) plus
                        summary/hero/pin, and preview/publish/delete
-scripts.html           /scripts — the script index. Filter chips for Curata and
-                       **Teensyville** (a small script; judged on the whole
-                       roster, which is the count the tile prints, because most
-                       rosters here are mostly official `off-` slugs this page
-                       has no team for — TEENSY_MAX is 15). A chip whose count
-                       is zero hides its group, and the bar hides with the last
-                       of them. It carries the mobile Filters toggle
-                       all-characters.html has: under 640px the CSS hides a
-                       .filter-bar that is not .open, so the bar was
-                       unreachable on a phone without it.
+scripts.html           /scripts: the filter card and the tiles, both from
+                       assets/script-filters.js. See "Script pages".
 script-view.html (legacy; /s/ is SSR now), create-script.html (→script), edit-script.html (→publish-script)
 tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
-                       Grimoire Forge, Icon Forge, The Galleries, Mass
-                       Import, Jinxes, Creator Icons. This is what the "Tools"
-                       nav entry points at.
+                       Fancy Scripts, Grimoire, Grimoire Forge, Icon Forge, The
+                       Galleries, Mass Import, Jinxes, Creator Icons. This is
+                       what the "Tools" nav entry points at.
                        Each card carries its tool's icon: assets/grimforge.png
                        and assets/tool-icons/{script,tokens,iconforge,starlit,
                        bloodstar,jinxes,creators}.webp (the Starlit team's
                        art, trimmed to the drawing, 300px; bloodstar.webp is
-                       Mass Import's, which took the Bloodstar importer in). The same picture
+                       Mass Import's, which took the Bloodstar importer in;
+                       fancyscripts.webp is a small picture of a finished
+                       sheet, taken from the tool itself, not Starlit art).
+                       The same picture
                        sits beside each tool page's title (.tool-hero-row /
                        .tool-hero-icon in styles.css; Grimoire Forge keeps its
                        own .gf-hero-* copy), except the galleries, whose
-                       titles are their teams' lettering. The Galleries card
-                       (still starlit.webp) goes to /galleries.
+                       titles are their teams' lettering, and the Script
+                       Builder and Token Tool, which have no hero: theirs is
+                       a small one at the start of the bar (.sbx-tool-ico).
+                       The Galleries card (still starlit.webp) goes to
+                       /galleries.
 starlit.html           Every gallery's page: served as itself at /starlit
                        and the Worker's template for /fridge. See "The
                        Galleries"; keep its gallery:head/hero markers.
@@ -1253,6 +1305,20 @@ grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        roster comes from render-page.js's
                        resolveCollectionMembers(), not a second copy of the
                        membership rule.
+fancyscripts.html      Fancy Scripts (/fancyscripts) — turns a script into an
+                       official-style print sheet (parchment, engraved
+                       dividers, gold-leaf title), with matching night order
+                       sheets, a jinx page and a back cover, exported as PNG
+                       or a print-ready PDF. Same treatment as the two Forges:
+                       the handoff was a React + Tailwind app ("The Grimoire
+                       Press"), rebuilt in vanilla ES modules on the wiki's
+                       styling — do not reintroduce a framework. The page owns
+                       only the chrome (cards with data-fs-for saying which
+                       preview tab they belong to); the tool lives in
+                       assets/fancyscripts/. Takes a script published here
+                       (the picker, or ?s={slug} — the "Fancy Sheet" action
+                       on /s/ pages), an uploaded/pasted script-tool JSON, a
+                       design file. A first visit shows Trouble Brewing until one is picked. See "Fancy Scripts" below.
 iconforge.html         Icon Forge (/iconforge) — turns line art, a scan or a
                        photo into an official-style character icon. Same
                        treatment as Grimoire Forge: the handoff shipped a React
@@ -1262,7 +1328,37 @@ iconforge.html         Icon Forge (/iconforge) — turns line art, a scan or a
                        page-local CSS; everything else is in assets/iconforge/.
                        See "Icon Forge" below.
 tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
-                       token-worker.js, assets/tokens/manifest.json versioning)
+                       token-worker.js, assets/tokens/manifest.json versioning).
+                       Sits in the Script Builder's app frame (.sbx-*): the
+                       characters are the side panel (the builder's .sbx-add-*
+                       rows, but only a few hundred on the page: a team shows
+                       its first 50 matches and a Show more button, and the
+                       search runs over the characters in memory. All 3,700
+                       rows kept in the page made the browser re-check every
+                       row and icon on each change, and in Brave on a PC the
+                       sliders and the main panel stopped answering), Import / Clear
+                       / Generate sheets the bar, and Tokens / Print / Adjust
+                       / Custom Art the tabs (botc_token_tab), with the
+                       preview pinned beside them (above them on a narrow
+                       screen, and only on Adjust and Custom Art there).
+                       Generating opens the Print tab, where the sheets land.
+                       Paper is A4, Letter (8.5 x 11 in) or Custom; the
+                       choice is remembered (botc_token_paper).
+                       The panel lists the 181 official characters beside
+                       the wiki's (marked Official): a light row until it is
+                       added, when addSlug() makes its record with
+                       officialExt() and fetches its art. A roster's
+                       `off-{id}` slugs (?script=, ?chars=) are made the same
+                       way in ingestUrl(); they used to be dropped, so Print
+                       Tokens on a mostly official script printed one or two
+                       tokens. loadData() merges night-order.json into the
+                       roster, or an official token has no night leaves.
+                       `?chars=a,b&replace=1` replaces the set (the Script
+                       Builder's More > Print tokens).
+                       On a phone the preview is pinned under the tab strip
+                       on Adjust and Custom Art, and the token editor's
+                       preview (`.tte-stick`) stays at the top of its window
+                       while its sliders scroll under it.
                        Adjustments layer defaults -> Custom Style -> All
                        Tokens -> one token; custom art is a slot's own upload,
                        else the style's. "Save as Custom Style" (on the page
@@ -1270,6 +1366,9 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        into localStorage botc_token_style_v1 and clears the
                        layers it absorbed, so nothing counts twice; every
                        reset steps back to the style, Reset Style to stock.
+                       Its two character lists draw the 192px thumbnails
+                       (thumbSrc() in token-tool.js); the tokens themselves
+                       render from the originals (artAbs).
                        ?script= / ?collection= replace the set only when
                        something resolved: `off-` slugs come from roles.json
                        and night-order.json, a collection through
@@ -1380,7 +1479,10 @@ migration/             D1 schema reference (schema.sql, accounts_migration.sql,
                        two image/font maintenance scripts: optimize-images.js
                        (the WebP page furniture and the committed thumbnails)
                        and fetch-google-fonts.js (refreshes assets/fonts/*.woff2
-                       and prints the @font-face block for styles.css).
+                       and prints the @font-face block for styles.css), and
+                       ui-strings.py, which lists the user-visible strings of
+                       a page or script that break the wording rule below
+                       (a dash, or over 110 characters).
 ```
 
 ## Database (D1, SQLite)
@@ -1441,6 +1543,8 @@ a renamed page used to live at — for characters `to_slug` is the page's
 `tag_checks` (the tag suggester's answer key, one row per character an
 admin checked by hand) and `tag_feedback` (what writers kept, removed and
 added after pressing Suggest tags) — see "Tag suggestions",
+`script_library` (the Script Builder's My Scripts on an account — see
+"My Scripts on the account"),
 `rate_limits` (the rate-limiter's counters — `key` PK, `n`, `expires` as a
 unix timestamp; see "Rate limiting" below),
 `site_text` (the rewrites made on /text-editor — only strings that were
@@ -1557,6 +1661,55 @@ ids the widget would have to keep in step. Seeded collections have `owner_id NUL
 assign an owner via the dashboard (`/api/admin/assign-owner`) so a user can edit,
 and **that assignment carries the set's characters with it** (see "Assigning an
 owner" below).
+
+## The Script Builder (`/script`)
+
+`script.html` is markup, `assets/script-builder.js` the controller,
+`-view.js` the view settings, `-tools.js` the pure rules (shape, fills,
+analysis, text). Styles are `.sbx-*` in tools.css. **Every feature, and why it
+is the way it is, is in `migration/script-builder-guide.md`: read the part you
+are about to change.** Self-tests: `node migration/script-builder-test.mjs`,
+`node migration/tools-browser-test.mjs`.
+
+The rules that break things when forgotten:
+
+- **On a wide screen the document does not scroll**, the two panes do; under
+  900px it is an ordinary page and the panel is a drawer.
+- **A click touches one row.** Whatever is not needed at once goes in the
+  debounced pass 200 ms after the clicking stops. The panel draws 50 rows a
+  group and 400 in all; `panelMatches()` is every match, drawn or not.
+- **The cached feed only paints.** Export, Import, the night and jinx tabs
+  wait for a fresh card feed (`cardReady`).
+- **Every change calls `mark()` BEFORE it happens** (undo, 80 steps). Never
+  declare another `mark` in that file.
+- Maps keyed by a slug or a name are `Object.create(null)`.
+- `botc_script` + `botc_script_meta` are the one open script, shared with
+  publish-script.html and the Add to Script buttons; `botc_script_library`
+  holds up to 50, and `meta.libId` points at the open one.
+- **How the roster looks is `botc_builder_prefs.view`, never the meta**, so
+  it changes no export. The View popover was cut from 37 settings to 10 at
+  the owner's request. Ask before adding one back; the same goes for the
+  per-row lock and a second print sheet (Fancy Scripts is the only one).
+- **A script's own wording stays on the script**: `meta.abilities`,
+  `meta.ownChars` and `meta.charNotes` never reach a character's page.
+- Random and Fill draw homebrew only, from what the panel is showing.
+- Marks are SVGs from `assets/ui-icons.js`, never emojis.
+- **Only the builder's exports carry the credits Fabled** (`opts.credits`,
+  `buildCreditsFabled()`, id `botchomebrewwiki`). A published page's JSON box
+  never does, and every importer skips the id.
+
+### My Scripts on the account (`/api/my-scripts`)
+
+Logged in, My Scripts is on the account as well (table `script_library`, 50 an
+account, 300 KB each; images under `library/{userId}/`, 200 an account). The
+browser's copy is still what the page works from.
+
+- A save names the version it was made on (`base`). If the account has moved
+  on, the newer edit takes the id and the other is kept as "(older copy)";
+  every write is conditional on the row that was read. A delete names it too.
+- Nothing is pushed until a pull has succeeded, and nothing of one account's
+  is ever shown to, or saved into, another's (`BotcData.toolSession()`, which
+  also moves what was made logged out into the account that signs in).
 
 ## Page customization (theme kit, custom CSS, custom URLs)
 
@@ -1730,7 +1883,7 @@ wiki's own look in purple, textures kept, not a flat dark skin.
   the others (`--maroon` is text, `--maroon-bg` a fill, `--maroon-bd` a
   border).
 - **`node migration/theme-vars.mjs` owns the table.** It rewrites any bare
-  colour in `assets/styles.css`, `editor.css`, `comments.css`,
+  colour in `assets/styles.css`, `tools.css`, `editor.css`, `comments.css`,
   `redesign-create.css`, every page's `<style>` blocks and `style=""`
   attributes, and the `style=""` strings of the scripts in its `JS_FILES`
   list, then regenerates the two blocks between the "Colour table" markers in
@@ -1774,6 +1927,67 @@ wiki's own look in purple, textures kept, not a flat dark skin.
 - **Checking it:** `migration/tests/dark-mode.test.mjs` holds the invariants
   (every dark text colour is light, every opaque dark surface is dark, red
   stays red). A contrast pass over real pages needs a browser.
+
+## Script pages (`/s/`): layout, stored images, tags, the filter card
+
+**The page** (`renderPageBody()` / `renderMasthead()` / `renderJump()` in
+render-page.js, styles under "The script page" in styles.css, scoped to
+`.sv-page` because collections share many of the class names). Built to say a
+lot in a little room:
+
+- **Masthead**: banner (or logo when there is no banner), name, tagline,
+  author, count, version, last save, description (three lines, "Show more"),
+  complexity, tags, the buttons, and the script image on the right.
+- **The strip** under it (`.sv-jump`) sticks to the top bar: team counts and
+  sections, each a link. `pageview.js` sets `--bar-h` and marks where the
+  reader is.
+  It is drawn as the wiki's paper with the team headings' lettering and
+  colours, and follows a page's theme like the panels do.
+- **Main column**: characters first, then jinxes, bootlegger, synopsis,
+  gameplay, pages. **Side column**: night order (always open; a tick shows the
+  reminders), credits, custom boxes, the JSON.
+- `THEME_SECTIONS.script` has no `night` any more (it is not in the main
+  column). Offsets from "Move things" are kept only with `theme.movesV === 2`:
+  ones dragged on the old layout would throw parts about.
+- The title sits on the background, so it takes the theme's heading colour
+  only where that reads there (`--pg-ontop`, contrast 3 or more).
+
+**Stored images** (`data.sheets`: up to 8 `{src, thumb, label, w, h, kind}`, the
+first is the default). It is the picture at the top of the page (a tap opens
+the viewer in pageview.js), on `/scripts`, in link previews, and on any tile
+whose script has no banner or logo (`PageRender.sheetBanner()`).
+
+- **There is one renderer: Fancy Scripts.** `ScriptImage.draw(slug)` opens
+  `/fancyscripts?s={slug}&snap=1` in a hidden frame, which loads the design
+  saved with the script (or the default one), draws every page but the back
+  cover (`snapshotPages()` in export.js) and hands them over. `SNAP` in
+  state.js is that mode: it reads and writes none of the reader's own work.
+- It is drawn after a save in publish-script.html when
+  `PageRender.sheetsStale()` says so (`sheetSig` is a hash of what the sheet
+  shows), and by "Save design to this script" in Fancy Scripts.
+- **`POST /api/script-image` is the only writer** (`set` / `add` / `default` /
+  `remove`). The Worker mints the keys under `sheets/`, which `/api/upload`
+  cannot reach; files are immutable, a replaced one is deleted. Every other
+  write keeps what the row has (`keepSheets()`, `RESTORE_PINNED_KEYS`). It does
+  not move `updated_at`, or an open editor's next save would be refused.
+- A redraw never touches uploads. Taking every image off sets `sheetsOff`, and
+  nothing draws them again unasked.
+- Dashboard -> Maintenance -> **Script images** draws the missing and stale
+  ones, about 5 seconds each, in the admin's browser.
+
+**Tags** (`data.tags`, an array, at most 8) come from `assets/script-tags.js`
+and nothing else. `suggest()` reads the roster's character tags; the editor
+outlines what it suggests and a person picks. An empty list is stored, and
+means somebody looked and chose none: Dashboard -> Maintenance -> **Script
+tags** fills only scripts with no `tags` at all. A tag links to
+`/scripts?tag=`.
+
+**The filter card** (`assets/script-filters.js`): search, tags (all of / any
+of), size (Teensyville is 15 or fewer), homebrew/mixed/official, Curata,
+favorite lists, "includes this character", author, and four sorts. Chips go
+on, struck out, off, as on All Characters. A chip nothing matches is not
+drawn. "Images" shows the tiles as script images. Kept for Back
+(`BotcData.keep('scripts2')`).
 
 ## Night order (script pages)
 
@@ -2690,6 +2904,15 @@ wants the answer either way. Adding a future standard means appending the
 one being retired to `LEGACY_FILLS`, or every icon it fitted will read as
 placed and stay where it is.
 
+**Placed by hand has a ceiling: `PLACED_MAX` (0.70).** A 591 square whose
+figure is longer than that is re-fitted however it got there — Icon Forge
+used to save at ~0.90 and every one of those read as "placed", so the bulk
+run never touched them and they printed half again the size of the icons
+beside them (Huli Jing on Tick Tock, 0.85). Icon Forge's "Save to a
+character" now standardizes before uploading (its Download keeps its own
+margin), and Adjust by hand's Size slider stops at the same ceiling, so no
+hand placement is one the bulk run would undo.
+
 **A creator can still make their icon draw bigger (or smaller) on its own
 page: `artScale`**, the "Change how big the icon is displayed on this page"
 box in both character editors. It is a **display setting and nothing else**:
@@ -2795,6 +3018,30 @@ is worth having (the Token Tool prints it) whether or not the page shows it.
   was built for. Touching `web_render.py` means bumping
   `assets/tokens/manifest.json`'s `v`, or the cached toolkit keeps running the
   old code.
+
+## The id a character exports under (`Render.exportId`)
+
+The official schema's `id` is letters and digits only, 50 at most, and it is
+all the app has to tell two characters apart. The default is **the page's
+identity with the hyphens taken out**: `warden`, `wardenodyssey`. An identity
+is unique on the wiki and never changes, so an id says more than the name only
+when names clash, and survives a rename or a new owner. An official character
+always keeps its official id.
+
+- **One file's ids all differ** (`rosterIds()`): official ones first, then ids
+  nobody else asked for, then the clashing ones in identity order, so
+  arranging a script changes no id.
+- **A jinx is written with the id its target exports under** (`jinxIdWriter()`
+  in render-page.js, `schemaJinxId()` in render.js with no roster), or the
+  app cannot pair them. One whose target is absent, but whose id belongs to
+  somebody else in the file, is left out.
+- **`data.exportIds`** `{mode, prefix, suffix}` is a script or collection
+  owner's say (`EXPORT_ID_MODES`: `short`, `creator`, `set`, `full`, `name`;
+  `sanitizeExportIds()`; the widget is `assets/export-ids-editor.js`). The
+  default is stored as nothing. `creator` is the first name on the CREDIT,
+  never the account.
+- Every page that shows a JSON box goes through `buildPageExport()`; All
+  Characters' collection view asks `/api/page-json`, so it is the same file.
 
 ## Character identity vs address (`/c/{set}/{character}`)
 
@@ -2947,6 +3194,14 @@ and an account are the same person, and decides it two ways
    unlinked, overruling a wrong ownership match. This is the only way to attach
    bulk-imported pages, which can never prove anything. Set from the admin box
    on the creator page itself (`POST /api/admin/creator-alias`).
+   **Linking a name also hands the account the pages credited to it**
+   (`claimCreditedPages()`), or the profile lists pages its owner can only open
+   as a guest: `canEditRow()` reads nothing but `owner_id`. It takes pages with
+   no owner or an admin's, never a member's (`held`), and leaves an admin's
+   page whose credit also names that admin. By credit, not roster: a collection
+   comes with its wiki pages, not with members credited to somebody else.
+   Re-runnable (Link again), and unlinking moves nothing. The box prints what
+   moved after the reload (`botc_cl_result` in sessionStorage).
 
 A creator page then shows the union of *pages the account owns* and *pages
 credited to any name it has claimed*, so a page counts either way round.
@@ -3137,11 +3392,8 @@ character (or a script's `jinxEdits`) may carry; the owner asked for the old
   back to the name, or it would land on a namesake. `jinxEdgeTarget()` in
   worker.js is the one answer shared by the index, the mirroring and
   `POST /api/jinx`.
-- **Ids in one exported script are unique** (`exportIds()` in render-page.js):
-  two characters of one name are ordinary here and the app tells them apart by
-  id alone, so the second takes its identity as its id, and the jinx lists and
-  night order follow. `exportIdOf()` (render.js) is one character's id; it is
-  never empty, a name in another script included.
+- **Ids in one exported script are unique**: see "The id a character exports
+  under".
 - **Mirroring is derived on read, never stored.** A `/c/` page shows its own
   jinxes plus every jinx another character declares with it
   (`mergeMirroredJinxes()`), flagged `mirrored` so the renderer can say which
@@ -3989,353 +4241,42 @@ an `alert()`, and there is no DOM to patch.
 
 ## Grimoire (`/grimoire`)
 
-A virtual grimoire: seats in a circle, characters, reminders, deaths, vote
-tokens, nominations, the night sheet. For playing in person or running a
-text game. **No multiplayer**: no server, no live session, no Worker route.
-A rebuild of Town Square (clocktower.live, bra1n/townsquare, GPL-3.0, Vue 2,
-unmaintained) in plain JS on the wiki's look; the owner asked for it
-(2026-12) and for the rules to stay exactly Town Square's.
+A virtual grimoire for playing in person or running a text game: seats,
+characters, reminders, deaths, votes, the night sheet. A rebuild of Town
+Square (bra1n/townsquare, GPL-3.0) in plain JS, asked for by the owner
+(2026-12). No server and no live session. `grimoire.html` holds the markup and
+the page's CSS, `assets/grimoire.js` the page. **Every feature, the look and
+the click map are in `migration/grimoire-guide.md`: read the part you are
+about to change.** Tests: `migration/tests/grimoire.test.mjs`, and in a
+browser `migration/tests/browser/grimoire-journeys.mjs`.
 
-- **`assets/grimoire-logic.js` is the rules, ported and GPL-3.0**
-  (`assets/grimoire-LICENSE.txt`; its header credits Town Square). Counts per
-  player count, random dealing, Travellers outside the count, alive / votes,
-  majority (half the living, or half of everyone for an exile), the
-  dead -> vote spent -> alive walk, night numbering among characters in play,
-  which reminders are on offer, the night sheet, reading a script JSON. No
-  DOM. `migration/tests/grimoire.test.mjs` runs the ORIGINAL
-  `players.js` and `game.json` (unmodified, in
-  `migration/tests/fixtures/townsquare/`) beside the port and compares.
-  **A rule changes only with the owner's say-so**, and is then listed under
-  DIFFERENCES in that file's header. New features go in grimoire.js, on top.
-- **The data is the wiki's, never Town Square's** (its roster stopped in
-  2023): `OfficialRoles.buildOfficialRoles` plus reminders and `setup` from
-  roles.json, the card feed for wiki characters, `PageRender.nightItems`
-  for night positions (so a script's arranged `nightOrder` and the info
-  steps are the script page's; `rankNights()` turns the list into the
-  numbers the rules compare) and `PageRender.scriptJinxes` for jinxes in
-  play (`jinxEdits` honoured).
-- **`assets/grimoire.js`** is the page: state, drawing, windows. A role's id
-  is the wiki identity (`off-imp` for an official one, `x-{id}` for a
-  character only an uploaded JSON has). Scripts: the official editions, any
-  published wiki script (`?s={slug}`; the "Open in Grimoire" link
-  pageview.js adds to `/s/` pages), the Script Builder's roster
-  (`?from=builder`), an uploaded script JSON. Changing script keeps the
-  players; a character the new script lacks leaves its seat.
-- **The game is kept in the browser** (localStorage `botc_grimoire`, role
-  ids only, rebuilt against the script on load). Nothing is on the account.
-  The same object is the **game file** (menu: "Save the game to a file",
-  "Open a game file") and what **undo** keeps (`gameData()`; `changed()`
-  pushes the previous one, 100 steps; Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y and
-  two buttons beside the view button). A new script or an opened file
-  empties the undo list (`forget()`): a character of another script cannot
-  come back.
-- **The page never scrolls** (on a screen at least 460px tall): `html`,
-  `body` are locked to `100dvh` with `overscroll-behavior: none`, the table
-  fills what the top bar leaves, so a swipe on a phone cannot push the board
-  off the top or pull the page down to reload. The Town Square credit is at
-  the bottom of the menu window instead of under the table.
-- **Menus are grouped rows with icons** (`menuItem()`, `menuGroups()`, the
-  `MI` line icons): each group is one joined box, what cannot be put back by
-  hand is red (`gm-danger`). A seat's menu opens on its character's token,
-  name and state (`.gm-who`). A vote shows one pip per vote the majority
-  needs (`.gm-pips`). On a phone the top is ONE bar: view, undo, redo, the
-  three sheets, the menu (`.gm-tabs-r` is the bar; the corner buttons sit on
-  it). The centre panel, when busy, draws over the seats.
-- **Every change moves** (the owner's ask, 2026-12). Nothing is drawn with
-  `innerHTML` any more: `morph()` walks the new markup beside the old and
-  changes only what differs, matching elements by `data-key` (seats `s{k}`,
-  reminders `r{k}`, the centre `c-{mode}`, the hands `h-*`) and the rest by
-  position. Every seat and reminder carries a key `k` of its own (`keyed()`,
-  saved with the game), so a seat that moves keeps its element and its
-  `left`/`top` transition glides it (shuffle, swap, move, add, remove,
-  resize of the circle); a new element plays its CSS entrance once; a keyed
-  element that goes fades out (`leave()`). One-off movements are the Web
-  Animations API (`fx()`), which a later redraw cannot cut short:
-  `arrive()` (seats dealt in round the circle, a reminder dropped on, the
-  centre panel, the hands) and `react()` (a token's face turned over when
-  its character changes or the view switches, staggered round the table;
-  the shroud falling on a death; a glow on a revival; the panel flaring
-  gold when a vote reaches the majority). The hands are their own layer
-  (`#gm-hands`, `drawHands()`) and turn the short way round
-  (`handDeg`). A phase change puts the phase's name over the table for a
-  moment with the painted dusk or dawn (`phaseCard()`). Windows rise in
-  and sink out; one drawn again with the same title is morphed in place.
-  `prefers-reduced-motion` switches all of it off (`moving()`, and the CSS
-  block at the end of the movement section). Rules worth keeping: a
-  redraw never moves an existing board element in the DOM (that would cut
-  its glide short; z-index does the stacking, reminders carry their own);
-  `syncAttrs()` leaves a placed icon's style alone (see `FIT`); a picture
-  that fails is remembered (`FAILED`) so a redraw does not ask again.
-- **Showing a player**: "Show {character}" in a seat's menu and "Show" in
-  the Bluffs tray (the three bluffs, large, under "These characters are not
-  in play") turn the tokens over as they appear.
-- **A timer for the day's talk** (menu: "Timer", 1 to 10 minutes): bottom
-  left, a tap pauses it, the cross stops it, it rings gold at zero. Not part
-  of the game: not saved, not undone (`startClock()`).
-- **A note on a player** (`p.note`, up to `NOTE_MAX` 400 characters, seat
-  menu: "Write a note"): the Storyteller's own, saved with the game, shown
-  at the top of that seat's menu and as a small pencil mark on the token,
-  never in the Town Square. "Copy the Grimoire as text" includes it.
-- **Show a message** (seat menu, the main menu, key M; `openCard()` /
-  `showCard()`): words (the phrases in `PHRASES`, a number, or typed) and up
-  to three characters, shown large on a dark card to hold up to one player.
-  Nothing of it is saved. Not offered in the Town Square.
-- **Keys** (`KEYS`, listed by `?` and by "Keyboard shortcuts" in the menu on
-  a device with a mouse): C, F, O the three sheets, B bluffs, V the view, M
-  a message, T timer, A add seat. Ignored while typing, while a window is
-  open, with a modifier and on key repeat; B and M do nothing in the Town
-  Square.
-- **The view is not a step of the game**: switching Grimoire / Town Square
-  makes no undo step, and undo or redo keep the view showing (`snap()`), so
-  an undo in front of the players cannot uncover the Grimoire.
-- **A player may nominate themself**: after "Nominate", a tap on the same
-  seat nominates it (Cancel in the centre, or Escape, backs out). Swap and
-  Move still cancel on the same seat.
-- **On a wide screen with a mouse a seat's menu opens beside its seat**
-  (`beside()`, 901px and up, `pointer: fine`), on the side with more room,
-  with no veil, so the table stays in view. Anywhere else it is the
-  centred window.
-- **A browser that will not keep the game** (`save()` failing) says so once
-  and the menu's "Save the game to a file" row says it too.
-- **"Hide the wiki bar"** (menu; `setFocus()`, `body.gm-focus`, kept per
-  browser in localStorage `botc_grimoire_focus`): the top bar is put away
-  and the table takes its room; the same row brings it back.
-- **Test tables**: `migration/tests/fixtures/grimoire/*.json` are game files
-  (empty, five, eight with a Baron and Drunk, twelve with repeats, fifteen
-  with long names and stacked reminders, Travellers, a custom script with an
-  unfinished character). `node migration/tests/browser/grimoire-journeys.mjs`
-  opens each on a desktop and a phone screen (needs Playwright and a local
-  server; not part of `node --test`) and checks overlaps, that the Town
-  Square holds nothing private, the keys, a note, a message and a
-  self-nomination. Run it after touching grimoire.js.
-- **Dragging a token onto another seat moves the player there** (mouse:
-  after a few pixels; touch: after a 380 ms press, so a swipe still
-  scrolls). Not while a choice or a vote is going on. It is `moveSeat()`,
-  the same as "Move to a seat".
-- **Help, never rules** (`assets/grimoire-help.js`, the wiki's own, no DOM,
-  tested in grimoire.test.mjs; the owner's call, 2026-12: the tool suggests,
-  the Storyteller decides, the manual way stays). `setup()` reads the
-  `[+2 Outsiders]` brackets of the picked setup characters and gives the
-  counts to aim for: the worksheet under the character picker
-  (`worksheetHTML()`); a setup character with no count (Drunk) reads "Your
-  call"; Assign is never blocked by it. `hint()` is what a character would
-  learn, shown at the top of its seat's menu in the Grimoire view only
-  (`hintHTML()`): Empath and Chef so far, with a note when a Recluse or Spy
-  may register otherwise or the reader is drunk or poisoned. Nothing here
-  goes in grimoire-logic.js.
-- **About a character** (`openAbout()`): ability, what to do on the first
-  and other nights, reminders, its jinxes on this script (marked "In play"
-  in the Grimoire view only) and a link to its wiki page. Opened from a
-  seat's menu ("About …", Back returns to the menu) and from a name on the
-  character sheet, which used to leave for the wiki.
-- **"Suggest" in the Bluffs tray** fills the empty slots (`H.bluffs()`):
-  good characters of the script nobody holds, at most one Outsider. One
-  undo step; a slot already chosen is kept.
-- **Pass the phone round** (menu; `startPass()`, `pass`): each player in
-  turn presses "I am {name}", sees their own character and ability, and
-  hides it for the next. For a table with one phone and no tokens. The view
-  switches to the Town Square first and stays there. A character that does
-  not know what it is (`UNAWARE`: Drunk, Lunatic, Marionette) is shown as
-  the character the Storyteller picks before the round starts. Nothing of
-  it is saved.
-- **End the game** (menu; `openReveal()`): Good wins / Evil wins, then
-  every seat with its character and the bluffs, with "Copy as text". It
-  changes nothing in the game.
-  "Reveal one by one" (`startCeremony()`, `cer`, `CER_ORDERS`: round the
-  table, evil last, Demon last) shows every seat face down; Next turns the
-  next one over, large, and a tap on any seat turns that one. Not saved.
-- **A vote's clock** (`sweep`, `sweepTick()`): Start counts three, then the
-  hand goes round; Pause / Resume, and it pauses when the tab is hidden. The
-  speed (2 s, 1 s, half a second a seat; `SPEEDS`, localStorage
-  `botc_grimoire_speed`) is the small line under the count before Start.
-  `sweeping()` is "the hand is moving", false during the count.
-- **Locks at setup** (`locking`, `reroll()`, the wiki's own, not in
-  grimoire-logic.js): with Lock on, a tap locks a character; "Shuffle the
-  rest" keeps the locked ones and draws the others again to the counts for
-  that many players, Townsfolk giving up room first when a team has more
-  locked than its count.
-- **The game log** (`S.log`, `{d, n, t}`, up to `LOG_MAX` 300; menu: "Game
-  log", with "Copy as text"): public facts only (deaths, revivals, last
-  votes used, closed votes), grouped by phase. Every death goes through
-  `setStatus()`: a player who dies while marked is recorded as the
-  execution (`S.exec`), which the Undertaker's hint reads. Closed votes are
-  stamped with the day and both seat keys, so the centre says when a player
-  has already nominated, or been nominated, today (`today()`; exiles apart).
-  It only says so; nothing is blocked.
-- **Go back to** (menu, once a phase has ended): `stamp()` keeps the table
-  as it stood at the end of each phase (`stamps`, up to 40, localStorage
-  `botc_grimoire_stamps`, without the script). Picking one is one undo
-  step. A new script, an opened file or "Clear all" empties the list.
-- **Fortune Teller hint**: who reads as the Demon, the Demon and whoever
-  holds a "Red herring" reminder, with a Recluse noted.
-- **Cause of death** (`p.cause`, a character; seat menu of a dead player:
-  "Cause of death", `openCause()`): when an ability killed a player, that
-  character's icon is drawn as a small reminder on top of the shroud
-  (`.gm-cause`), Grimoire view only, and named in the seat's menu and in
-  "Copy the Grimoire as text". Only the Storyteller sets it; a revival
-  clears it. "Causes of death: shown / hidden" in the menu (once one is
-  set; localStorage `botc_grimoire_causes` `0` hides them).
-- **Effect lines** (`drawLinks()`, the `#gm-links` SVG under the tokens):
-  a thin line from the seat holding a character to each seat holding one
-  of its reminders. Off unless asked for (the owner's condition: clean):
-  pointing at a seat shows that seat's, "Show effect lines" in the menu
-  shows all (localStorage `botc_grimoire_links`). Never in the Town Square
-  or during a vote; it takes no clicks. Each
-  line is the colour of the character that made it (`linkHue()`, a hue per
-  place on the script). The menu row cycles on hover, always, off
-  (`links`, `linksOff`; localStorage `botc_grimoire_links` `1` / `0`).
-- **A character's steps** (`H.picks(role)`): a seat's menu offers each as
-  "Pick 1 player: Poisoned until dusk"; the next taps on seats place that
-  reminder (`giveStep()`, `pending.kind 'give'`), with the step's line to
-  read shown in the centre. From the character's own `grimPick`, a list of
-  up to three `{n: 1..3, reminder, until?: 'dusk'|'dawn', prompt?}` (the
-  "On the Grimoire" box in Advanced Options, `assets/grim-editor.js`,
-  mounted by both character editors; `Render.grimPickValue()` owns the
-  shape, reads one bare step as a list of one, and `/api/character` runs
-  it), or for official characters the short `PICKS` list in
-  grimoire-help.js, offered only while the character has that reminder. It
-  rides the card feed. **A reminder with an end** carries `until` and
-  `at` (`phaseNo()` when placed); as a phase begins, `H.ending()` lists the
-  ones whose time is up and "Ending now" OFFERS to take them off
-  (Grimoire view only). Nothing is removed without the tap: the plan's
-  full interpreter was not built, by the help-only rule.
-- **A script's own look** (`grimoire` on a script's data, publish-script's
-  "On the Grimoire" panel, cleaned in the script save; the grimoire reads
-  it as `script.look`): `color` (the table, ahead of every other source in
-  `paintField()`), `accent` (the table's gold: `--gm-hi`, `--gm-line`,
-  `--gm-plateline`, lifted to at least 68% lightness so it reads), `paper`
-  (`sea`/`rose`/`ash`/`moss`, a pale tint multiplied over the tokens'
-  paper), `bg: true` (the page's `theme.background` picture on the table,
-  decoded first and always under a dark veil), and `dusk` / `dawn` (40
-  characters, shown under the phase's name by `phaseCard()`). Typed values
-  only, never CSS. Nautical and Western in the editor only fill the boxes.
-  "Plain table" in the grimoire's menu switches a script's look off on
-  that device (localStorage `botc_grimoire_plain`). Sound was not built:
-  the wiki has no audio uploads.
-- **A claim** (`p.claim`, seat menu: "Record a claim"): what a player says
-  they are, shown at the top of their seat's menu and in "Copy the Grimoire
-  as text", never in the Town Square.
-- **The night sheets**: the button beside the cross switches short and full
-  (`ACT.growsheet`); the step now due shows its instruction even in the
-  short sheet; N ticks it off.
-- **Dragging a reminder onto another seat moves it to that player** (the
-  same drag: mouse after a few pixels, touch after a 380 ms press). A tap
-  still takes a reminder off.
-- **The night sheet follows the night**: the first row not ticked off that
-  a character in play wakes for is marked (`nightStep()`), its seats glow
-  on the table (`.wake`), and pointing at any row lights its seats
-  (`.lit`).
-- **Look**: three earlier looks were rejected; this one follows a study of
-  botc.app the owner supplied (2026-12) and he asked for it to be followed
-  completely. Three surfaces: the field, which is the Fancy Scripts back
-  cover's damask (`assets/grimoire/damask-v1.webp`, a tile that joins
-  itself, repeated at 1250px so the pattern reads small, blended over
-  `--gm-field`, with the edges shaded by an inset shadow, `--gm-edge`) in the
-  colour of the script being played (`paintField()`: the script's `theme.bgColor`, else the
-  main colour of its logo (`logoHue()`), else `accent` or `panel`, an
-  official edition's own colour, else the wiki's purple; near-black,
-  near-white and grey are passed over (`real()`); only
-  the hue is taken, the field is always dark; the owner's ask), warm
-  paper for what carries information (tokens, the sheets), near-black for
-  windows that come and go (`--gm-temp`). What stays on the table is the
-  tokens' paper (`--gm-parch`, the owner found white off) edged in bronze:
-  name plates, the phase bar, the corner buttons, the rows of the menu and
-  the script list, and the side tabs (gold when open) are all compact boxes
-  with one thin bronze line round the outside and slightly rounded corners
-  (the owner's call, 2026-12, to save room; ribbons with cut ends and an
-  inner line were tried before); the sheets are the same paper with a bronze
-  edge and open below the corner buttons. A dead player's token is greyed
-  and darkened under its shroud; an unused vote is a paper dot on the shroud. Nothing is black: the owner asked
-  for dark purple wherever black was (`--gm-black` is `#1c0d2e`; plates,
-  windows, the shroud and shadows all use it). Seat 1 is at twelve
-  o'clock, clockwise. **Right edge**: tabs Characters / First Night / Other
-  Nights; a press opens the short index, a second the full sheet, a third
-  closes (`sheet`, `drawPaper()`); night sheets are a checklist between Dusk
-  and Dawn. **Left edge**: Bluffs and Fabled trays. On a phone (640px and
-  under) the tabs leave the sides so the seats can spread to the edges: the
-  three sheets are a joined strip in the top bar between the view strip and
-  the menu, Fabled and Bluffs sit in the bottom-left corner, and the centre
-  (logo, name, flourish, counts, the line-art logo) is drawn smaller. The centre's
-  counts are one number per team in the team's colour with a thin rule
-  between them (Travellers only when there are any). Top left is the view
-  (Grimoire / Town Square, which draws blank tokens and nothing private) joined
-  with undo and redo in one strip flush in the corner, top right the menu, bottom right the phase (`S.day` + `S.isNight`:
-  Setup, First Night, First Day, Night 2…) and the alive count. **The centre
-  is the current event** (`centreHTML()`): the setup prompt, a choice in
-  progress, a vote ("Execution" or, for a Traveller, "Exile", "Majority is N
-  votes", Start sends the clock hand round a seat a second, Mark, Close), or
-  when idle the script's own logo (`logo`, else `header`), with the
-  script's name under it unless the owner ticked "Hide the script name" (`hideTitle`) or the logo says it (`logoSaysName()`: a text
-  reader, tesseract.js in `assets/grimoire/ocr/`, loaded on first need with
-  its engine and data from cdn.jsdelivr.net, looks for a word of the name;
-  failing that a logo 1.4 times wider than tall counts as lettering; kept
-  in localStorage `botc_grimoire_logos`; 43 of the wiki's 51 readable
-  logos right, the misses all a name shown twice), or just
-  the script's name over the line-art logo (a logo that will not load falls
-  back the same way). The clock hands are artwork the owner
-  supplied (2026-12), cut out and shaded gold: `hand-long-v1.webp` and
-  `hand-short-v1.webp` (`HANDS` holds each one's pivot and shape). In a
-  vote the short hand points at the nominee and the long one at the
-  nominator, then goes round once Start is pressed. The sheets' divider is
-  `divider-v1.webp`. **Click map**: nameplate renames,
-  the middle of a disc opens that seat's menu (only what applies now), the
-  top of a disc is the shroud, the dashed circle towards the centre (shown only by the
-  seat the pointer is on; touch uses the seat menu) adds a
-  reminder; every one of them is also in the seat menu, for touch and
-  keyboard. Pickers are dark windows: 64px tokens, a halo in the team's
-  colour on a selected one, counts per team down the left, tabs and a search
-  box (`openPicker()`). Type: Dumbledor2 for short titles and buttons, IM
-  Fell English for prompts, Trade Gothic 16/21 for rules text. The
-  owner picked three things from the plan's mock-ups (2026-12), which are
-  the grimoire's own exception to the wiki's square, flat rule: buttons
-  (`.gm-btn`) are shaded top to bottom with 12px corners, steel by default,
-  gold for the main action, purple for a second one; name plates are a dark
-  see-through box with pale lettering and a thin gold line; a seat's token
-  has one thin dark line and two shadows (a pale paper rim was tried and
-  taken off: it did not match the token's own outline). He turned down the
-  lighter table with a glow in the middle: the field stays as it is.
-  Escape closes the newest thing; reduced motion switches at once.
-  Page-local CSS in grimoire.html (`gm-*`); the same in both themes, so every
-  colour is a `--gm-*` value marked `/*keep*/`. **The token art is the Token
-  Tool's own**, in 300px copies under `assets/grimoire/` (frame, first-night
-  and other-night leaves, one top-leaf picture per reminder count up to six,
-  the setup flower, the reminder token), each a full-token layer made by
-  calling deco.py's own placing functions on an empty canvas. `tokenHTML()`
-  stacks them and curves the name along the bottom on the shared `#gm-arc`
-  SVG path. The files are cached for a year: a changed picture takes a new
-  `-v2` name. The rest of the art is from the Fancy Scripts decoration pack
-  (PR 135, the owner's ask, 2026-12), in small copies under
-  `assets/grimoire/`: the painted Dusk, Dawn, Minion and Demon icons on the
-  night sheets, the shroud banner on a dead player, the sheets' divider, a
-  garland closing the character sheet, the flourishes under the script's
-  name, the edition skulls in the centre for the three official editions
-  (`EDITION_LOGO`), the Good, Evil and custom-note reminders' icons (`rem-good-v1.webp`,
-  `rem-evil-v2.webp`, `rem-note-v1.webp`: two gloves, the evil one turned
-  thumb down, and a quill, the
-  owner's files), the night markers the wake-order numbers sit in
-  (`night-marker-v1.webp`, the owner's file; blue number first night, red
-  the others), and on the field faint clouds (gone at night). Leaves, books and a
-  candle on the field were tried and taken out (the owner's call): do not
-  put them back without asking. **The wiki's logo is line art**
-  (`logo-lines-v1.webp`, traced from `assets/logo/hero.webp`), drawn large
-  and faint behind the centre of the table whenever no script or edition
-  picture is shown there. Nothing of Town Square's own artwork or fonts is
-  used. Seats are placed on an ellipse, spaced evenly along its edge rather
-  than by equal angles (`seatAngles()`), and shrunk until none touches its
-  neighbour (`measure()`); reminders run from a token towards the middle and stop at the
-  centre block, short of another seat's reminders and clear of the
-  wake-order numbers. A run too short there first tries other angles still
-  facing the middle (`clearRun(true)`), then straight up or down (`plan()`),
-  then side by side or at another angle, then free spots picked one at a
-  time nearest the token (`scatter()`), and only then overlaps. What counts
-  as in the way is measured from the page: each piece of the centre (logo,
-  name, flourish, counts) is its own box (`centreParts()`, so the corners
-  beside the counts are usable), and each name plate its drawn width
-  (`plateW`); a change in either lays the reminders out again.
-  Every question is an in-page window (`ask()`, `sure()`), never
-  `prompt()`/`confirm()`.
-- Not built yet: collections as scripts, playing your own drafts, an image
-  of the Town Square.
+The rules that break things when forgotten:
+
+- **`assets/grimoire-logic.js` is Town Square's rules, ported and GPL-3.0.**
+  A test runs the original beside it. A rule changes only with the owner's
+  say-so and is listed under DIFFERENCES in its header; new features go in
+  grimoire.js.
+- **Help suggests, the Storyteller decides** (`assets/grimoire-help.js`):
+  nothing is blocked, removed or done without a tap.
+- **The Town Square view never shows anything private**, and undo keeps the
+  view showing.
+- **The data is the wiki's**, through the calls a script page makes
+  (`nightItems`, `scriptJinxes`), never Town Square's own roster.
+- **Builder scripts are read through `BotcData.toolSession()`**, and the game
+  keeps its own copy of one.
+- The game is in this browser only (`botc_grimoire`, plus `_shelf`,
+  `_stamps`); a game file carries it elsewhere.
+- Drawn by `morph()`, matched on `data-key`: never `innerHTML` over the board,
+  or nothing glides.
+- What a character or script says about itself here: `grimPick` on a character
+  ("On the Grimoire" in Advanced Options, `Render.grimPickValue()`), `grimoire`
+  on a script (publish-script's panel, cleaned in `sanitizeScriptFields()`).
+  Typed values only, never CSS.
+- Its shaded buttons and slightly rounded boxes are the owner's choice, the
+  one exception to the square, flat rule. Colours are `--gm-*`, marked
+  `/*keep*/`, the same in both themes.
+- Art under `assets/grimoire/` is cached for a year: a changed picture takes a
+  new `-v2` name.
 
 ## Icon Forge (`/iconforge`)
 
@@ -4374,7 +4315,12 @@ uploaded — except for the one opt-in save described below.
   project and do **not** apply to this repo.
 - **The page owns the UI.** `iconforge.html` carries the markup and all
   page-local CSS (sliders, switches, segmented pickers and the preview stage,
-  all rebuilt in wiki furniture). Every control declares
+  all rebuilt in wiki furniture). It sits in the Script Builder's frame
+  (`.sbx-*`): the settings are the side panel, one card per group, Open
+  artwork / size / Download PNG are the bar, and the icon is a square as
+  large as the main column and the screen allow. On a phone the settings
+  open as a sheet over the lower half and the icon is pinned above it
+  (`html.if-split`, toggled by `side()` in app.js), as on Fancy Scripts. Every control declares
   `data-opt="<option name>"` and `assets/iconforge/app.js` binds them
   generically — state is the truth, the DOM is a view of it, so a new knob is
   one markup block plus (if it needs one) a formatter in `FORMAT`.
@@ -4659,6 +4605,47 @@ required but a shout-out is appreciated, and no commercial use.
   fills "Icon by" unless the page credits somebody else; it asks before
   replacing an icon. `?icon={id}` opens one icon. Not
   built: a Token Tool hand-off (an icon reaches it through its character).
+
+## Fancy Scripts (`/fancyscripts`)
+
+Script JSON in, official-style print pages out: the parchment script sheet
+(always one page), First Night and Other Nights, a jinx and Bootlegger rules
+page, the damask back cover. Every element can be moved, sized, turned, faded,
+hidden or replaced. Exports a JPEG, PNGs or one PDF. Client-side except two
+routes: `/api/fancy-design` (a design saved with its script or collection) and
+`/api/my-designs` (25 designs an account). **The layouts, the calibration and
+every hard-won detail are in `migration/fancyscripts-guide.md`: read the part
+you are about to change.** Self-tests: `node migration/fancyscripts-test.mjs`
+(the engine), `node migration/fancyscripts-browser-test.mjs` (the page).
+
+In `assets/fancyscripts/`: `script.js` is the engine and the option model, pure,
+no DOM; `sheet.js`, `night.js`, `columns.js`, `appview.js` and `back.js` draw;
+`elements.js` is what they share; `drag.js` is the one pointer layer;
+`pixel*.js` + `jobs.js` recolour in a worker; `app.js` boots the page, whose parts
+(`state`, `page`, `cards`, `panels`, `select`, `sync`, `export`…) are listed in
+the guide.
+
+The rules that break things when forgotten:
+
+- **A new setting is a new default** (`DEFAULT_OPTIONS`); loading, undo,
+  autosave and the design file all go through `normalizeOptions()`.
+- **The numbers in `SHEET` are measured, not taste.** Change one at a time
+  against a known render.
+- **Renderers style themselves inline**: the element is what the export
+  captures, and page CSS does not survive it.
+- **An export draws copies of shared canvases and the original icons**; the
+  preview draws 192px twins. Never move a cached canvas into an export.
+- **Every font a style measures with is warmed at boot**, or text is measured
+  in the fallback and wraps wrong. Do not swap in the repo's similar fonts.
+- Changed art gets a new filename: `art/*` is cached for a year.
+- Off-site images go through the resizing proxy, or the canvas is tainted;
+  every capture passes `includeQueryParams: true`.
+- iPhones refuse a canvas over about 16.7 million pixels with a blank image,
+  so the print scale is capped there.
+- A colour is recoloured per pixel in HSL, never with `hue-rotate`.
+- **A design that lost its uploads to the browser's storage limit is marked
+  and never saved over a complete one.**
+- Official jinxes come from `assets/official-jinxes.json`, the site's list.
 
 ## Creator marks (a creator's own symbol)
 
@@ -5041,7 +5028,8 @@ somebody over their objection. Three rules:
   opt-out would only work on pages no collection happened to cover.
 - **It is the OWNER's field**, so `/api/character` treats it exactly as it
   treats `curata`: set from the form only for `perm === 'owner'`, carried
-  forward from the stored row for a public, approved or suggested edit.
+  forward from the stored row for a public, approved or suggested edit. A
+  script or collection has no such control, so its save drops the field.
 - The grant is still stored, so an admin's decision is not lost — and
   `/api/admin/curata` and the dashboard's page list both report the opt-out,
   or an admin who granted the mark and saw nothing change would just re-grant
@@ -5448,8 +5436,8 @@ open. Two-factor login is not built yet.
   and the comments and history of wiki pages about to go. Not DMs: admins
   only read reported conversations. Then every page loses its owner; without
   `keepPages`, characters/scripts/collections are soft-deleted, wiki pages
-  removed, and comments `removed` (replies `hidden`). Favorites, mark,
-  blocks and alias rows go, the handle stays parked, `activity_log.user_id`
+  removed, and comments `removed` (replies `hidden`). Favorites, saved
+  scripts (`script_library`, in the backup), Fancy Scripts designs, mark, blocks and alias rows go, the handle stays parked, `activity_log.user_id`
   is nulled (a foreign key D1 enforces), and the users row is deleted. Ids
   are AUTOINCREMENT, so none is reused.
 - **Restoring**: Dashboard -> Content -> "Deleted accounts".
@@ -5561,6 +5549,8 @@ seeded with whole collections whose characters all arrived unowned.
   because the silent catch above is what hid that bug for as long as it lived:
   a chunk that cannot be written is now counted, logged and reported instead of
   reading as a clean success.
+- **The creator page's "Link" box is the other door**, and claims by CREDIT
+  rather than by roster (`claimCreditedPages()`; see "Creator identity").
 
 ## Frontend conventions
 
@@ -5608,6 +5598,35 @@ seeded with whole collections whose characters all arrived unowned.
   theme takes a `/*keep*/` mark. A bare one is right in light mode and
   usually unreadable in dark, and a test fails on it.
 - Grid/list `<img>` tags get `loading="lazy" decoding="async"`.
+- **Interface text is short and plain.** A hint, a toast, a tooltip or a
+  panel intro says what the control does in one or two short sentences and
+  stops. No em or en dashes anywhere a reader sees them (a full stop, a comma
+  or a colon instead), no explaining why the site is built the way it is, no
+  "polished", "the works", "in one go" or the like. The owner asked for this
+  in so many words on the Script Builder and Fancy Scripts, and it holds for
+  every tool. `python3 migration/ui-strings.py <file>` lists the strings that
+  break it; the page `<title>` separator ("Page — BOTC HomeBrew Wiki") is the
+  one dash left, because forty pages share it.
+- **Interface marks are SVG, never emoji.** An emoji is painted by the
+  reader's font in that font's colours and takes no theme at all; both icon
+  sets below draw in `currentColor`, so an icon is the colour of the text
+  around it on every background the wiki has.
+  - **`.ico ico-{name}` in styles.css** is the site-wide set: an empty
+    `<span class="ico ico-download" aria-hidden="true"></span>`, painted as a
+    mask like the Curata wreath. It needs no script, so it is what markup
+    outside the Script Builder uses, the Worker's renderers included.
+  - **`assets/ui-icons.js`** is the Script Builder's set (it has marks the CSS
+    set lacks: menu, save, plus, up, down, clipboard and more). Static markup
+    writes `<i class="sbi-i" data-icon="download"></i>` and
+    `UIIcons.paint()` fills it; generated markup asks
+    `UIIcons.svg('download')`. It is loaded by `script.html` and
+    `publish-script.html`, and `night-order-editor.js` asks for its up/down
+    arrows through `window.UIIcons ? … : '&#…;'`, so a page without it keeps
+    the old glyph rather than a hole.
+  This is about the furniture only. The creator symbols in `creators.js` and
+  the credit marks inside character names are content (gotcha 7), and the
+  plain text dingbats elsewhere (`&#10003;` on a save, `&#10007;` on a
+  failure) are glyphs in the site's own ink, not emoji.
 - **Never rewrite page markup on every keystroke in a text box.** Chrome
   ends the box's undo step whenever script replaces nodes in the document
   (`textContent`, `innerHTML`, even with the same text), so Ctrl+Z undid
@@ -5628,10 +5647,11 @@ seeded with whole collections whose characters all arrived unowned.
   `anywhere`, not `break-word` — several are flex/grid items and only
   `anywhere` shrinks their min-content width so the container stops being
   stretched.
-- **A script or collection tile's banner is `header || logo`, then the
-  fallback.** That order matches what the `/s/` and `/collection/` pages
+- **A script or collection tile's banner is `header || logo`, then (scripts)
+  `PageRender.sheetBanner()`, then the fallback.** (`/scripts` has its own tile,
+  image first: script-filters.js.) That order matches what the `/s/` and `/collection/` pages
   themselves fall back through, and it is hand-copied into all of these:
-  `scripts.html`, `index.html` (twice — scripts strip and collections grid),
+  `index.html` (twice — scripts strip and collections grid),
   `all-collections.html`, `profile.html` (twice) and `assets/search-page.js`
   (`scriptTile` / `collectionTile`). Change one, change them all. The tiles used to read `header` only, so every page with a logo and no
   header — which is every Bloodstar import — drew the text banner on its card
@@ -6033,6 +6053,10 @@ Character cards use 192px `thumb/{file}.webp`. Missing or blank thumbnails
 keep their existing one-hour limit. Writing original art retires its thumb,
 and the browser uploader regenerates it. The homepage featured image loads
 lazily below the fold; secondary gallery images load on approach or interaction, respecting Save-Data.
+An official character has no `thumb/` twin: `thumbSrc()` draws the bundled
+painted WebP (`assets/fancyscripts/icons/{id}.webp`, ~13 KB, immutable, one
+per roles.json id) for an `off-` row instead of the app's ~24 KB CDN copy,
+so a card never leaves this origin for an icon.
 
 **The display copy.** What draws ONE icon large — the `/c/` emblem (every
 version but the printable token) and the homepage's Featured card — loads
@@ -6153,6 +6177,9 @@ legacy session its hint, and looks again). site.js sets `botcMePromise`
 from it; favorites.js asks it. On a back/forward-cache restore (`pageshow`
 with `persisted`) site.js repaints the account link if the hint changed,
 and favorites.js/card-actions.js re-read the saved lists.
+**A failed `/api/me` is "unknown", never "logged out"**: the Worker answers 503
+when it cannot read the account, and data.js keeps no failure. Tools opened
+then work under `:offline:` keys, joined to the account on the next good load.
 
 The character lists (`/all-characters`, `/team`, `/tag`, see the
 architecture notes) are cached the same way but by `worker/list-pages.js`
@@ -6253,6 +6280,23 @@ keeps `content-visibility: auto`.
   sandbox** in some sessions — if `botchomebrew.wiki` is unreachable, ask the
   user to verify on the live site after deploy instead of guessing.
 - D1 is SQLite, so local `sqlite3` is an accurate way to sanity-check SQL.
+- Two node self-tests cover the pure halves of the two big tools and run in
+  a second: `node migration/fancyscripts-test.mjs` (the Fancy Scripts
+  engine) and `node migration/script-builder-test.mjs` (the Script Builder's
+  shapes, fills, analysis, text formats and view normaliser). Run whichever
+  you touched.
+- Two more drive the pages in Chromium on made-up data, under half a minute
+  each: `fancyscripts-browser-test.mjs` and `tools-browser-test.mjs` (Script
+  Builder, Token Tool, Icon Forge), run with `NODE_PATH=$(npm root -g)`.
+- The static pages can be driven headlessly without the Worker:
+  `python3 -m http.server 8765` in the repo root serves them (`.html` has to
+  be spelled out — there is no clean-URL rewrite — and `?fields=` on
+  `characters.json` is ignored, so both feeds are the stale seed), and the
+  sandbox's Chromium runs under Playwright
+  (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`). Routes to `/api/*` have
+  to be stubbed; official icons come from release.botc.app and can be
+  aborted. That is how the builder and Fancy Scripts were verified on a
+  desktop and a 390px phone viewport.
 - `node migration/qr-selftest.js` checks `assets/qr.js` end to end: it
   decodes the encoder's own output with a decoder written from the standard
   (format bits, mask, zig-zag, Reed-Solomon syndromes), so a bad table or a

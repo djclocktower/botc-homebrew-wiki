@@ -1340,6 +1340,7 @@
           setStatus('err','You are not logged in. <a href="login?next=create">Log in or create an account</a> to publish your character.');
           var pb = document.getElementById('publish'); if(pb) pb.disabled = true;
           var db = document.getElementById('save-draft'); if(db) db.disabled = true;
+          return;
         }
       }).catch(function(){});
 
@@ -1660,5 +1661,6 @@
   <script src="assets/tag-suggest.js"></script>
   <script src="assets/rules-gate.js"></script>
   <script src="assets/site.js"></script>
+  <script src="assets/range-type.js" defer></script>
 </body>
 </html>

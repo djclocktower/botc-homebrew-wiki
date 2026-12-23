@@ -111,6 +111,28 @@
   padding: 4px 10px; background: var(--bg-fffdf8); color: var(--fg-5b4632);
   transition: background .15s, color .15s, border-color .15s;
 }
+/* script tags and script images (publish-script.html) */
+.st-picker { display: grid; gap: 7px; }
+.st-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.st-group > span { flex: 0 0 84px; font: 600 .74rem 'Roboto', sans-serif; color: var(--fg-726348); }
+.st-group .tag-pick-btn:disabled { opacity: .45; cursor: default; }
+@media (max-width: 640px) { .st-group > span { flex-basis: 100%; } }
+.si [hidden] { display: none; }
+.si-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.si-list:not(:empty) { margin-bottom: 10px; }
+.si-item { margin: 0; width: 132px; display: flex; flex-direction: column; gap: 4px; }
+.si-item img { display: block; width: 100%; height: 176px; box-sizing: border-box; object-fit: contain; background: var(--bg-fffdf8); border: 1px solid var(--parch-frame); }
+.si-first img { border: 2px solid var(--maroon-bd); }
+.si-item figcaption { display: flex; justify-content: space-between; font: 400 .76rem 'Roboto', sans-serif; }
+.si-item button { padding: 2px 0; border: 0; background: none; cursor: pointer; font: inherit; color: var(--good-name); text-decoration: underline; }
+.si-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.si-acts > .sb-btn { margin: 0; padding: 9px 16px; box-sizing: border-box; font-size: .92rem; line-height: 1.2; text-decoration: none; }
+.si-up { position: relative; overflow: hidden; }
+.si-up input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.si-note { margin: 8px 0 0; }
+.si-note:empty { display: none; }
+.si-note[data-err] { color: var(--evil); }
+
 .tag-pick-btn:hover { background: var(--bg-ece3d2); border-color: var(--bd-b09070); }
 .tag-pick-btn.selected { background: var(--maroon-bg); color: var(--fg-f3ead4); border-color: var(--maroon-bd); }
 /* Ticked by "Suggest tags" (tag-suggest.js) and not touched since: a dashed
@@ -655,3 +677,8 @@ html.textedit-on .te-live-editing {
 .jx-move .btn { padding: 2px 8px; line-height: 1; font-size: .7rem; }
 #jinxes .jinx-row:first-child .jx-up,
 #jinxes .jinx-row:last-child .jx-down { opacity: .3; pointer-events: none; }
+
+/* The icons on night and jinx rows (night-order-editor.js, jinx-editor.js). */
+.no-ico { width: 28px; height: 28px; object-fit: contain; flex: none; margin-right: 4px; }
+.sjx-icons { display: flex; flex: none; gap: 2px; margin-right: 8px; align-self: center; }
+.sjx-icons img { width: 26px; height: 26px; object-fit: contain; }

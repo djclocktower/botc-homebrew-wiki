@@ -53,7 +53,7 @@ run_worker_first = [
   "/assets/attachments/*",
   # The galleries' icon layers and textures (see GALLERIES), and the Fridge
   # Gallery's page, which the Worker draws from starlit.html.
-  "/assets/starlit/*", "/assets/fridge/*", "/fridge",
+  "/assets/starlit/*", "/assets/fridge/*", "/assets/sheets/*", "/fridge",
   # Badge pictures: uploaded ones in R2, the first set committed.
   "/assets/badges/*",
   # The wiki's rules, drawn into rules.html from the database.
@@ -64,6 +64,8 @@ run_worker_first = [
   "/assets/logo/*",
   "/assets/logo_skull.webp", "/assets/wiki-skull.webp", "/assets/headertext.png",
   "/assets/favicon.png", "/assets/logo_skull_icon.png", "/assets/logo_skull.png",
+  # Logos and backgrounds uploaded for a saved script (see LIBRARY_PREFIX).
+  "/assets/library/*",
   # The Krita web port test page, served from R2 (see serveKrita).
   "/krita", "/krita/*"
 ]

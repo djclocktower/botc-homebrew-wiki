@@ -16,10 +16,14 @@
  * all go through that one function. Nothing here is written back to the
  * characters, so another script keeps whatever they say.
  *
- *   JinxEditor.mount(container, {getEntries, getEdits, setEdits})
+ *   JinxEditor.mount(container, {getEntries, getEdits, setEdits,
+ *                                getView, artOf})
+ *
+ * getView() may answer {icons}: whether a row shows the pair's icons
+ * (default no; artOf(c) gives the src). The publish page passes neither.
  *
  * Returns {render}; the host calls render() when the roster changes.
- * Browser only. Styles are .sjx-* in styles.css (.jx-* belongs to the jinx
+ * Browser only. Styles are .sjx-* in editor.css (.jx-* belongs to the jinx
  * picker, assets/jinx-picker.js).
  */
 (function (global) {
@@ -43,12 +47,33 @@
         add: Array.isArray(e.add) ? e.add.slice() : []
       };
     }
-    function save(e) {
+    /* Rows are drawn again on every change, so the button that was pressed is
+       gone: the focus goes to the one now in its place. */
+    function save(e, sel, at) {
       var out = {};
       if (e.off.length) out.off = e.off;
       if (e.add.length) out.add = e.add;
+      if (!sel) { form = null; keep = false; }   // the jinx in the form was added
       setEdits(out.off || out.add ? out : null);
       render();
+      var btns = sel ? container.querySelectorAll(sel) : [];
+      var to = btns.length ? btns[Math.min(at, btns.length - 1)] : container.querySelector(sel ? '.sjx-btn' : '#sjx-a');
+      if (to) to.focus();
+    }
+    function indexIn(sel, el) { return [].slice.call(container.querySelectorAll(sel)).indexOf(el); }
+    /* A jinx half written in the form outlives the redraw that a change
+       elsewhere on the script brings. */
+    var form = null, keep = true;
+    function readForm() {
+      var a = container.querySelector('#sjx-a');
+      if (a) form = { a: a.value, b: container.querySelector('#sjx-b').value, text: container.querySelector('#sjx-text').value };
+    }
+    function writeForm() {
+      if (!form || !container.querySelector('#sjx-a')) return;
+      container.querySelector('#sjx-a').value = form.a;
+      container.querySelector('#sjx-b').value = form.b;
+      [].forEach.call(container.querySelectorAll('.sjx-sel'), function (s) { if (s.selectedIndex < 0) s.value = ''; });
+      container.querySelector('#sjx-text').value = form.text;
     }
     function key(a, b) {
       return global.PageRender && global.PageRender.jinxKey
@@ -60,14 +85,24 @@
     }
 
     function render() {
+      if (keep) readForm();
+      keep = true;
       var entries = getEntries();
       var jinxes = list();
       var e = edits();
+      var v = (opts.getView && opts.getView()) || {};
+      var icons = !!v.icons && typeof opts.artOf === 'function';
+      function pair(a, b) {
+        if (!icons) return '';
+        return '<span class="sjx-icons">' +
+          '<img loading="lazy" decoding="async" src="' + esc(opts.artOf(a)) + '" alt="" onerror="this.style.visibility=\'hidden\'">' +
+          '<img loading="lazy" decoding="async" src="' + esc(opts.artOf(b)) + '" alt="" onerror="this.style.visibility=\'hidden\'"></span>';
+      }
       // Inherited jinxes this script has switched off, listed so they can be
       // switched back on. A pair whose characters have both left the
       // roster is not shown (and is left in the data: it applies again if
       // they come back).
-      var bySlug = {};
+      var bySlug = Object.create(null);   // keyed by slug: 'constructor' is one
       entries.forEach(function (c) { bySlug[c.slug] = c; });
       var offRows = e.off.map(function (k) {
         var parts = String(k).split('|');
@@ -86,7 +121,7 @@
       } else {
         jinxes.forEach(function (j) {
           var k = key(j.a.slug, j.b.slug);
-          html += '<div class="sjx-row" data-key="' + esc(k) + '">' +
+          html += '<div class="sjx-row" data-key="' + esc(k) + '">' + pair(j.a, j.b) +
             '<div class="sjx-text">' +
               '<span class="sjx-pair">' + esc(j.a.name) + ' <span class="ico ico-swap" aria-hidden="true"></span> ' + esc(j.b.name) +
                 (j.custom ? ' <span class="sjx-own">this script</span>' : '') + '</span>' +
@@ -128,6 +163,7 @@
         '<p class="sjx-note" id="sjx-note"></p>' +
       '</div>';
       container.innerHTML = html;
+      writeForm();
     }
 
     container.addEventListener('click', function (ev) {
@@ -143,14 +179,14 @@
           // else, and listed below so it can be put back.
           e.off.push(k);
         }
-        save(e);
+        save(e, '.sjx-remove', indexIn('.sjx-remove', rm));
         return;
       }
       var back = ev.target.closest && ev.target.closest('.sjx-restore');
       if (back) {
         var bk = back.getAttribute('data-key');
         e.off = e.off.filter(function (x) { return x !== bk; });
-        save(e);
+        save(e, '.sjx-restore', indexIn('.sjx-restore', back));
         return;
       }
       if (ev.target.closest && ev.target.closest('#sjx-add')) {

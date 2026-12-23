@@ -95,9 +95,10 @@ async function tokenTool({ chars, search = '', feeds = {}, set = [] }) {
     allChars.forEach(function (c) { charBySlug[c.slug] = c; });
     function esc(s) { return String(s == null ? '' : s); }
     function showMsg(kind, text) { messages.push(text); }
-    function saveExt() {}
+    function saveExt() {} function saveOvr() {} function resetCounts() {}
+    var ovrBySlug = {}, session = { key: function (k) { return k; } };
     ${slice('  function needOk(', '  /* ---- data load')}
-    ${slice('  function norm(x)', '  /* ---- LEFT SIDEBAR')}
+    ${slice('  function norm(x)', '  /* ---- the character panel')}
     ${slice('  function normTeam(t)', '  function parseScriptJson(')}
     ${slice('  function parseScriptJson(', '\n  }\n')}
     }
@@ -112,7 +113,7 @@ test('Print Tokens: a script brings its official characters, and names what is m
     chars: [wiki('alpha', 'Alpha')], search: '?script=mix', set: ['alpha'],
     feeds: { 'scripts.json': [{ slug: 'mix', characters: ['alpha', 'off-imp', 'off-monk', 'gone-one'] }] }
   });
-  await vm.runInContext('ingestUrl()', box);
+  await vm.runInContext('ingestUrl(session)', box);
   assert.deepEqual(plain(vm.runInContext('setSlugs', box)), ['alpha', 'off-imp', 'off-monk']);
   assert.match(box.messages.join(' '), /gone-one/);
 });
@@ -121,11 +122,11 @@ test('Print Tokens: a collection is its members, and a failed load keeps the set
   const chars = [wiki('alpha', 'Alpha', { appearsIn: 'Handmade' }), wiki('beta', 'Beta'), wiki('gamma', 'Gamma', { appearsIn: 'Handmade' })];
   const collections = [{ id: 'handmade', slug: 'Handmade', displayName: 'Handmade', match: ['handmade'], include: ['beta'], exclude: ['gamma'] }];
   const good = await tokenTool({ chars, search: '?collection=handmade', set: ['gamma'], feeds: { 'collections.json': collections } });
-  await vm.runInContext('ingestUrl()', good);
+  await vm.runInContext('ingestUrl(session)', good);
   assert.deepEqual(plain(vm.runInContext('setSlugs', good)).sort(), ['alpha', 'beta']);
 
   const bad = await tokenTool({ chars, search: '?collection=handmade', set: ['gamma'] });
-  await vm.runInContext('ingestUrl()', bad);
+  await vm.runInContext('ingestUrl(session)', bad);
   assert.deepEqual(plain(vm.runInContext('setSlugs', bad)), ['gamma']);
   assert.match(bad.messages.join(' '), /left as it was/);
 });

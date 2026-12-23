@@ -214,6 +214,10 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
         <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
       </div>
+      <div class="sb-fld">
+        <label id="sb-tags-label">Tags <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(up to 8; the outlined ones fit your characters)</span></label>
+        <div id="sb-tags" role="group" aria-labelledby="sb-tags-label"></div>
+      </div>
       <div class="sb-fld-row">
         <div class="sb-fld">
           <label for="sb-st-complexity">Storyteller complexity <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
@@ -267,6 +271,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <div id="sb-header-note" class="sub" style="margin-top:6px"></div>
         <button type="button" class="th-clear" id="sb-header-remove" style="display:none;margin-top:6px">Remove header</button>
       </div>
+    </div>
+
+    <div class="sb-details" id="sb-image-sec">
+      <h2>Script Image</h2>
+      <div id="sb-image"></div>
     </div>
 
     <!-- Optional wiki-page text sections (official-wiki style) -->
@@ -351,7 +360,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
 
     <!-- Bootlegger rules (_meta.bootlegger): on the page and in the app -->
     <details class="sb-details" id="sb-boot-sec">
-      <summary>Bootlegger Rules <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. House rules for this script, shown on your script page and in the official app.</span></summary>
+      <summary>Bootlegger Rules <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">Optional. Rules for this script, shown on your script page and in the official app.</span></summary>
       <div class="sb-details-body">
         <div class="sb-fld">
           <div id="sb-boot-list"></div>
@@ -384,6 +393,15 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label class="sb-check" style="display:block;margin-top:4px">
           <input type="checkbox" id="sb-creatormarks"> Creator marks on character names <span class="sub" style="display:block;margin-left:24px">Each homebrew character's name carries its creator's mark, on your script page and in the exported JSON (so the official script tool prints it).</span>
         </label>
+      </div>
+    </details>
+
+    <!-- How this script writes the `id` on each character in its JSON -->
+    <details class="sb-details" id="sb-ids-sec">
+      <summary>Character IDs <span class="sb-sum-arrow">&#9662;</span><span class="sb-sum-sub">How each character is named in the JSON, so two characters of the same name never collide.</span></summary>
+      <div class="sb-details-body">
+        <p class="sub" style="margin-top:0">Script tools tell characters apart by their <code>id</code>. Many names on this wiki belong to more than one page (there are four Wardens and two Changelings), so an id carries the creator and the set as well as the name. Change this only if a tool you use needs something else.</p>
+        <div id="sb-ids-body"></div>
       </div>
     </details>
 
@@ -527,6 +545,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/render.js"></script>
   <script src="assets/render-page.js"></script>
   <script src="assets/official-roles.js"></script>
+  <script src="assets/official-tags.js"></script>
+  <script src="assets/script-tags.js"></script>
+  <script src="assets/script-image.js"></script>
   <script src="assets/night-order-editor.js"></script>
   <script src="assets/jinx-editor.js"></script>
   <script src="assets/render-wiki.js"></script>
@@ -537,10 +558,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/wiki-editor.js"></script>
   <script src="assets/page-preview.js"></script>
   <script src="assets/approved-editors.js"></script>
+  <script src="assets/export-ids-editor.js"></script>
   <script>
-  (function () {
-    var STORAGE_KEY = 'botc_script';
-    var META_KEY = 'botc_script_meta';
+  window.BotcData.toolSession().then(function (session) {
+    var STORAGE_KEY = session.key('botc_script');
+    var META_KEY = session.key('botc_script_meta');
     var TEAMS = [['townsfolk','Townsfolk'],['outsider','Outsider'],['minion','Minion'],['demon','Demon'],['traveller','Traveller'],['fabled','Fabled'],['loric','Loric'],['other','Other']];
     var bySlug = Object.create(null);
     var EDIT_SLUG = null;          // set when editing an existing (published or draft) script
@@ -591,10 +613,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
        because this page edits a copy in localStorage that can outlive the
        tab. The script save does not answer with the new stamp, so it is
        read back after each save. */
+    var savedRow = null;   // the page as the last read found it
     function readStamp(slug){
       return fetch('/api/page?type=script&slug=' + encodeURIComponent(slug), { credentials: 'same-origin' })
         .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(res){ return (res && res.updatedAt) || null; })
+        .then(function(res){ savedRow = (res && res.data) || null; return (res && res.updatedAt) || null; })
         .catch(function(){ return null; });
     }
 
@@ -801,6 +824,28 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if ($('sb-hidetitle').checked) m.hideTitle = true; else delete m.hideTitle;
       setMeta(m);
     });
+
+    /* ── how this script names characters in its JSON ──
+       One widget, shared with publish-collection.html, so the two page types
+       cannot store the same setting differently. The sample it shows is a
+       character off THIS roster qualified by THIS script, which is the only
+       way a mode name means anything. */
+    var idsUI = window.ExportIdsEditor ? window.ExportIdsEditor.mount($('sb-ids-body'), {
+      getRoster: function () { return orderedRoster().chars; },
+      getSample: function(){
+        var r = orderedRoster().chars || [];
+        for (var i = 0; i < r.length; i++) if (r[i] && !r[i].official) return r[i];
+        return null;
+      },
+      // The address is frozen and the name is not, so ids follow the slug —
+      // matching buildPageExport, which reads the same field.
+      getSet: function(){ return EDIT_SLUG || getMeta().editSlug || slugify($('sb-name').value || ''); },
+      onChange: function(v){
+        var m = getMeta();
+        if (v) m.exportIds = v; else delete m.exportIds;
+        setMeta(m);
+      }
+    }) : null;
     /* "This credit isn't mine" persists like every other setting on this
        page: the meta in localStorage is what survives a reload before the
        script has been saved, and primeFields reads it back. */
@@ -884,6 +929,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       // redrawn here rather than at every call site that changes one.
       renderNightPanel();
       if (jinxUI) jinxUI.render();
+      // The id sample is drawn from this roster, so it follows it.
+      if (idsUI) idsUI.refresh();
       if (!chars.length){
         body.innerHTML = '<p class="pub-empty">Your script is empty. <a href="script">Add characters in the Script Builder →</a></p>';
         return;
@@ -956,7 +1003,22 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         var m = getMeta();
         m[TEXT_FIELDS[id]] = el.value;
         setMeta(m);
+        // A script not yet published has no address, so its ids are qualified
+        // by the slug its name will become — which moves as the name is typed.
+        if (id === 'sb-name' && idsUI && !EDIT_SLUG) idsUI.refresh();
       });
+    });
+
+    // ── Tags, and the images shown for the script (script-tags.js, script-image.js) ──
+    var tagsUI = window.ScriptTags.mountPicker($('sb-tags'), {
+      entries: function(){ return orderedRoster().chars.map(function(c){
+        return c.official ? { tags: window.OFFICIAL_TAGS[String(c.slug).slice(4)] || '' } : c;
+      }); },
+      onChange: function(){ var m = getMeta(); m.tags = tagsUI.get(); setMeta(m); if (live) live.refresh(); }
+    });
+    var imageUI = window.ScriptImage.mount($('sb-image'), {
+      slug: function(){ return EDIT_SLUG || ''; },
+      onChange: function(){ if (live) live.refresh(); }
     });
 
     // ── Custom boxes (shared widget — wiki-editor.js). Stored in the script's
@@ -1019,7 +1081,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           synopsis: $('sb-synopsis').value.trim(), gameplay: $('sb-gameplay').value.trim(),
           strategyGood: $('sb-strat-good').value.trim(), strategyEvil: $('sb-strat-evil').value.trim(),
           nightOrder: gatherNightOrder(), jinxEdits: getJinxEdits(), bootlegger: gatherBoot(),
-          bootleggerAt: $('sb-boot-at').value,
+          bootleggerAt: $('sb-boot-at').value, tags: tagsUI.get(), sheets: imageUI.get(),
           customJson: $('sb-customjson').value.trim()
         };
         var all = Object.keys(bySlug).map(function(k){ return bySlug[k]; });
@@ -1048,6 +1110,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (m.version)     $('sb-version').value = m.version;
       if (m.stComplexity != null && m.stComplexity !== '') $('sb-st-complexity').value = String(m.stComplexity);
       if (m.playerComplexity != null && m.playerComplexity !== '') $('sb-player-complexity').value = String(m.playerComplexity);
+      tagsUI.set(m.tags || []);
       if (m.synopsis)    $('sb-synopsis').value = m.synopsis;
       if (m.gameplay)    $('sb-gameplay').value = m.gameplay;
       if (m.strategyGood) $('sb-strat-good').value = m.strategyGood;
@@ -1080,7 +1143,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (editorsUI) editorsUI.set(m.editors || []);
       syncEditorsBox();
       if (m.publicEdit) $('sb-open-sec').open = true;
-      if (m.almanac || m.hideTitle || m.creatorMarks) $('sb-app-sec').open = true;
+      if ((m.bootlegger || []).length || m.almanac || m.hideTitle || m.creatorMarks) $('sb-app-sec').open = true;
+      if (idsUI) { idsUI.set(m.exportIds || {}); if (m.exportIds) $('sb-ids-sec').open = true; }
       if (m.header){
         existingHeader = m.header;
         var pv = $('sb-header-prev'); pv.src = PageRender.imgSrc('', m.header); pv.style.display = 'block';
@@ -1272,6 +1336,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           characters: chars.slice(), status: saveStatus,
           tagline: $('sb-tagline').value.trim(),
           version: $('sb-version').value.trim(),
+          tags: tagsUI.get(),
           stComplexity: $('sb-st-complexity').value,
           playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(),
@@ -1290,6 +1355,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           almanac: $('sb-almanac').value.trim(),
           customJson: $('sb-customjson').value.trim(),
           hideTitle: !!$('sb-hidetitle').checked,
+          exportIds: idsUI ? idsUI.get() : null,
           grimoire: gatherGrim(),
           creatorMarks: !!$('sb-creatormarks').checked,
           creditUnlinked: !!$('sb-credit-unlinked').checked,
@@ -1335,6 +1401,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           cuField.set(saved.customUrl || '');
         }
         if (!typedOn) markSaved();
+        // The page's own image follows what was saved, unless the owner took
+        // it off or only keeps pictures of their own.
+        if (savedRow) {
+          imageUI.set(savedRow.sheets);
+          if (window.PageRender.sheetsStale(savedRow)) imageUI.auto();
+        }
         var url = SITE_ROOT + 's/' + encodeURIComponent((saved && saved.customUrl) || slug);
         // The name was already spoken for, so this page took the next free
         // address. Say so: silently landing somewhere else would read as the
@@ -1501,6 +1573,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       // creator's answer, and the Worker pins it from the stored row whatever
       // a guest posts.
       hideCreditTick();
+      if (mode !== 'approved' && mode !== 'all') $('sb-image-sec').style.display = 'none';
       if (mode === 'approved'){
         // An editor the creator named. The text is theirs to change and it
         // saves straight to the script; what stays with the creator is
@@ -1548,10 +1621,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           currentStatus = res.status || 'published';
           draftedNotice(entry);
           setScript((entry.characters || []).slice());
+          imageUI.set(entry.sheets);
           var m = {
             name: entry.name||'', author: entry.author||'', description: entry.description||'',
             header: entry.header||'', logo: entry.logo||'', editSlug: slug,
-            tagline: entry.tagline||'', version: entry.version||'',
+            tags: entry.tags || [], tagline: entry.tagline||'', version: entry.version||'',
             stComplexity: entry.stComplexity != null ? String(entry.stComplexity) : '',
             playerComplexity: entry.playerComplexity != null ? String(entry.playerComplexity) : '',
             synopsis: entry.synopsis||'', gameplay: entry.gameplay||'',
@@ -1564,6 +1638,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
             almanac: entry.almanac || '',
             customJson: entry.customJson || '',
             hideTitle: !!entry.hideTitle,
+            exportIds: entry.exportIds || null,
             grimoire: entry.grimoire || null,
             creatorMarks: !!entry.creatorMarks,
             creditUnlinked: !!entry.creditUnlinked,
@@ -1576,6 +1651,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           if (!m.updatedAt) delete m.updatedAt;
           if (!m.nightOrder) delete m.nightOrder;
           if (!m.jinxEdits) delete m.jinxEdits;
+          if (!m.exportIds) delete m.exportIds;
           setMeta(m);
           markSaved();
           primeFields(m);
@@ -1614,6 +1690,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         .then(function(res){
           if (res){
             currentStatus = res.status || 'published';
+            imageUI.set(res.data && res.data.sheets);
+            // Opened here before scripts had tags: take the page's own.
+            if (!getMeta().tags && res.data && res.data.tags) { tagsUI.set(res.data.tags); var mt = getMeta(); mt.tags = tagsUI.get(); setMeta(mt); }
             applyEditMode(res.editMode || (res.canEdit === false ? '' : 'owner'),
                           res.isOwner !== false);
             updateButtons();
@@ -1655,9 +1734,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         $('pub-summary-body').innerHTML = '<p class="pub-empty">Could not load characters. <a href="script">Back to the Script Builder →</a></p>';
       });
     });
-  })();
+  });
   </script>
 
+  <script src="assets/ui-icons.js"></script>
   <script src="assets/site.js"></script>
+  <script src="assets/range-type.js" defer></script>
 </body>
 </html>

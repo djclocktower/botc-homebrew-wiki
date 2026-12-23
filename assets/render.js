@@ -504,13 +504,6 @@
       .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 50);
   }
 
-  /* The id a character carries in exported JSON: its own jsonId, else its
-     name folded to a-z0-9, else (a name with no such letters) its identity.
-     The one rule for the entry itself and for every jinx naming it. */
-  function exportIdOf(c) {
-    return c.jsonId || slugId(c.name) || slugId(c.slug);
-  }
-
   // Official character icon URLs (from assets/roles.json \u2014 the same source the
   // Token Tool uses for official art), keyed by slugId(id/name). When set, an
   // official character named in a jinx uses its official icon instead of the
@@ -839,6 +832,136 @@
     return out;
   }
 
+  /* ── the id a character exports under ────────────────────────
+     The official schema's `id` is how every tool tells two characters apart,
+     and it allows small letters and digits only, 50 at most. The default is
+     the page's identity with the hyphens taken out: `warden`, and
+     `wardenodyssey` for the second Warden on the wiki. An identity is unique
+     and never changes, so neither does the id, whatever the page is renamed
+     to or whoever comes to own it.
+
+     An OFFICIAL character keeps its official id, always. The credits Fabled
+     is built whole by buildCreditsFabled() and never comes through here.
+
+     `opts` is a script or collection's own say (sanitizeExportIds in
+     worker.js): `mode` below, `prefix`, `suffix`, and `set`, the page the
+     export is for. `opts.ids` (rosterIds) settles clashes within one file. */
+  var EXPORT_ID_MAX = 50;
+  var EXPORT_ID_MODES = [
+    { key: 'short',   label: 'Short' },
+    { key: 'creator', label: 'Name + creator' },
+    { key: 'set',     label: 'Name + set' },
+    { key: 'full',    label: 'Name + creator + set' },
+    { key: 'name',    label: 'Name only, or the id it was imported with' }
+  ];
+  function idSegment(s) {
+    return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  }
+  // Text with no Latin letters still needs an id, and the same one every time.
+  function textId(s) {
+    s = String(s || '');
+    if (!s) return '';
+    for (var h = 5381, i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return 'u' + h.toString(36);
+  }
+  /* The set a character is filed under. */
+  function characterSet(c) {
+    if (!c) return '';
+    var seg = String(c.page || '').replace(/^\//, '').split('/');
+    if (seg.length >= 3 && seg[0] === 'c' && seg[1]) return seg[1];
+    var ap = c.appearsIn;
+    if (Array.isArray(ap)) ap = ap[0];
+    if (ap) return String(ap);
+    var af = c.appearsInFrom;
+    if (Array.isArray(af) && af.length && af[0]) return String(af[0].name || af[0].id || '');
+    return '';
+  }
+  // The first name on the credit, never the account: a page can change hands.
+  function exportCreator(c) {
+    var names = c ? splitCreators(c.creator) : [];
+    return names.length ? stripCreatorMark(names[0], names[0]) : '';
+  }
+  /* An official character's id, whichever shape the entry carries it in:
+     official-roles.js writes both `id` and `jsonId`, and a roster slug is
+     `off-{id}`. */
+  function officialExportId(c) {
+    return idSegment(c.jsonId || c.id || String(c.slug || '').replace(/^off-/, '') || c.name);
+  }
+  function exportAffix(value) {
+    return typeof value === 'string' ? idSegment(value).slice(0, 20) : '';
+  }
+  function shortId(c) {
+    // A character made for one script has no page, and so no identity.
+    if (c.own) return idSegment(c.name);
+    // A page saved before it had a name carries `untitled-{random}` for good.
+    return idSegment(String(c.slug || '').replace(/^untitled-/, idSegment(c.name) || 'untitled'));
+  }
+  function exportId(c, opts) {
+    opts = opts || {};
+    if (!c) return '';
+    if (c.official) return officialExportId(c);
+    // Some exporters build an amended copy of the character.
+    if (opts.ids && opts.ids.has(c.slug || c)) return opts.ids.get(c.slug || c);
+    var mode = opts.mode || 'short';
+    var name = idSegment(c.name) || shortId(c), id = name;
+    if (mode === 'name') id = idSegment(c.jsonId) || name;
+    else if (mode === 'short') id = shortId(c) || name;
+    else {
+      var who = mode === 'set' ? '' : idSegment(exportCreator(c));
+      var set = mode === 'creator' ? '' : idSegment(opts.set === undefined ? characterSet(c) : opts.set);
+      id = name + who + (set === who ? '' : set);
+    }
+    id = id || textId(c.name || c.slug) || 'character';
+    var pre = exportAffix(opts.prefix), suf = exportAffix(opts.suffix);
+    return pre + id.slice(0, EXPORT_ID_MAX - pre.length - suf.length) + suf;
+  }
+  /* One file's ids, all different. Official ones and ids only one character
+     asked for are settled first; the rest go by identity, so moving a
+     character on the script changes nobody's id. */
+  function rosterIds(entries, opts) {
+    var ids = new Map(), used = new Set([CREDITS_FABLED_ID]);
+    var groups = new Map(), clashing = [];
+    (entries || []).forEach(function (c) {
+      var base = exportId(c, opts);
+      if (c.official) { ids.set(c.slug || c, base); used.add(base); return; }
+      if (!groups.has(base)) groups.set(base, []);
+      groups.get(base).push({ c: c, base: base });
+    });
+    groups.forEach(function (rows, base) {
+      if (rows.length === 1 && !used.has(base)) { ids.set(rows[0].c.slug || rows[0].c, base); used.add(base); }
+      else clashing = clashing.concat(rows);
+    });
+    clashing.sort(function (a, b) {
+      var x = String(a.c.slug || a.c.jsonId || ''), y = String(b.c.slug || b.c.jsonId || '');
+      return x < y ? -1 : x > y ? 1 : 0;
+    }).forEach(function (row) {
+      var id = exportId(row.c, { prefix: opts && opts.prefix, suffix: opts && opts.suffix });
+      for (var n = 2; used.has(id); n++) id = row.base.slice(0, EXPORT_ID_MAX - String(n).length) + n;
+      used.add(id);
+      ids.set(row.c.slug || row.c, id);
+    });
+    return ids;
+  }
+
+  /* The id a JINX writes for its target: the one that target exports under,
+     or the pair no longer meets in the file. `host` is the character whose
+     jinx this is (jinxLookupKeys uses its sets to settle a shared name). A
+     target the wiki cannot see keeps the id it was written with, in letters
+     the schema takes. */
+  function schemaJinxId(j, host, opts) {
+    if (!j) return '';
+    var hit = null;
+    if (j.slug) hit = wikiChar(normJinxId(j.slug));
+    else {
+      var off = jinxOfficialId(j);
+      if (off) return idSegment(off);
+      var keys = jinxLookupKeys(j, host);
+      for (var i = 0; i < keys.length && !hit; i++) hit = wikiChar(keys[i]);
+    }
+    if (hit) return exportId(hit, opts);
+    return (idSegment(j.slug) || idSegment(j.id) || idSegment(j.name) || textId(j.name || j.id)).slice(0, EXPORT_ID_MAX);
+  }
+
   /* ── Build official-schema JSON object from character data ── */
   /* The official schema is read by the app and by every script tool, neither
      of which renders markup — so the two fields that leave here and DO take
@@ -846,9 +969,10 @@
      taken back out. `ability` is escaped on the page as well, so it goes out
      exactly as it was typed. A page nobody has typed a mark into is
      byte-for-byte what it always was. */
-  function buildSchema(d) {
+  function buildSchema(d, opts) {
+    opts = opts || {};
     var o = {
-      id: exportIdOf(d),
+      id: exportId(d, opts),
       name: d.name || '',
       team: d.team === 'other' ? exportTeamOf(d) : (d.team || 'townsfolk'),
       ability: d.ability || ''
@@ -900,8 +1024,14 @@
     if (d.remindersGlobal && d.remindersGlobal.length) o.remindersGlobal = d.remindersGlobal;
     if (d.setup) o.setup = true;
     if (jinxList(d).length) {
+      // `opts.jinxId` is passed by a whole-set export, which knows the roster
+      // the jinx has to meet its target inside; on its own, a character page
+      // resolves the target through the wiki registries instead.
+      var jinxIdOf = typeof opts.jinxId === 'function'
+        ? opts.jinxId
+        : function (j) { return schemaJinxId(j, d, opts); };
       var jx = jinxList(d).map(function (j) {
-        return { id: jinxExportId(j, d), reason: plainText(j.text || j.reason || '') };
+        return { id: jinxIdOf(j), reason: plainText(j.text || j.reason || '') };
       }).filter(function (j) { return j.id; });
       if (jx.length) o.jinxes = jx;
     }
@@ -909,32 +1039,9 @@
     if (sp.length) o.special = sp;
     return o;
   }
-  /* The id a jinx's other character goes out under in the official JSON:
-     the id THAT character's own export carries (exportIdOf), or the app
-     has nothing to match the
-     two by. A target the jinx picker recorded is looked up by its slug, an
-     imported one keeps the id it was written with, and an older name-only
-     row is resolved the way the page draws it (resolveJinxTarget): official
-     first, then one of ours. With no registry loaded it falls back to the
-     id or the name, which is what it always exported. */
-  function jinxExportId(j, host) {
-    if (!j) return '';
-    if (j.slug) {
-      var pick = wikiChar(normJinxId(j.slug));
-      if (pick) return exportIdOf(pick);
-    }
-    if (j.id) return j.id;
-    var nm = j.name || '';
-    if (officialName(nm)) return slugId(nm);
-    var keys = jinxLookupKeys(j, host), hit = null;
-    for (var ki = 0; ki < keys.length && !hit; ki++) hit = wikiChar(keys[ki]);
-    if (hit) return exportIdOf(hit);
-    return slugId(nm);
-  }
-
-  function schemaJSON(d) {
+  function schemaJSON(d, opts) {
     var meta = { id: '_meta', name: '' };
-    return JSON.stringify([meta, buildSchema(d)], null, 2);
+    return JSON.stringify([meta, buildSchema(d, opts)], null, 2);
   }
 
   /* ── the botchomebrew.wiki credits Fabled ──
@@ -1060,7 +1167,17 @@
     if (jid && jid !== nm && jid !== normJinxId(c.slug)) push(jid);
 
     if (!nm) return out;
-    charSetKeys(c).forEach(function (k) { push(nm + k); });
+    var sets = charSetKeys(c);
+    sets.forEach(function (k) { push(nm + k); });
+    // The ids this character EXPORTS under (see exportId), so a script written
+    // by this wiki and imported back into it — through mass-upload.html, the
+    // Script Builder or /bloodstar — still finds the pages its jinxes name.
+    // Same rule as every key here: strictly extra, and only where free.
+    var who = normJinxId(exportCreator(c));
+    if (who) {
+      push(nm + who);
+      sets.forEach(function (k) { push(nm + who + k); });
+    }
     return out;
   }
 
@@ -1169,6 +1286,44 @@
       jinxQualKeys(it.c).forEach(function (k) { if (!byKey[k]) byKey[k] = it.v; });
     });
     return { byKey: byKey, byName: byName };
+  }
+
+  /* Where a jinx entry will land — for the tools that WRITE one rather than
+     draw it, which is both importers. Drawing a jinx can afford to just pick
+     the best candidate; an import is the moment somebody can still fix it, and
+     a jinx stored by a name three pages share is a coin toss nobody is told
+     about. So this answers with its working:
+
+       picked      the page it will resolve to, or null for none here
+       candidates  EVERY page of that name, so a caller can say who else it
+                   could have been
+       guessed     true when the pick was made on the bare name while more
+                   than one page answers to it — i.e. it came down to
+                   whichever was registered first
+
+     `guessed` is deliberately false when the id or the host's own set settled
+     it (see jinxLookupKeys): those are evidence, not a coin toss. */
+  function jinxTargetCheck(j, host, index) {
+    var out = { name: '', picked: null, candidates: [], guessed: false, official: false };
+    if (!j || !index) return out;
+    out.name = jinxDisplayName(j);
+    // The picker writes the target outright; there is nothing to guess.
+    if (j.slug) { out.picked = index.byKey[normJinxId(j.slug)] || null; return out; }
+    // An official character beats every page here (resolveJinxTarget step 2),
+    // so a jinx with one is settled however many pages share the name. This
+    // needs setOfficialNames() to have been called — without it every jinx
+    // with an official character looks homebrew, which is a warning on almost
+    // every import.
+    out.official = !!jinxOfficialId(j);
+    if (out.official) return out;
+    var keys = jinxLookupKeys(j, host), hit = '';
+    for (var i = 0; i < keys.length && !out.picked; i++) {
+      if (index.byKey[keys[i]]) { out.picked = index.byKey[keys[i]]; hit = keys[i]; }
+    }
+    var nameKey = normJinxId(out.name);
+    out.candidates = (nameKey && index.byName[nameKey]) || [];
+    out.guessed = out.candidates.length > 1 && hit === nameKey;
+    return out;
   }
 
   /* Who a jinx on a script's roster is with: the roster entry it lands on,
@@ -1705,6 +1860,12 @@
     window.SPECIAL_TYPES = SPECIAL_TYPES;
     window.SPECIAL_TIMES = SPECIAL_TIMES;
     window.slugId = slugId;
+    window.exportId = exportId;
+    window.exportAffix = exportAffix;
+    window.rosterIds = rosterIds;
+    window.idSegment = idSegment;
+    window.characterSet = characterSet;
+    window.EXPORT_ID_MODES = EXPORT_ID_MODES;
     window.TEAM_LABEL = TEAM_LABEL;
     window.TEAM_COLOR = TEAM_COLOR;
     window.OTHER_NOTE = OTHER_NOTE;
@@ -1720,10 +1881,10 @@
     window.resolveRelatedTarget = resolveRelatedTarget;
     window.normJinxId = normJinxId;
     window.jinxAlign = jinxAlign;
-    window.jinxExportId = jinxExportId;
     window.jinxQualKeys = jinxQualKeys;
     window.jinxLookupKeys = jinxLookupKeys;
     window.jinxCharIndex = jinxCharIndex;
+    window.jinxTargetCheck = jinxTargetCheck;
     window.setOfficialIconUrls = setOfficialIconUrls;
     window.setOfficialNames = setOfficialNames;
     window.setWikiChars = setWikiChars;
@@ -1751,6 +1912,8 @@
       sanitizeSpecial: sanitizeSpecial, sanitizeAlmanacAlt: sanitizeAlmanacAlt,
       SPECIAL_TYPES: SPECIAL_TYPES, SPECIAL_TIMES: SPECIAL_TIMES,
       slugId: slugId, TEAM_LABEL: TEAM_LABEL, TEAM_COLOR: TEAM_COLOR,
+      exportId: exportId, rosterIds: rosterIds, exportAffix: exportAffix, idSegment: idSegment, characterSet: characterSet,
+      schemaJinxId: schemaJinxId, EXPORT_ID_MODES: EXPORT_ID_MODES,
       OTHER_NOTE: OTHER_NOTE, typeNameOf: typeNameOf, exportTeamOf: exportTeamOf,
       artVersions: artVersions, artVersion: artVersion, artDisplayPath: artDisplayPath,
       officialIconSmall: officialIconSmall,
@@ -1758,9 +1921,8 @@
       isTraveller: isTraveller, ART_ABS: ART_ABS,
       findScriptJinxes: findScriptJinxes, scriptJinxResolver: scriptJinxResolver,
       resolveJinxTarget: resolveJinxTarget, normJinxId: normJinxId, jinxAlign: jinxAlign,
-      jinxExportId: jinxExportId,
       jinxQualKeys: jinxQualKeys, jinxLookupKeys: jinxLookupKeys, jinxOfficialId: jinxOfficialId,
-      jinxCharIndex: jinxCharIndex,
+      jinxCharIndex: jinxCharIndex, jinxTargetCheck: jinxTargetCheck,
       charSetKeys: charSetKeys,
       setOfficialIconUrls: setOfficialIconUrls, setWikiChars: setWikiChars,
       setOfficialNames: setOfficialNames,

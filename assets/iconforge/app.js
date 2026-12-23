@@ -151,11 +151,17 @@ function toast(text, kind) {
 
 /* ── control binding ────────────────────────────────────────────── */
 const sliderRows = Array.from(document.querySelectorAll('.if-row[data-opt]'));
+// the row's <label> names its <output> (the first control inside it), so each slider is named here
+for (const row of sliderRows) {
+  const input = row.querySelector('input[type=range]'), lab = row.querySelector('.if-label');
+  if (input && lab && !input.hasAttribute('aria-label')) input.setAttribute('aria-label', lab.textContent.trim());
+}
 const switchRows = Array.from(document.querySelectorAll('.if-switch[data-opt]'));
 
 sliderRows.forEach((row) => {
   const key = row.dataset.opt;
   const input = row.querySelector('input[type=range]');
+  input.rtFmt = FORMAT[key]; // range-type.js maps a typed number back through it
   input.addEventListener('input', () => {
     setOpts({ [key]: parseFloat(input.value) });
   });
@@ -292,6 +298,7 @@ function syncControls() {
   renderFills();
 
   $('if-export').disabled = !source || aiBusy;
+  syncExportLabel();
   $('if-edit').hidden = !source;
   $('if-save').disabled = !source || aiBusy || !$('if-save-pick').value;
 }
@@ -435,8 +442,12 @@ function setSource(img, name, kind) {
   const thumb = thumbDataUrl(img, 128);
   if (thumb) $('if-loaded-thumb').src = thumb;
   $('if-loaded-name').textContent = sourceName || 'untitled';
-  $('if-loaded-sub').textContent =
-    (img.naturalWidth || img.width) + '×' + (img.naturalHeight || img.height) + ' · before the forge';
+  const rw = img.naturalWidth || img.width, rh = img.naturalHeight || img.height;
+  // A vector has no pixels of its own: say its size, and the size it is drawn at.
+  const vs = sourceKind === 'svg' ? img.vectorSize : null;
+  $('if-loaded-sub').textContent = sourceKind === 'svg'
+    ? (vs ? 'SVG ' + Math.round(vs.w) + '×' + Math.round(vs.h) + ' · ' : 'SVG · ') + 'drawn at ' + rw + '×' + rh + ' px'
+    : rw + '×' + rh + ' px';
   $('if-drop').classList.add('is-compact');
   $('if-drop').querySelector('b').textContent = 'Drop different artwork, tap to browse, or paste';
 
@@ -816,10 +827,20 @@ $('if-tex-random').addEventListener('click', () =>
 $('if-tex-reset').addEventListener('click', () =>
   setOpts({ texScale: 1, texRotation: 0, texOffsetX: 0, texOffsetY: 0 })
 );
+/* Every setting, as the label says: the forge's options, the character type,
+   the download size and the preview's backdrop and zoom. The artwork stays. */
 $('if-reset-all').addEventListener('click', () => {
   opts = startingOptions();
   bucketMode = 'off';
+  $('if-size').value = '591';
+  backdropSeg.set('dark');
+  $('if-stage').classList.remove('is-checker');
+  $('if-ring').hidden = true;
+  zoom = 0.86;
+  $('if-zoom').value = String(zoom);
+  if (colorTexId !== 'blue') pickTexture('blue');
   setBgMode('keep');
+  sizeStage();
 });
 
 /* ── stage furniture ────────────────────────────────────────────── */
@@ -829,16 +850,61 @@ $('if-zoom').addEventListener('input', (e) => {
 });
 window.addEventListener('resize', sizeStage);
 
+/* ── the frame (iconforge.html sits in the Script Builder's .sbx frame) ──
+   On a phone the settings open as a sheet over the lower half and the icon
+   is pinned above it (html.if-split), so every change shows as it is made.
+   The drawer itself is ToolShell.drawer, the one every tool page uses. */
+const drawer = window.ToolShell.drawer({
+  side: $('sbx-side'), scrim: $('sbx-scrim'), opener: $('sbx-open'), closer: $('sbx-close'), lock: 'if-split',
+  focus: () => $('if-side-scroll').querySelector('button:not([hidden]), input:not([hidden]), select, summary'),
+  // a window over the page (the art editor, the export dialog) closes first
+  escape: () => !document.querySelector('.if-editor, .if-modal'),
+  onChange: () => sizeStage(),
+});
+$('if-bar-upload').addEventListener('click', () => $('if-file').click());
+// The empty preview's own buttons: the same two doors as the settings card.
+$('if-empty-open').addEventListener('click', () => $('if-file').click());
+$('if-empty-draw').addEventListener('click', () => openArtEditor('draw'));
+
 /* ── export ─────────────────────────────────────────────────────── */
 /** Render the finished icon at full quality. size 0 = match the artwork. */
-function renderFinal(size) {
+function finalSize(size) {
+  if (size > 0) return size;
   const src = effectiveSource();
+  if (!src) return 0;
   const sw = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
   const sh = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
-  const px = size > 0 ? size : Math.min(4096, Math.max(sw, sh) || 591);
+  return Math.min(4096, Math.max(sw, sh) || 591);
+}
+function renderFinal(size) {
+  const px = finalSize(size);
   // Drawn at twice the size and shrunk, except where that would be more
   // canvas than a phone has memory for; that big, it is sharp enough already.
-  return renderIcon(src, opts, textures, px, px > 2048 ? 1 : 2);
+  return renderIcon(effectiveSource(), opts, textures, px, px > 2048 ? 1 : 2);
+}
+function chosenSize() { return parseInt($('if-size').value, 10) || 0; }
+
+/* The download button says the size of the file it will make. Icons are
+   square, so "Match my artwork" means its longest side. */
+function syncExportLabel() {
+  const btn = $('if-export');
+  if (btn.dataset.busy) return;
+  const px = source ? finalSize(chosenSize()) : 0;
+  $('if-export-size').textContent = px ? px + '×' + px : '';
+  btn.setAttribute('aria-label', px ? 'Download PNG, ' + px + ' by ' + px + ' pixels' : 'Download PNG');
+}
+$('if-size').addEventListener('change', syncExportLabel);
+
+/* A file name keeps the artwork's own name in any script (月夜, Ólafur),
+   taking out only what a file system will not have. */
+function safeFileName(name) {
+  const clean = String(name || '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 80);
+  return clean || 'custom';
 }
 
 function canvasToBlob(canvas) {
@@ -851,14 +917,15 @@ $('if-export').addEventListener('click', () => {
   if (!effectiveSource() || !textures || aiBusy) return;
   const btn = $('if-export');
   btn.disabled = true;
-  btn.textContent = 'Forging…';
+  btn.dataset.busy = '1';
+  $('if-export-text').textContent = 'Forging…';
+  $('if-export-size').textContent = '';
   // Let the button paint its busy state before the heavy render.
   requestAnimationFrame(async () => {
     try {
-      const size = parseInt($('if-size').value, 10) || 0;
-      const out = renderFinal(size);
+      const out = renderFinal(chosenSize());
       const blob = await canvasToBlob(out);
-      const fileName = 'Icon_' + (sourceName || 'custom').replace(/[^\w-]+/g, '_') + '_' + out.width + 'px.png';
+      const fileName = 'Icon_' + safeFileName(sourceName) + '_' + out.width + 'px.png';
       if (exportUrl) URL.revokeObjectURL(exportUrl);
       exportUrl = URL.createObjectURL(blob);
       // Programmatic download works in a normal tab; in-app browsers sometimes
@@ -874,8 +941,10 @@ $('if-export').addEventListener('click', () => {
     } catch (e) {
       toast('Export failed: ' + (e && e.message ? e.message : e), 'err');
     } finally {
-      btn.textContent = 'Download PNG';
-      btn.disabled = false;
+      delete btn.dataset.busy;
+      $('if-export-text').textContent = 'PNG';
+      btn.disabled = !source || aiBusy;
+      syncExportLabel();
     }
   });
 });
@@ -991,7 +1060,13 @@ $('if-save').addEventListener('click', async () => {
   setSaveMsg('', 'Forging the icon at 591 px…');
   try {
     const out = renderFinal(591);
-    const dataUrl = out.toDataURL('image/png');
+    let dataUrl = out.toDataURL('image/png');
+    // The forge leaves only a thin margin, which the official script tool
+    // prints far larger than its own icons; fit it to the wiki's standard
+    // (assets/art-normalize.js). The Download button keeps the forge's own.
+    if (typeof window.normalizeArtDataURL === 'function') {
+      dataUrl = await window.normalizeArtDataURL(dataUrl).catch(() => dataUrl);
+    }
 
     setSaveMsg('', 'Uploading…');
     // assets/char-icon-save.js, shared with the galleries.

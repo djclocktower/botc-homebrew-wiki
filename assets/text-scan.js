@@ -71,6 +71,8 @@
     'assets/rules-gate.js', 'assets/sao.js',
     'assets/theme-editor.js', 'assets/token-tool.js', 'assets/wiki-editor.js',
     'assets/wikipage.js', 'assets/art-normalize.js',
+    'assets/script-builder.js', 'assets/script-builder-view.js',
+    'assets/script-builder-tools.js',
     'assets/search-core.js', 'assets/search-page.js', 'assets/char-filters.js'
   ];
 
@@ -500,6 +502,15 @@
       });
     }
 
+    // A page names only a tool's first module; the rest are its imports.
+    function addImports(src, file, list) {
+      var dir = file.replace(/[^\/]*$/, ''), re = /\bfrom\s*'\.\/([\w-]+\.js)'/g, m;
+      while ((m = re.exec(src))) {
+        var a = assetPath(dir + m[1]);
+        if (a && !assetSet[a] && SKIP_ASSETS.indexOf(a) < 0) { assetSet[a] = 1; list.push(a); }
+      }
+    }
+
     function doAssets() {
       var list = Object.keys(assetSet).sort();
       function step(i) {
@@ -509,6 +520,7 @@
         return fetchText('/' + file).then(function (src) {
           done++;
           if (src == null) { skipped.push(file); return step(i + 1); }
+          addImports(src, file, list);
           var entries = scanJS(src, file, 'script');
           if (entries.length) files.push(file);
           raw = raw.concat(entries);

@@ -5,8 +5,10 @@
 
 const VECTOR_TARGET = 1800; // longest side when rasterizing vectors
 
-/** Give an SVG explicit pixel dimensions so it rasterizes crisply. */
-function sizeSvgText(svgText) {
+/** Give an SVG explicit pixel dimensions so it rasterizes crisply. `own`
+ *  receives the size the file gives itself, so the page can say that the
+ *  raster it draws from is not the artwork's own size. */
+function sizeSvgText(svgText, own) {
   try {
     const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
     const root = doc.querySelector('svg');
@@ -21,6 +23,7 @@ function sizeSvgText(svgText) {
     }
     if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return svgText;
 
+    if (own) { own.w = w; own.h = h; }
     const s = VECTOR_TARGET / Math.max(w, h);
     root.setAttribute('width', String(Math.round(w * s)));
     root.setAttribute('height', String(Math.round(h * s)));
@@ -47,7 +50,11 @@ function imageFromBlob(blob) {
 }
 
 export function loadSvgString(svgText) {
-  return imageFromBlob(new Blob([sizeSvgText(svgText)], { type: 'image/svg+xml' }));
+  const own = {};
+  return imageFromBlob(new Blob([sizeSvgText(svgText, own)], { type: 'image/svg+xml' })).then((img) => {
+    img.vectorSize = own.w ? { w: own.w, h: own.h } : null;
+    return img;
+  });
 }
 
 export async function loadSourceFile(file) {

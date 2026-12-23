@@ -97,7 +97,16 @@
     var favBusy = {};           // slug -> a save is in flight
     var favLoading = null;
 
+    var sessionReady = null;
+    if (window.BotcData && window.BotcData.toolSession) {
+      SCRIPT_KEY = null;
+      sessionReady = window.BotcData.toolSession().then(function (session) {
+        SCRIPT_KEY = session.key('botc_script');
+        paint();
+      });
+    }
     function getScript() {
+      if (!SCRIPT_KEY) return [];
       try { var a = JSON.parse(localStorage.getItem(SCRIPT_KEY)); return Array.isArray(a) ? a : []; }
       catch (e) { return []; }
     }
@@ -244,6 +253,7 @@
     }
 
     function toggleScript(slug, btn) {
+      if (!SCRIPT_KEY) return sessionReady.then(function () { toggleScript(slug, btn); });
       var list = getScript();
       var i = list.indexOf(slug);
       if (i === -1) list.push(slug); else list.splice(i, 1);

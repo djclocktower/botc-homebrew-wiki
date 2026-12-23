@@ -139,6 +139,14 @@
  *   GET  /api/page-json       -> a script's or collection's export JSON as a
  *                                real downloadable file (?type=&slug=), which is
  *                                what the page's Download JSON button links to
+ *   POST /api/script-image    -> a script's stored images: set (the pages
+ *                                Fancy Scripts drew), add (an upload), default,
+ *                                remove. R2 sheets/{slug}/, keys minted here
+ *   GET  /api/fancy-design    -> the Fancy Scripts design saved with a script or
+ *   POST /api/fancy-design       collection (?type=&slug=), and saving one: R2
+ *                                fancy/{type}/{slug}.json, editors of the page
+ *                                only; `base` (the savedAt it was loaded with)
+ *                                is a 409 when another save came first
  *
  *   -- the Galleries (/starlit, /fridge; see GALLERIES) --
  *   GET  /fridge              -> the Fridge Gallery's page, drawn from starlit.html
@@ -195,7 +203,7 @@
  *   GET  /u/{username}        -> creator page (serves profile.html)
  *   GET  /author?a={name}     -> same page; 302 to /u/{username} when the name
  *                                belongs to an account
- *   POST /api/admin/creator-alias -> admin: link a creator name to an account
+ *   POST /api/admin/creator-alias -> admin: link a creator name to an account, and hand it the name's unowned pages
  *   GET  /random              -> 302 to a random published character page
  *   GET  /krita/*             -> the Krita web port test page, from R2 krita/ (cross-origin isolated)
  *   GET  /sitemap.xml         -> built live from D1
@@ -234,6 +242,18 @@
  *                                bookmark is not an edit)
  *   POST /api/favorite-lists  -> {action: create|rename|delete, id, name}:
  *                                a reader's own lists (Favorites is fixed)
+ *   GET  /api/my-scripts      -> the Script Builder's My Scripts for this account
+ *   POST /api/my-scripts      -> {put:[{id, chars, meta, updated, base}],
+ *                                remove:[id | {id, base}]}: save or delete saved
+ *                                scripts (50 per account); a save over a newer
+ *                                one keeps both, a delete of one keeps it
+ *   GET  /api/my-designs      -> this account's Fancy Scripts designs ({key, name,
+ *                                at}); ?key= gives one whole
+ *   POST /api/my-designs      -> {key, name, design, base} saves one (25 an
+ *                                account; a save over a newer one is kept as a
+ *                                copy), {remove: key} deletes one
+ *   POST /api/my-scripts/image -> {data}: a logo or background for a saved
+ *                                script, to library/{userId}/; key minted here
  *   GET  /api/official-tags   -> tags saved on /tag-officials, by roles.json id
  *   POST /api/official-tags   -> {id, tags[]}: save one official character's tags
  *   GET  /api/account-lookup  -> does this username exist? (the editor picker)
@@ -312,6 +332,11 @@
  *                                skipping the members of the collections in
  *                                {except:[...]} (default: ravenswood-chronicle).
  *                                {dryRun:true} first.
+ *   GET  /api/admin/script-images -> scripts whose stored images are missing
+ *                               or older than the script; the dashboard draws
+ *                               them (assets/script-image.js)
+ *   POST /api/admin/script-tags -> {dryRun}: suggested tags (script-tags.js)
+ *                               for every script nobody has tagged yet
  *   POST /api/admin/demote-incomplete -> sweep published characters that no
  *                                longer meet the publish bar into drafts
  *                                (alias: /api/admin/demote-no-icon)
@@ -363,6 +388,7 @@ PageRender.init(Render);
 // browser, where saved/unsaved is known.
 import CardActions from '../assets/card-actions.js';
 PageRender.setCardActions(CardActions);
+PageRender.setScriptTags(ScriptTags);
 // Creator-symbol registry ("credit icons"), single source in creators.js.
 // Injected so SSR /c/ pages show a creator's symbol next to their name.
 import Creators from '../assets/creators.js';
@@ -417,6 +443,7 @@ import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collection
 import { LIST_PAGES, serveListPage } from './list-pages.js';
 import { AUTOTAG_MODEL, SUGGESTABLE, splitTags, suggestTags, cueTags, applyChecks, aiPrice, aiMaxTokens } from './autotag.js';
 import Tags from '../assets/tags.js';
+import ScriptTags from '../assets/script-tags.js';
 import ASSET_MANIFEST, { BUILD_ID, RUNTIME_ASSETS } from './asset-manifest.js';
 import OFFICIAL_TAGS from '../assets/official-tags.js';
 // Argon2id, the password hash (see "Account security" in CLAUDE.md).
@@ -629,7 +656,7 @@ const THUMB_MIN_BYTES = 512;
 // conversation images only through /api/attachment, and the Starlit Gallery's
 // files only through /api/starlit, both of which NAME the key themselves (see
 // ATTACH_PREFIX and GALLERIES).
-const R2_SERVE_PREFIXES = R2_PREFIXES.concat(['avatars/', 'attachments/', 'starlit/', 'fridge/', 'badges/']);
+const R2_SERVE_PREFIXES = R2_PREFIXES.concat(['avatars/', 'attachments/', 'starlit/', 'fridge/', 'library/', 'sheets/', 'badges/']);
 
 /* ---- conversation images (comments + modmail) ----
    Every other R2 prefix names the PAGE an image belongs to, so who may write
@@ -682,7 +709,7 @@ function packAttachments(list) {
    banner key and are orphaned exactly when their original is (imageOrphaned);
    attachments/ are referenced from the images column of comments, modmail
    messages and modmail replies. */
-const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_PREFIX, 'media/', ATTACH_PREFIX];
+const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_PREFIX, 'media/', ATTACH_PREFIX, 'library/', 'sheets/'];
 
 /* An image path written anywhere in a row: from its folder to the first image
    extension after it. Deliberately loose about the file name — a key can hold
@@ -690,7 +717,7 @@ const ORPHAN_PREFIXES = ['art/', 'scripts/', 'collections/', 'avatars/', THUMB_P
    file the sweep offers to delete out from under a page. Matching too much
    only ever keeps a file. Bounded by a quote, a backslash, a line break or a
    tag bracket, so a scan never runs past the string it started in. */
-const IMAGE_REF_RE = /(?:art|scripts|collections|attachments)\/[^"\\\n\r<>]*?\.(?:png|jpe?g|webp|gif|svg)/gi;
+const IMAGE_REF_RE = /(?:art|scripts|collections|attachments|library|sheets)\/[^"\\\n\r<>]*?\.(?:png|jpe?g|webp|gif|svg)/gi;
 
 /* Every image key something on the wiki refers to (lower-cased), and the
    account ids — what imageOrphaned() judges by. Every page's JSON counts, all
@@ -698,13 +725,14 @@ const IMAGE_REF_RE = /(?:art|scripts|collections|attachments)\/[^"\\\n\r<>]*?\.(
    wiki pages and news embed any assets/ path in their body text. A table or
    column that was never created holds no references; any OTHER failure
    throws, because an empty answer here would mark every file an orphan. */
+const IMAGE_REF_SOURCES = [['characters', 'data'], ['collections', 'data'], ['scripts', 'data'], ['pages', 'data'],
+  ['news', 'data'], ['settings', 'value'], ['comments', 'images'], ['messages', 'images'], ['modmail_replies', 'images'],
+  ['script_library', 'data']];
 async function imageReferences(env) {
   await ensurePagesTable(env);
   await ensureNewsTable(env);
   const refs = new Set();
-  const sources = [['characters', 'data'], ['collections', 'data'], ['scripts', 'data'], ['pages', 'data'],
-    ['news', 'data'], ['settings', 'value'], ['comments', 'images'], ['messages', 'images'], ['modmail_replies', 'images']];
-  for (const [tbl, col] of sources) {
+  for (const [tbl, col] of IMAGE_REF_SOURCES) {
     let results;
     try { ({ results } = await env.DB.prepare(`SELECT ${col} AS v FROM ${tbl}`).all()); }
     catch (e) {
@@ -731,6 +759,10 @@ function imageOrphaned(key, refs, userIds) {
     const m = key.match(/^avatars\/u(\d+)(?:-bg|-st\d{1,2})?\./);
     return !!m && !userIds.has(m[1]);
   }
+  // A member's saved-script images can also be named by a design in R2, which
+  // this scan does not read: freeLibraryImages() looks after those, and only
+  // what a gone account left is swept here.
+  if (key.startsWith(LIBRARY_PREFIX) && userIds.has(key.split('/')[1])) return false;
   // A copy stands or falls with its original: purging orphaned art used to
   // leave its thumbnail and its resized banners behind for good.
   if (key.startsWith(THUMB_PREFIX)) key = 'art/' + key.slice(THUMB_PREFIX.length).replace(/\.webp$/i, '');
@@ -1262,6 +1294,7 @@ async function accountBackup(env, u, keepPages) {
     creatorMarks: await rows('SELECT * FROM creator_marks WHERE user_id=?', u.id),
     badges: await rows('SELECT * FROM badge_awards WHERE user_id=?', u.id),
     favorites: await rows('SELECT * FROM favorites WHERE user_id=?', u.id),
+    myScripts: await rows('SELECT * FROM script_library WHERE user_id=?', u.id),
     favLists: await rows('SELECT * FROM fav_lists WHERE user_id=?', u.id).catch(() => [])
   };
   const pages = data.characters.length + data.scripts.length + data.collections.length + data.pages.length;
@@ -1640,6 +1673,7 @@ const WRITE_LIMITS = {
   character:  { bucket: 'wchar',      limit: 200, window: 3600, msg: 'Too many character saves in the last hour. Try again later.' },
   collection: { bucket: 'wcoll',      limit: 40,  window: 3600, msg: 'Too many collection saves in the last hour. Try again later.' },
   script:     { bucket: 'wscript',    limit: 40,  window: 3600, msg: 'Too many script saves in the last hour. Try again later.' },
+  scriptImage: { bucket: 'wsheet',    limit: 120, window: 3600, msg: 'Too many script image changes in the last hour. Try again later.' },
   wikipage:   { bucket: 'wpage',      limit: 40,  window: 3600, msg: 'Too many page saves in the last hour. Try again later.' },
   // Importing as drafts and then publishing them from the account page is one
   // workflow, so this has to clear the same bar the character limit does.
@@ -2260,7 +2294,9 @@ const FEED_CHANGING_ACTIONS = new Set([
   // A set's custom page made into a standalone article.
   'to-article',
   // An admin stripping dead slugs out of a script roster or collection list.
-  'clean-refs'
+  'clean-refs',
+  // Suggested tags put on scripts that had none.
+  'script-tags'
 ]);
 
 // A Discord login brings the picture along. It replaces an earlier Discord
@@ -2403,7 +2439,7 @@ function diffFieldValues(beforeJSON, afterJSON) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   const out = [];
   for (const k of keys) {
-    if (k === 'slug' || k === 'page' || k === 'id' || k === 'tagsBy') continue;
+    if (k === 'slug' || k === 'page' || k === 'id' || k === 'tagsBy' || SHEET_KEYS.includes(k)) continue;
     const x = a[k] === undefined ? null : a[k];
     const y = b[k] === undefined ? null : b[k];
     if (JSON.stringify(x) === JSON.stringify(y)) continue;
@@ -2549,6 +2585,258 @@ const FAV_LISTS_MAX = 10;        // lists of a reader's own, beside Favorites
 const FAV_LIST_NAME_MAX = 40;
 function favListName(v) {
   return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, FAV_LIST_NAME_MAX);
+}
+
+/* ---- My Scripts on the account (the Script Builder's saved scripts) ----
+   One row per (account, script). `data` is {chars, meta} exactly as the
+   builder keeps it in the browser; nothing public reads it. `updated` is when
+   the script was last edited (the browser's clock, for "newest wins"),
+   `saved` when this table last took a version (the server's, for "has
+   anything changed since you last looked"). See "My Scripts on the account"
+   in CLAUDE.md. Images are minted under LIBRARY_PREFIX like attachments. */
+const MY_SCRIPTS_MAX = 50;
+const MY_SCRIPT_BYTES = 300 * 1024;
+// Entries kept from a conflict may pass the limit, but not without end.
+const MY_SCRIPT_COPIES = 20;
+const MY_SCRIPTS_BODY_MAX = 8 * 1024 * 1024;
+const MY_SCRIPT_IMAGES_MAX = 200;
+const LIBRARY_PREFIX = 'library/';
+let _myScriptsReady = false;
+async function ensureMyScriptsTable(env) {
+  if (_myScriptsReady) return;
+  if (await schemaHas(env, { tables: { script_library: ['saved'] } })) { _myScriptsReady = true; return; }
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS script_library (
+       user_id INTEGER NOT NULL,
+       id      TEXT NOT NULL,
+       data    TEXT NOT NULL,
+       updated INTEGER NOT NULL DEFAULT 0,
+       saved   INTEGER NOT NULL DEFAULT 0,
+       PRIMARY KEY (user_id, id)
+     )`
+  ).run();
+  _myScriptsReady = true;
+}
+function myScriptId() {
+  return 'c' + randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 12);
+}
+/* One entry as the browser sent it, cleaned: an id, up to 200 character
+   slugs, the meta object, and the edit time. null when it is not one. */
+function cleanMyScript(e) {
+  if (!e || typeof e !== 'object') return null;
+  const id = String(e.id || '');
+  if (!/^[a-z0-9_-]{1,40}$/i.test(id)) return null;
+  const chars = (Array.isArray(e.chars) ? e.chars : []).filter(x => typeof x === 'string' && x.length <= 200).slice(0, 200);
+  const meta = e.meta && typeof e.meta === 'object' && !Array.isArray(e.meta) ? e.meta : {};
+  const data = JSON.stringify({ chars, meta });
+  if (new TextEncoder().encode(data).length > MY_SCRIPT_BYTES) return { id, tooBig: true };
+  // A clock that runs ahead must not win every conflict from then on.
+  const updated = Math.max(0, Math.min(Number(e.updated) || 0, Date.now() + 300000));
+  return { id, data, updated, base: Number(e.base) || 0 };
+}
+/* A losing version kept as its own entry: "newest save wins, the other is
+   kept as a copy". Copies may pass the limit (by MY_SCRIPT_COPIES), or a
+   conflict on a full account would lose the work it exists to keep. */
+function myScriptCopyData(data) {
+  try {
+    const d = JSON.parse(data);
+    d.meta = d.meta && typeof d.meta === 'object' ? d.meta : {};
+    delete d.meta.libId;
+    d.meta.name = cutText(String(d.meta.name || 'Untitled Script') + ' (older copy)', 90);
+    return JSON.stringify(d);
+  } catch { return data; }
+}
+/* At most n characters, never ending in half of one (an emoji is two code
+   units), and with no stray half left anywhere: encodeURIComponent throws on
+   one. */
+function cutText(v, n) {
+  return String(v == null ? '' : v).slice(0, n)
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])$/, '')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
+}
+// A stored row as the browser gets it; null when its JSON cannot be read.
+function myScriptOut(r) {
+  try {
+    const d = JSON.parse(r.data);
+    return { id: r.id, chars: d.chars || [], meta: d.meta || {}, updated: r.updated, saved: r.saved };
+  } catch { return null; }
+}
+
+/* POST /api/my-scripts. Each put carries `base`, the `saved` stamp the
+   browser last agreed on: the same as the row's means an ordinary save.
+   Anything else means another device saved in between: the newer edit
+   (`updated`) takes the id and the other is kept as an "(older copy)". The
+   answer gives every id's new `saved` stamp, and `conflicts` tells the
+   browser to read the list again.
+   A remove is an id, or {id, base}: with a base, a script saved again since
+   is kept and handed back instead. Not a content write: nothing public
+   changes. */
+async function saveMyScripts(env, ctx, request, sess) {
+  if (await rateLimited(env, request, 'mylib', 900, 3600, { sess })) {
+    return tooManyResponse('Too many saves in the last hour. Your scripts are still kept in this browser.', 3600);
+  }
+  if (Number(request.headers.get('content-length') || 0) > MY_SCRIPTS_BODY_MAX) {
+    return jsonResponse({ error: 'Too much to save at once.' }, { status: 413 });
+  }
+  const b = (await request.json().catch(() => null)) || {};
+  await ensureMyScriptsTable(env);
+  const uid = sess.userId, now = Date.now();
+  const rowOf = id => env.DB.prepare('SELECT id, data, updated, saved FROM script_library WHERE user_id=? AND id=?').bind(uid, id).first();
+  const changed = r => !!(r && r.meta && r.meta.changes);
+  // The limit is part of the INSERT itself, so two saves arriving together
+  // cannot both pass a count that was read beforehand.
+  const insertUnder = async (id, data, updated, limit) => changed(await env.DB.prepare(
+    'INSERT OR IGNORE INTO script_library (user_id, id, data, updated, saved) SELECT ?,?,?,?,? ' +
+    'WHERE (SELECT COUNT(*) FROM script_library WHERE user_id=?) < ?').bind(uid, id, data, updated, now, uid, limit).run());
+
+  const kept = [];
+  let removed = 0;
+  const removes = (Array.isArray(b.remove) ? b.remove : b.remove == null ? [] : [b.remove]).slice(0, 100)
+    .map(r => (r && typeof r === 'object' ? { id: String(r.id || ''), base: Number(r.base) || 0 } : { id: String(r), base: Number(b.base) || 0 }))
+    .filter(r => /^[a-z0-9_-]{1,40}$/i.test(r.id));
+  for (const { id, base } of removes) {
+    const gone = changed(await (base
+      ? env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=? AND saved=?').bind(uid, id, base)
+      : env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=?').bind(uid, id)).run());
+    if (gone) { removed++; continue; }
+    const row = base ? await rowOf(id) : null;
+    const out = row && myScriptOut(row);
+    if (out) kept.push(out);
+  }
+  if (removed && env.ART) {
+    ctx.waitUntil(freeLibraryImages(env, uid, 7 * 86400000)
+      .catch(e => console.error('[my-scripts] images not freed:', (e && e.message) || e)));
+  }
+
+  const saved = {}, lost = [];
+  let conflicts = 0, full = 0, tooBig = 0;
+  for (const raw of (Array.isArray(b.put) ? b.put : []).slice(0, MY_SCRIPTS_MAX + 10)) {
+    const e = cleanMyScript(raw);
+    if (!e) continue;
+    if (e.tooBig) { tooBig++; continue; }
+    // Read, then write only if the row is still the one that was read; a save
+    // that landed in between is looked at again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const row = await rowOf(e.id);
+      if (!row) {
+        if (await insertUnder(e.id, e.data, e.updated, MY_SCRIPTS_MAX)) { saved[e.id] = now; break; }
+        if (!(await rowOf(e.id))) { full++; break; }
+        continue;
+      }
+      if (row.data === e.data) { saved[e.id] = row.saved; break; }
+      const agreed = row.saved === e.base;
+      const wins = agreed || e.updated >= row.updated;
+      // Saved somewhere else since this browser last looked: the newer edit
+      // keeps the script and the older is kept as its own entry. The copy
+      // goes in FIRST: a write that fails after it leaves one entry too many,
+      // never one too few.
+      let copyId = '';
+      if (!agreed) {
+        copyId = myScriptId();
+        const old = wins ? row : e;
+        if (!(await insertUnder(copyId, myScriptCopyData(old.data), old.updated, MY_SCRIPTS_MAX + MY_SCRIPT_COPIES))) { full++; break; }
+        if (!wins) { conflicts++; lost.push(e.id); break; }
+      }
+      const stamp = Math.max(now, row.saved + 1);
+      if (changed(await env.DB.prepare('UPDATE script_library SET data=?, updated=?, saved=? WHERE user_id=? AND id=? AND saved=?')
+        .bind(e.data, e.updated, stamp, uid, e.id, row.saved).run())) {
+        saved[e.id] = stamp;
+        if (copyId) conflicts++;
+        break;
+      }
+      // The row moved on again, so what was copied is not what is replaced.
+      if (copyId) await env.DB.prepare('DELETE FROM script_library WHERE user_id=? AND id=?').bind(uid, copyId).run();
+    }
+  }
+  return jsonResponse({
+    ok: true, saved, lost, conflicts, full, tooBig, max: MY_SCRIPTS_MAX,
+    ...(kept.length ? { kept: true, script: kept[0], keptScripts: kept } : {})
+  });
+}
+
+/* POST /api/my-scripts/image: a logo or background for a saved script. The
+   key is minted here (library/{account}/{token}.{ext}), as for
+   /api/attachment, so nothing a client sends decides where the bytes land;
+   the same type whitelist and byte sniffing. The path comes back without
+   /assets/, which is how the export writes it out as an absolute link. */
+async function saveMyScriptImage(env, request, sess) {
+  if (!env.ART) return jsonResponse({ error: 'Image storage is not configured.' }, { status: 500 });
+  if (await rateLimited(env, request, 'mylibimg', 60, 3600, { sess })) {
+    return tooManyResponse('Too many images in the last hour. Try again later.', 3600);
+  }
+  if (Number(request.headers.get('content-length') || 0) > ATTACH_BYTES * 1.4 + 1024) {
+    return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
+  }
+  const listed = () => env.ART.list({ prefix: LIBRARY_PREFIX + sess.userId + '/', limit: MY_SCRIPT_IMAGES_MAX + 1 }).catch(() => null);
+  const atCap = h => h.objects.length >= MY_SCRIPT_IMAGES_MAX || h.truncated;
+  let held = await listed();
+  // Full: images no script uses any more make room first.
+  if (held && held.objects && atCap(held) && await freeLibraryImages(env, sess.userId, 86400000).catch(() => 0)) held = await listed();
+  if (!held || !held.objects) return jsonResponse({ error: 'Could not check storage.' }, { status: 503 });
+  if (atCap(held)) {
+    return jsonResponse({ error: 'Your account holds ' + MY_SCRIPT_IMAGES_MAX + ' uploaded images. Use an image link instead.' }, { status: 409 });
+  }
+  const b = (await request.json().catch(() => null)) || {};
+  let data = String(b.data || '');
+  let declared = '';
+  if (data.startsWith('data:')) {
+    declared = data.slice(5, data.indexOf(';'));
+    data = data.slice(data.indexOf(',') + 1);
+  }
+  const kind = UPLOAD_CONTENT_TYPES[declared.toLowerCase().split(';')[0].trim()];
+  if (!kind) return jsonResponse({ error: 'Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
+  let bytes;
+  try { bytes = base64ToBytes(data); }
+  catch { return jsonResponse({ error: 'That image could not be read.' }, { status: 400 }); }
+  if (!bytes.length) return jsonResponse({ error: 'That image is empty.' }, { status: 400 });
+  if (bytes.length > ATTACH_BYTES) return jsonResponse({ error: 'Image is too large (5 MB max).' }, { status: 413 });
+  if (sniffImageType(bytes) !== kind.type) {
+    return jsonResponse({ error: 'That file is not the kind of image it says it is. Images must be PNG, JPEG, WebP, or GIF.' }, { status: 400 });
+  }
+  const rand = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 16) || 'x';
+  const key = LIBRARY_PREFIX + sess.userId + '/' + rand + '.' + kind.exts[0];
+  await env.ART.put(key, bytes, {
+    httpMetadata: { contentType: kind.type },
+    customMetadata: { owner: String(sess.userId) }
+  });
+  return jsonResponse({ ok: true, path: key });
+}
+
+/* Deletes an account's saved-script images that nothing names any more: not
+   its scripts, its designs, nor any page (publishing a script carries its
+   logo along). Files newer than `minAge` stay: an image is uploaded before
+   the script using it is saved, perhaps from a browser that is offline. Any
+   read that fails throws before anything is deleted. */
+async function freeLibraryImages(env, userId, minAge) {
+  const prefix = LIBRARY_PREFIX + userId + '/';
+  const held = await env.ART.list({ prefix, limit: 1000 });
+  const spare = new Set(held.objects
+    .filter(o => o.key && (!minAge || (o.uploaded && Date.now() - new Date(o.uploaded).getTime() > minAge)))
+    .map(o => o.key));
+  const ref = new RegExp(prefix + '[a-z0-9]+\\.[a-z]+', 'g');
+  const keep = text => { for (const key of String(text || '').match(ref) || []) spare.delete(key); };
+  const pages = async () => {
+    for (const [tbl, col] of [...IMAGE_REF_SOURCES, ['revisions', 'data'], ['suggestions', 'data']]) {
+      if (!spare.size) return;
+      try {
+        const { results } = await env.DB.prepare(`SELECT ${col} AS v FROM ${tbl} WHERE instr(${col}, ?) > 0`).bind(prefix).all();
+        for (const r of results || []) keep(r.v);
+      } catch (e) { if (!isMissingSchema(e)) throw e; }
+    }
+  };
+  await pages();
+  if (spare.size) {
+    const mine = await env.ART.list({ prefix: MY_DESIGNS_PREFIX + userId + '/', limit: 1000 });
+    if (mine.truncated) throw new Error('too many designs to check');
+    for (const o of mine.objects) {
+      const obj = spare.size ? await env.ART.get(o.key) : null;
+      if (obj) keep(await obj.text());
+    }
+    // Once more, just before deleting: a save may have landed meanwhile.
+    await pages();
+  }
+  if (spare.size) await env.ART.delete([...spare]);
+  return spare.size;
 }
 
 // ---- official character tags (/tag-officials) ----
@@ -5205,6 +5493,30 @@ async function adminUserIds(env, cache) {
   return ids;
 }
 
+/* A set's custom wiki pages (/p/) go with the set on the same terms as its
+   characters: nobody's or an admin's, never a member's. They have to — the
+   set's sharing choice reaches only pages owned by the set's owner
+   (wikiPageAccess), so a new owner handed the set without them could not edit
+   its rules page at all. A collection's pages may name it by PK slug or by
+   kebab id. Returns how many moved. */
+async function claimSetWikiPages(env, type, row, ownerId, admins) {
+  const adminQ = admins.map(() => '?').join(',');
+  try {
+    await ensurePagesTable(env);
+    const keys = [...new Set([row.slug, type === 'collection' ? parseData(row).id : null].filter(Boolean))];
+    const res = await env.DB.prepare(
+      `UPDATE pages SET owner_id=?, updated_at=datetime('now')
+       WHERE parent_type=? AND parent_slug IN (${keys.map(() => '?').join(',')})
+         AND (owner_id IS NULL` + (adminQ ? ` OR owner_id IN (${adminQ})` : '') + `)`
+    ).bind(ownerId, type, ...keys, ...admins).run();
+    return (res && res.meta && res.meta.changes) || 0;
+  } catch (err) {
+    console.log('claimSetWikiPages: failed on ' + type + ' ' + (row && row.slug) +
+      ': ' + ((err && err.message) || err));
+    return 0;
+  }
+}
+
 /* Returns {claimed, held, failed}: how many characters this assignment picked
    up, how many were left with the members who own them, and how many it could
    not read or write at all. */
@@ -5217,24 +5529,7 @@ async function waterfallOwner(env, sess, type, row, ownerId, cache) {
   // the claim falls back to unowned-only — the safe half of the rule.
   const admins = await adminUserIds(env, cache);
   const adminQ = admins.length ? admins.map(() => '?').join(',') : '';
-  /* The set's custom wiki pages (/p/) come along on the same terms: nobody's
-     or an admin's, never a member's. They have to — the set's sharing choice
-     reaches only pages owned by the set's owner (wikiPageAccess), so a new
-     owner handed the set without them could not edit its rules page at all.
-     A collection's pages may name it by PK slug or by kebab id. */
-  try {
-    await ensurePagesTable(env);
-    const keys = [...new Set([row.slug, type === 'collection' ? parseData(row).id : null].filter(Boolean))];
-    const res = await env.DB.prepare(
-      `UPDATE pages SET owner_id=?, updated_at=datetime('now')
-       WHERE parent_type=? AND parent_slug IN (${keys.map(() => '?').join(',')})
-         AND (owner_id IS NULL` + (adminQ ? ` OR owner_id IN (${adminQ})` : '') + `)`
-    ).bind(ownerId, type, ...keys, ...admins).run();
-    out.pages = (res && res.meta && res.meta.changes) || 0;
-  } catch (err) {
-    console.log('waterfallOwner: wiki pages failed on ' + type + ' ' + (row && row.slug) +
-      ': ' + ((err && err.message) || err));
-  }
+  out.pages = await claimSetWikiPages(env, type, row, ownerId, admins);
   const slugs = [...new Set(await rosterCharacterSlugs(env, type, row, cache))].slice(0, OWNER_WATERFALL_MAX);
   if (!slugs.length) return out;
   // Both statements below bind the new owner and every admin id beside the
@@ -5280,6 +5575,95 @@ async function waterfallOwner(env, sess, type, row, ownerId, cache) {
     await logActivity(env, sess, 'assign-owner', 'character', null,
       out.claimed + ' character page' + (out.claimed === 1 ? '' : 's') +
       ' with ' + type + ' ' + row.slug);
+  }
+  return out;
+}
+
+/* Linking a creator NAME to an account (the admin box on the creator page,
+   POST /api/admin/creator-alias) also hands the account the pages credited to
+   it. The alias alone only made the profile LIST them: the first creator
+   linked that way opened all 95 of her characters as a guest, because
+   canEditRow() reads nothing but owner_id.
+
+   The rule is waterfallOwner's: a page with no owner, or an admin's (the bulk
+   import's leftovers), never one an ordinary member owns. Those are counted
+   as `held`. So is an admin's page whose credit also names that admin: a page
+   they wrote with somebody is theirs, not a leftover.
+
+   By credit, not by roster: a collection credited to the name comes across
+   with its wiki pages, its members credited to somebody else do not. A
+   co-credited page goes to the first of its names to be linked. Re-runnable,
+   which is how a name linked before this existed is fixed. Unlinking never
+   moves a page. */
+async function claimCreditedPages(env, sess, name, ownerId) {
+  const out = { characters: 0, scripts: 0, collections: 0, pages: 0, held: 0, failed: 0 };
+  const key = normCreator(name);
+  if (!key || ownerId == null) return out;
+  const owner = Number(ownerId);
+  // Each admin's own names. If they cannot be read, only unowned pages move.
+  const adminNames = new Map();
+  try {
+    const { results } = await env.DB.prepare(
+      'SELECT id, username, display_name, discord_username FROM users WHERE COALESCE(is_admin,0)=1'
+    ).all();
+    for (const u of results || []) {
+      if (Number(u.id) === owner) continue;
+      adminNames.set(Number(u.id), [u.username, u.display_name, u.discord_username]
+        .map(normCreator).filter(n => n && n !== key));
+    }
+  } catch { adminNames.clear(); }
+  const admins = [...adminNames.keys()];
+  const claimable = `(owner_id IS NULL` +
+    (admins.length ? ` OR owner_id IN (${admins.map(() => '?').join(',')})` : '') + `)`;
+  const per = Math.max(1, D1_MAX_BINDS - 1 - admins.length);
+  for (const [table, type, col] of [['characters', 'character', 'creator'],
+    ['scripts', 'script', 'author'], ['collections', 'collection', null]]) {
+    let rows;
+    try {
+      // SQL only narrows; creditHas decides (see creditProbe). A collection's
+      // author is in its JSON, and there are only a few dozen of them.
+      const stmt = col
+        ? env.DB.prepare(`SELECT slug, owner_id, ${col} AS c FROM ${table}
+            WHERE status IS NOT 'deleted' AND ${creditProbeSQL(col)}`).bind(creditProbe(name))
+        : env.DB.prepare(`SELECT slug, owner_id, data FROM ${table} WHERE status IS NOT 'deleted'`);
+      rows = (await stmt.all()).results || [];
+    } catch (err) {
+      out.failed++;
+      console.log('claimCreditedPages: could not read ' + table + ': ' + ((err && err.message) || err));
+      continue;
+    }
+    const take = [];
+    for (const r of rows) {
+      const credit = col ? r.c : parseData(r).author;
+      if (!creditHas(credit, [key])) continue;
+      const oid = r.owner_id == null ? null : Number(r.owner_id);
+      if (oid === owner) continue;
+      if (oid !== null && (!adminNames.has(oid) || creditHas(credit, adminNames.get(oid)))) { out.held++; continue; }
+      take.push(r);
+    }
+    for (let i = 0; i < take.length; i += per) {
+      const chunk = take.slice(i, i + per);
+      try {
+        const res = await env.DB.prepare(
+          `UPDATE ${table} SET owner_id=?, updated_at=datetime('now')
+           WHERE slug IN (${chunk.map(() => '?').join(',')}) AND ${claimable}`
+        ).bind(owner, ...chunk.map(r => r.slug), ...admins).run();
+        out[table] += (res && res.meta && res.meta.changes) || 0;
+      } catch (err) {
+        out.failed += chunk.length;
+        console.log('claimCreditedPages: chunk failed on ' + table + ': ' + ((err && err.message) || err));
+        continue;
+      }
+      if (type !== 'character') {
+        for (const r of chunk) out.pages += await claimSetWikiPages(env, type, r, owner, admins);
+      }
+    }
+  }
+  const total = out.characters + out.scripts + out.collections + out.pages;
+  if (total) {
+    // In FEED_CHANGING_ACTIONS: every permission check reads owner_id.
+    await logActivity(env, sess, 'assign-owner', 'creator', key,
+      total + ' page' + (total === 1 ? '' : 's') + ' credited to ' + name);
   }
   return out;
 }
@@ -5910,9 +6294,22 @@ function sanitizeScriptFields(s) {
     }
     if (Object.keys(out).length) s.grimoire = out; else delete s.grimoire;
   }
+  // An empty list is kept: it says whoever saved the page saw the tags and
+  // picked none, so /api/admin/script-tags leaves it alone.
+  if (Array.isArray(s.tags)) s.tags = ScriptTags.sanitizeScriptTags(s.tags); else delete s.tags;
   // Creator marks after the homebrew names, on the page and in its JSON.
   if (s.creatorMarks) s.creatorMarks = true; else delete s.creatorMarks;
   return '';
+}
+
+/* A script's stored images are written by /api/script-image and by nothing
+   else: every other write keeps what the row has. */
+const SHEETS_PREFIX = 'sheets/';
+const SHEET_KEYS = ['sheets', 'sheetSig', 'sheetsOff'];
+function keepSheets(d, stored) {
+  for (const k of SHEET_KEYS) {
+    if (stored && stored[k] !== undefined) d[k] = stored[k]; else delete d[k];
+  }
 }
 
 /* A stored version about to be written back over `row` — a rollback, or an
@@ -5930,7 +6327,7 @@ function sanitizeScriptFields(s) {
                            (an approval; a rollback restores what WAS live) */
 // customUrl too: the address lives in the custom_url column as well, and an
 // old version must not put the data and the column out of step.
-const RESTORE_PINNED_KEYS = ['curata', 'megaAward', 'megaAwardOptOut', 'curataOptOut', 'creditUnlinked', 'publicEdit', 'editors', 'tagsBy', '_draftNote', 'customUrl'];
+const RESTORE_PINNED_KEYS = [...SHEET_KEYS, 'curata', 'megaAward', 'megaAwardOptOut', 'curataOptOut', 'creditUnlinked', 'publicEdit', 'editors', 'tagsBy', '_draftNote', 'customUrl'];
 async function prepareRestore(env, type, row, d, opts) {
   opts = opts || {};
   const now = parseData(row);
@@ -6981,8 +7378,25 @@ function sanitizePageFields(o, themeBase) {
     const boxes = sanitizeBoxes(o.customBoxes);
     if (boxes.length) o.customBoxes = boxes; else delete o.customBoxes;
   }
+  const ids = sanitizeExportIds(o.exportIds);
+  if (ids) o.exportIds = ids; else delete o.exportIds;
   const theme = PageRender.sanitizeTheme(o.theme, themeBase);
   if (theme) o.theme = theme; else delete o.theme;
+}
+
+// ---- how this script/collection writes the ids in its JSON export ----
+// Render.exportId is the rule; this is the owner's say over it. The default is
+// stored as nothing, so an untouched page keeps following the site.
+function sanitizeExportIds(o) {
+  if (!o || typeof o !== 'object') return null;
+  const modes = Render.EXPORT_ID_MODES.map(m => m.key);
+  const mode = modes.includes(o.mode) ? o.mode : 'short';
+  const affix = Render.exportAffix;
+  const out = { mode, prefix: affix(o.prefix), suffix: affix(o.suffix) };
+  if (out.mode === 'short' && !out.prefix && !out.suffix) return null;
+  if (!out.prefix) delete out.prefix;
+  if (!out.suffix) delete out.suffix;
+  return out;
 }
 
 // ---- validation for wiki pages (/p/{slug}) and news articles ----
@@ -7223,9 +7637,17 @@ function gridRow(d) {
 // Public display projections. Full/card endpoints retain their export schema.
 const BROWSE_FIELDS = ['id', 'slug', 'displayName', 'name', 'author', 'description',
   'tagline', 'header', 'logo', 'characters', 'match', 'include', 'exclude',
-  'classification', 'curata', 'curataFrom', 'megaAward', 'v'];
+  'classification', 'curata', 'curataFrom', 'megaAward', 'v',
+  // the script filter card and its tiles
+  'tags', 'stComplexity', 'playerComplexity', 'sheets'];
 function browseRow(d) {
-  return Object.fromEntries(BROWSE_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  const row = Object.fromEntries(BROWSE_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  // A tile draws the default image and counts the rest.
+  if (row.sheets) {
+    const list = PageRender.scriptSheets(d);
+    if (list.length) row.sheets = [{ src: list[0].src, thumb: list[0].thumb, w: list[0].w, h: list[0].h }]; else delete row.sheets;
+  }
+  return row;
 }
 
 /* ---- `v`: the row's version, for cache-busting image URLs ----
@@ -8245,7 +8667,7 @@ const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
-const FEED_FORMAT_V = 5;
+const FEED_FORMAT_V = 6;
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
@@ -9657,7 +10079,7 @@ function buildJinxIndex(chars, officialNames) {
     v: c.v || '',
     creator: c.creator || '',
     // The id its own export carries, so a jinx naming it exports the same
-    // one (Render.jinxExportId). Only imports have one.
+    // one (Render.schemaJinxId). Only imports have one.
     ...(c.jsonId ? { jsonId: String(c.jsonId) } : {}),
     // The address. `slug` stays the identity, which is what edges and
     // the mirroring are keyed on; this is only ever used to build a link.
@@ -9823,7 +10245,8 @@ async function charsBySlug(env, slugs) {
   };
   let incomplete = false;
   const out = [];
-  for (const results of await Promise.all(chunks.map(readChunk))) {
+  const read = await Promise.all(chunks.map(readChunk));
+  for (const results of read) {
     for (const r of results) {
       try {
         const d = foldLegacyCurata(JSON.parse(r.data));
@@ -9871,6 +10294,320 @@ async function charsBySlug(env, slugs) {
 
    Content-Disposition is what makes it save rather than display; the filename
    is the page's own slug, as the blob version named it. */
+/* ---- a Fancy Scripts design kept with its script or collection ----
+   One JSON file in R2 (fancy/{type}/{PK slug}.json): the same object as the
+   tool's "Save design file", without the roster, which comes from the page.
+   It is what /fancyscripts?s= and ?c= open with, so the "Fancy Sheet" button
+   on a page gives every reader its owner's design. Anyone who can see the
+   page can read it; whoever may edit the page (owner, approved editors,
+   admins; not a protected page's owner) can save it. The prefix is not in
+   R2_SERVE_PREFIXES, so a draft's design is only reachable through here. */
+const FANCY_DESIGN_MAX = 8 * 1024 * 1024;
+const designTooLarge = () => jsonResponse({ error: 'That design is too large to save (8 MB at most). Smaller uploads help.' }, { status: 413 });
+const FANCY_DATA_URL = /^data:[\w.+\/-]*;base64,[A-Za-z0-9+\/=]+$/;
+
+async function fancyDesignRow(env, type, slug) {
+  if (!slug) return null;
+  let row = await getEntityRow(env, type, slug);
+  if (!row && type === 'collection') row = await findCollectionRow(env, slug);
+  return row && row.status !== 'deleted' ? row : null;
+}
+
+const fancyDesignKey = (type, slug) => 'fancy/' + type + '/' + slug + '.json';
+
+async function fancyDesignRoute(env, request, url, method) {
+  const sess = await getSession(env, request);
+  let body = null;
+  if (method === 'POST') {
+    if (!sess) return jsonResponse({ error: 'Log in to save a design to a page.' }, { status: 401 });
+    if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return designTooLarge();
+    const text = await request.text();
+    if (text.length > FANCY_DESIGN_MAX) return designTooLarge();
+    try { body = JSON.parse(text); } catch { return jsonResponse({ error: 'Bad request' }, { status: 400 }); }
+  }
+  const src = body || {};
+  const type = (src.type || url.searchParams.get('type')) === 'collection' ? 'collection' : 'script';
+  const row = await fancyDesignRow(env, type, String(src.slug || url.searchParams.get('slug') || ''));
+  const canSave = !!(sess && row && await canEditPage(env, sess, type, row) &&
+    (sess.isAdmin || !(await isProtected(env, type, row.slug))));
+  if (!row || ((row.status || 'published') !== 'published' && !canSave)) {
+    return jsonResponse({ error: 'Not found' }, { status: 404 });
+  }
+  const key = fancyDesignKey(type, row.slug);
+
+  if (method === 'GET') {
+    const obj = await env.ART.get(key).catch(() => null);
+    let design = null;
+    if (obj) { try { design = await obj.json(); } catch { design = null; } }
+    return jsonResponse({
+      design, savedAt: (obj && obj.customMetadata && obj.customMetadata.at) || '', canSave,
+      // which version of the script a picture drawn now is of (/api/script-image)
+      sig: type === 'script' ? PageRender.sheetSig(parseData(row)) : undefined
+    });
+  }
+
+  if (!canSave) return jsonResponse({ error: 'Only people who can edit this page can save its design.' }, { status: 403 });
+  const limited = await writeLimited(env, request, sess, type);
+  if (limited) return limited;
+  // `base` is the savedAt this browser loaded ('' when there was no design).
+  // Another editor's save since then is a 409, unless they chose to replace it.
+  const checked = src.base !== undefined && !src.force;
+  const stale = at => jsonResponse({
+    error: 'Someone else saved this design after you opened it.', conflict: true, savedAt: at || ''
+  }, { status: 409 });
+  let current = null;
+  if (checked) {
+    try { current = await env.ART.get(key); }
+    catch { return jsonResponse({ error: 'Could not read the saved design. Try again in a moment.' }, { status: 503 }); }
+    const at = (current && current.customMetadata && current.customMetadata.at) || '';
+    if (current && at !== String(src.base || '')) return stale(at);
+  }
+  if (src.remove) {
+    await env.ART.delete(key);
+    return jsonResponse({ ok: true, removed: true });
+  }
+  const d = cleanFancyDesign(src.design);
+  if (!d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
+  delete d.script;
+  delete d.sourceLabel;
+  const at = new Date().toISOString();
+  const written = await env.ART.put(key, JSON.stringify(d), {
+    // Two saves on one base at the same moment: the second is told as well.
+    ...(checked ? { onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: '*' } } : {}),
+    httpMetadata: { contentType: 'application/json' },
+    customMetadata: { owner: String(sess.userId), at },
+  });
+  if (checked && written === null) {
+    const now = await env.ART.get(key).catch(() => null);
+    return stale(now && now.customMetadata && now.customMetadata.at);
+  }
+  return jsonResponse({ ok: true, savedAt: at });
+}
+
+/* ---- a script's stored images ----
+   data.sheets = [{src, thumb, kind, label, w, h}], the first one being the
+   script's default image: the picture its page, its tile on /scripts and its
+   link preview show. Two kinds live in the one list: pages Fancy Scripts drew
+   (kind front/night/jinx/back), replaced as a set whenever the script or its
+   design is saved, and uploads (kind upload), which nothing ever redraws over.
+   sheetSig is PageRender.sheetSig() of the script the drawn ones show;
+   sheetsOff says the owner took them all off, so nothing draws them again
+   unasked. The browser makes both sizes (the Worker has no image encoder);
+   the keys are minted here and never reused, so the files are immutable.
+   Who may edit the page may change them, as for its other art. */
+const SHEET_BYTES = 3 * 1024 * 1024, SHEET_THUMB_BYTES = 400 * 1024, SHEET_SIDE_MAX = 4000;
+const SHEET_BODY_MAX = 26 * 1024 * 1024;
+const sheetFiles = list => (Array.isArray(list) ? list : []).flatMap(x => x ? [x.src, x.thumb] : [])
+  .filter(k => typeof k === 'string' && k.startsWith(SHEETS_PREFIX));
+async function dropSheetFiles(env, list) {
+  const keys = sheetFiles(list);
+  if (keys.length && env.ART) await env.ART.delete(keys).catch(() => {});
+}
+function sheetBytes(dataUrl, max) {
+  const m = /^data:(image\/[a-z]+);base64,/.exec(String(dataUrl || '').slice(0, 40));
+  const kind = m && m[1] !== 'image/gif' && UPLOAD_CONTENT_TYPES[m[1]];
+  if (!kind) return { error: 'Images must be PNG, JPEG or WebP.' };
+  if (dataUrl.length > max * 1.4 + 64) return { error: 'That image is too large.' };
+  let bytes;
+  try { bytes = base64ToBytes(dataUrl.slice(m[0].length)); } catch { return { error: 'That image could not be read.' }; }
+  if (sniffImageType(bytes) !== kind.type) return { error: 'That image could not be read.' };
+  const dims = imageDims(bytes);
+  if (!dims || !dims.w || !dims.h || dims.w > SHEET_SIDE_MAX || dims.h > SHEET_SIDE_MAX) return { error: 'That image is too large.' };
+  return { bytes, kind, dims };
+}
+
+async function scriptImageRoute(env, request, sess) {
+  const bad = (error, status, more) => jsonResponse({ error, ...more }, { status: status || 400 });
+  if (!env.ART) return bad('Image storage is not configured.', 500);
+  if (Number(request.headers.get('content-length') || 0) > SHEET_BODY_MAX) return bad('Those images are too large.', 413);
+  const b = await request.json().catch(() => null);
+  if (!b || typeof b !== 'object') return bad(BAD_POST);
+  const row = await getEntityRow(env, 'script', String(b.slug || ''));
+  if (!row || row.status === 'deleted') return bad('Not found', 404);
+  if (!await canEditPageArt(env, sess, 'script', row)) return bad('Only people who can edit this script can change its images.', 403);
+  if (!sess.isAdmin && await isProtected(env, 'script', row.slug)) return bad(PROTECTED_MSG, 423);
+  const limited = await writeLimited(env, request, sess, 'scriptImage');
+  if (limited) return limited;
+
+  // The files first: they are only named by the row once they are stored.
+  const fresh = [];
+  const incoming = b.action === 'set' ? b.images : b.action === 'add' ? [b.image] : [];
+  if (b.action === 'set' && (!Array.isArray(incoming) || !incoming.length)) return bad(BAD_POST);
+  if (b.action === 'set' && b.auto && parseData(row).sheetsOff) return jsonResponse({ ok: true, skipped: true, sheets: [] });
+  const folder = SHEETS_PREFIX + (kebab(row.slug) || 'script').slice(0, 100) + '/';
+  const parsed = [];
+  for (const im of (incoming || []).slice(0, PageRender.SHEETS_MAX)) {
+    const full = sheetBytes(im && im.data, SHEET_BYTES), thumb = sheetBytes(im && im.thumb, SHEET_THUMB_BYTES);
+    if (full.error || thumb.error) return bad(full.error || thumb.error);
+    parsed.push({ im, full, thumb });
+  }
+  for (const { im, full, thumb } of parsed) {
+    const id = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 14);
+    const src = folder + id + '.' + full.kind.exts[0], th = folder + id + '-t.' + thumb.kind.exts[0];
+    for (const [k, f] of [[src, full], [th, thumb]]) {
+      await env.ART.put(k, f.bytes, {
+        httpMetadata: { contentType: f.kind.type }, customMetadata: { owner: String(sess.userId), w: String(f.dims.w) }
+      });
+    }
+    fresh.push({
+      src, thumb: th, kind: b.action === 'add' ? 'upload' : ['front', 'night', 'jinx', 'back'].includes(im.kind) ? im.kind : 'front',
+      label: String(im.label || '').replace(/\s+/g, ' ').trim().slice(0, 60), w: full.dims.w, h: full.dims.h
+    });
+  }
+
+  // Read, change and write the one field, against the row as it is NOW: a
+  // save of the page may have landed while the files went up. updated_at
+  // stays put, or an open editor's next save would read as a conflict.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const now = attempt ? await getEntityRow(env, 'script', row.slug) : row;
+    if (!now || now.status === 'deleted') break;
+    const d = parseData(now);
+    const had = PageRender.scriptSheets(d);
+    let list = had;
+    if (b.action === 'set') {
+      const ups = had.filter(x => x.kind === 'upload');
+      // An upload chosen as the default stays the default.
+      list = had.length && had[0].kind === 'upload' ? ups.concat(fresh) : fresh.concat(ups);
+    } else if (b.action === 'add') {
+      if (had.length >= PageRender.SHEETS_MAX) { await dropSheetFiles(env, fresh); return bad('A script holds ' + PageRender.SHEETS_MAX + ' images. Remove one first.', 409); }
+      list = fresh.concat(had);
+    } else if (b.action === 'default' || b.action === 'remove') {
+      const hit = had.find(x => x.src === b.src);
+      if (!hit) return bad('That image is no longer there.', 404, { sheets: had });
+      list = had.filter(x => x !== hit);
+      if (b.action === 'default') list.unshift(hit);
+    } else return bad(BAD_POST);
+    // Over the limit, the drawn pages at the end go before an upload does.
+    while (list.length > PageRender.SHEETS_MAX) {
+      let i = list.length - 1;
+      while (i > 0 && list[i].kind === 'upload') i--;
+      list.splice(i, 1);
+    }
+    if (list.length) d.sheets = list; else delete d.sheets;
+    if (b.action === 'set') d.sheetSig = /^[a-z0-9]{1,16}$/.test(String(b.sig || '')) ? String(b.sig) : '';
+    if (!list.some(x => x.kind !== 'upload')) delete d.sheetSig;
+    if (b.action === 'remove' && !list.length) d.sheetsOff = true;
+    else if (list.length) delete d.sheetsOff;
+    const done = await env.DB.prepare('UPDATE scripts SET data=? WHERE slug=? AND data=?').bind(JSON.stringify(d), row.slug, now.data).run();
+    if (!(done && done.meta && done.meta.changes)) continue;
+    await bumpContentVersion(env, 'script');
+    const kept = new Set(sheetFiles(list));
+    const gone = sheetFiles(had).concat(sheetFiles(fresh)).filter(k => !kept.has(k));
+    if (gone.length) await env.ART.delete(gone).catch(() => {});
+    if (!b.auto) await logActivity(env, sess, 'script-image', 'script', row.slug, d.name || row.slug);
+    return jsonResponse({ ok: true, sheets: list, sheetSig: d.sheetSig || '', sheetsOff: !!d.sheetsOff });
+  }
+  await dropSheetFiles(env, fresh);
+  return bad('The script changed while saving. Try again.', 409);
+}
+
+/* A design as a browser sent it, or null when it is not one. Uploaded images
+   and fonts end up inside CSS in the browser that opens it: only plain
+   base64 data: URLs (and plain font names) are stored. */
+function cleanFancyDesign(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d) || d.app !== 'fancyscripts' || !d.options || typeof d.options !== 'object') return null;
+  const dataUrls = (map, kind, keyRe) => Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {})
+    .filter(([k, v]) => keyRe.test(k) && typeof v === 'string' && v.startsWith('data:' + kind) && FANCY_DATA_URL.test(v)));
+  d.assets = dataUrls(d.assets, 'image/', /^[\w-]{1,40}$/);
+  d.fonts = dataUrls(d.fonts, '', /^[\w \-]{1,60}$/);
+  return d;
+}
+
+/* ---- My Designs: a member's own Fancy Scripts designs, on the account ----
+   One R2 object per (account, script key): the same object as "Save design
+   file", script included, so it opens on any device. Private: only its own
+   account reads it, and the prefix is served by nothing else. The list is
+   R2's own (customMetadata carries the key, the name and the stamp), so
+   there is no table. See "Designs on the account" in CLAUDE.md. */
+const MY_DESIGNS_MAX = 25;
+const MY_DESIGNS_PREFIX = 'fancy-mine/';
+// Metadata is capped at 2 KB an object and is kept URL-encoded (plain ASCII).
+const MY_DESIGN_KEY_MAX = 120, MY_DESIGN_NAME_MAX = 60;
+const myDesignObject = async (userId, key) => MY_DESIGNS_PREFIX + userId + '/' + (await sha256Hex(key)).slice(0, 32) + '.json';
+const decodeMeta = v => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
+async function myDesignsList(env, userId) {
+  const res = await env.ART.list({ prefix: MY_DESIGNS_PREFIX + userId + '/', limit: 1000, include: ['customMetadata'] });
+  return ((res && res.objects) || []).map(o => {
+    const m = o.customMetadata || {};
+    return { key: decodeMeta(m.k), name: decodeMeta(m.n), at: m.at || '', size: o.size || 0, obj: o.key };
+  }).filter(x => x.key).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+async function myDesignsRoute(env, request, url, method, sess) {
+  if (!env.ART) return jsonResponse({ error: 'Storage is not configured' }, { status: 500 });
+  if (method === 'GET') {
+    const key = url.searchParams.get('key');
+    if (key == null) {
+      const designs = (await myDesignsList(env, sess.userId)).map(({ obj, ...d }) => d);
+      // `owner` lets the browser tell whose designs it holds, whatever the username is now.
+      return jsonResponse({ designs, max: MY_DESIGNS_MAX, owner: sess.userId });
+    }
+    let obj;
+    // Not "not found": the browser would take its design for a deleted one.
+    try { obj = await env.ART.get(await myDesignObject(sess.userId, cutText(key, MY_DESIGN_KEY_MAX))); }
+    catch { return jsonResponse({ error: 'Could not read the saved design. Try again in a moment.' }, { status: 503 }); }
+    let design = null;
+    if (obj) { try { design = await obj.json(); } catch { design = null; } }
+    if (!design) return jsonResponse({ error: 'Not found' }, { status: 404 });
+    return jsonResponse({ design, owner: sess.userId, at: (obj.customMetadata && obj.customMetadata.at) || '' });
+  }
+  if (Number(request.headers.get('content-length') || 0) > FANCY_DESIGN_MAX) return designTooLarge();
+  const text = await request.text();
+  if (text.length > FANCY_DESIGN_MAX) return designTooLarge();
+  let b;
+  try { b = JSON.parse(text); } catch { return jsonResponse({ error: 'Bad request' }, { status: 400 }); }
+  if (b && b.remove != null) {
+    await env.ART.delete(await myDesignObject(sess.userId, cutText(b.remove, MY_DESIGN_KEY_MAX)));
+    return jsonResponse({ ok: true, removed: true });
+  }
+  const key = cutText((b && b.key) || '', MY_DESIGN_KEY_MAX);
+  const d = cleanFancyDesign(b && b.design);
+  if (!key || !d) return jsonResponse({ error: 'That is not a Fancy Scripts design.' }, { status: 400 });
+  const name = cutText(String(b.name || 'Untitled').trim(), MY_DESIGN_NAME_MAX) || 'Untitled';
+  const objKey = await myDesignObject(sess.userId, key);
+  const body = JSON.stringify(d);
+  const owner = String(sess.userId);
+  // Base the decision and the conditional write on the same object. R2
+  // returns null if the condition fails. Never replace an unreadable copy.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await env.ART.get(objKey);
+    const meta = current && current.customMetadata || {};
+    const old = current && await current.text();
+    if (current && !old) return jsonResponse({ error: 'Could not read the saved design.' }, { status: 503 });
+    if (old === body && meta.n === encodeURIComponent(name)) {
+      return jsonResponse({ ok: true, at: meta.at, name, copy: '' });
+    }
+    const clash = current && meta.at !== String(b.base || '');
+    if ((!current || clash) && (await myDesignsList(env, sess.userId)).length >= MY_DESIGNS_MAX) {
+      return jsonResponse({ error: 'Your account holds ' + MY_DESIGNS_MAX + ' designs. Delete one to save more.', full: true, max: MY_DESIGNS_MAX }, { status: 409 });
+    }
+    let copy = '';
+    if (clash) {
+      // Concurrent retries preserving the same version share one backup.
+      const suffix = (await sha256Hex(key + ':' + meta.at + ':' + current.etag)).slice(0, 16);
+      const copyKey = cutText(key, MY_DESIGN_KEY_MAX - 17) + '~' + suffix;
+      copy = cutText(decodeMeta(meta.n) || name, MY_DESIGN_NAME_MAX - 7) + ' (copy)';
+      const backup = await myDesignObject(sess.userId, copyKey);
+      const kept = await env.ART.put(backup, old, {
+        onlyIf: { etagDoesNotMatch: '*' },
+        httpMetadata: { contentType: 'application/json' },
+        customMetadata: { owner, k: encodeURIComponent(copyKey), n: encodeURIComponent(copy), at: meta.at },
+      });
+      if (!kept) {
+        const prior = await env.ART.get(backup);
+        if (!prior || await prior.text() !== old) continue;
+      }
+    }
+    const at = new Date(Math.max(Date.now(), (Date.parse(meta.at) || 0) + 1)).toISOString();
+    const written = await env.ART.put(objKey, body, {
+      onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: '*' },
+      httpMetadata: { contentType: 'application/json' },
+      customMetadata: { owner, k: encodeURIComponent(key), n: encodeURIComponent(name), at },
+    });
+    if (written) return jsonResponse({ ok: true, at, name, copy });
+  }
+  return jsonResponse({ error: 'The design changed while saving.' }, { status: 409 });
+}
+
 async function pageJsonResponse(env, ctx, request, url) {
   const type = url.searchParams.get('type') === 'collection' ? 'collection' : 'script';
   const slug = String(url.searchParams.get('slug') || '');
@@ -9905,7 +10642,15 @@ async function pageJsonResponse(env, ctx, request, url) {
       ? (d.characters || []).map(x => chars.find(c => c.slug === x)).filter(Boolean)
       : PageRender.sortCollectionMembers(d, PageRender.resolveCollectionMembers(d, chars));
     if (isScript && d.creatorMarks) setMarkRegistry(await cachedMarkRegistry(env, ctx).catch(() => null));
-    text = PageRender.buildPageExport(name, d.author, d.logo || d.header, entries, isScript ? d : undefined);
+    // The official roster, so a jinx naming an official character keeps the
+    // official id — the one id an export must never rewrite (see jinxIdWriter).
+    Render.setOfficialNames(await officialNameMap(env, url.origin).catch(() => ({})));
+    // A collection hands over the same narrow view its own page does, so this
+    // download and the JSON box on /collection/ cannot write different ids.
+    // The whole row would drag a SCRIPT's _meta fields (background, hideTitle,
+    // almanac, the night order) onto a page that has none of them.
+    text = PageRender.buildPageExport(name, d.author, d.logo || d.header, entries,
+      isScript ? d : { id: d.id, slug: d.slug, name, exportIds: d.exportIds });
   }
   const file = (isScript ? d.slug : (d.id || d.slug) || 'page').replace(/[^a-z0-9._-]+/gi, '-');
   return new Response(text, {
@@ -9983,9 +10728,9 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   // table. A collection's membership is matched on `appearsIn` at read time,
   // so it does — but from the memoised card feed, not a fresh full parse.
   // Scripts can carry imported official roles ('off-' slugs), so resolve them.
-  // An arranged night order needs this call on an all-homebrew script too: it
-  // is what loads the night's non-character steps.
-  const needOfficial = isScript && ((d.characters || []).some(s => String(s).indexOf('off-') === 0) || d.nightOrder);
+  // An all-homebrew script needs it too: it is what loads the night's
+  // non-character steps, and the night order is always on the page.
+  const needOfficial = isScript;
   // Custom wiki pages hanging off this script/collection. They live nowhere
   // else on the site, so this list is the only way in (besides the author's
   // page). Drafts show only to whoever may edit them.
@@ -10020,6 +10765,10 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   // suspension before the render (see setWikiTextRegistries).
   WikiRender.setCharLinks(links || {});
   WikiRender.setOfficialNames(officialNames);
+  // render.js's copy too: a jinx naming an official character is recognised
+  // as one by the page's JSON box, and an official id is the one id an export
+  // must leave exactly as it found it (see jinxIdWriter in render-page.js).
+  Render.setOfficialNames(officialNames);
   const boxesHTML = WikiRender.renderBoxes(d.customBoxes, { linkRoot: '../' });
   const pageKey = isScript ? d.slug : (d.id || d.slug);
   const newPageHref = mayEditParent
@@ -10047,7 +10796,8 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   const canonical = url.origin + (isScript ? '/s/' : '/collection/') + encodeURIComponent(address);
   // A banner or logo can be an absolute URL (Bloodstar imports, remote art),
   // which must not be glued onto this origin's /assets/ path.
-  const imgPath = String(d.header || d.logo || 'logo/og.png');
+  const sheet = isScript ? PageRender.scriptSheets(d)[0] : null;
+  const imgPath = String(d.header || d.logo || (sheet && sheet.src) || 'logo/og.png');
   const img = /^https?:\/\//i.test(imgPath) ? imgPath : url.origin + '/assets/' + imgPath;
   const draftBanner = isDraft
     ? '<div style="background:#7a5c18;color:#f7ecd0;text-align:center;padding:10px 16px;font-family:\'TradeGothicLT\',\'Libre Franklin\',sans-serif;letter-spacing:.04em">' + SYS.draftPage + ' <a href="' + attr(editHref) + '" style="color:#ffe9ad">' + SYS.draftEditorLink + '</a>.</div>' +
@@ -10056,7 +10806,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
 
   const html = pageShell({
     title: (isDraft ? 'Draft: ' : '') + name, desc, canonicalUrl: canonical,
-    ogImage: img, ogCard: d.header ? 'summary_large_image' : 'summary',
+    ogImage: img, ogCard: d.header || (sheet && !d.logo) ? 'summary_large_image' : 'summary',
     body, draftBanner,
     ...ta,
     bootstrap: `window.SSR = true; window.LINK_ROOT = '../'; window.PAGE_TYPE = ${jsStr(type)}; window.PAGE_SLUG = ${jsStr(isScript ? d.slug : (d.id || d.slug))};` +
@@ -10316,7 +11066,8 @@ function edgeImagePut(ctx, request, res) {
 }
 
 async function serveR2Image(env, ctx, request, url, key) {
-  const versioned = url.searchParams.has('v');
+  // A script image's key is minted once and never written again.
+  const versioned = url.searchParams.has('v') || key.startsWith(SHEETS_PREFIX);
   if (versioned) {
     const hit = await edgeImageHit(request);
     if (hit) return hit;
@@ -11898,6 +12649,8 @@ const app = {
           // no header — which is every Bloodstar import — drew the text
           // banner on its card while its own page showed the logo.
           o.logo = d.logo || '';
+          const sheet = PageRender.scriptSheets(d)[0];
+          if (sheet) o.sheets = [{ src: sheet.src, thumb: sheet.thumb, w: sheet.w, h: sheet.h }];
           o.characters = Array.isArray(d.characters) ? d.characters.length : 0;
         } else {
           // Collection URLs use the kebab id, never the PK slug — legacy rows
@@ -12254,7 +13007,7 @@ const app = {
         customUrls('script'), customUrls('wikipage')
       ]);
       const staticPages = ['', 'recent', 'all-characters', 'all-collections', 'scripts', 'tags', 'creators',
-        'script', 'tools', 'tokens', 'grimforge', 'iconforge', 'mass-upload',
+        'script', 'tools', 'tokens', 'grimforge', 'iconforge', 'fancyscripts', 'mass-upload',
         'steven-approved-order', 'rules', 'news', 'jinxes', 'articles', 'galleries', 'starlit', 'fridge', 'grimoire'];
       const urls = staticPages.map(p => '<url><loc>' + xmlEsc(url.origin + '/' + p) + '</loc></url>');
       const lastmod = r => r.updated_at ? '<lastmod>' + xmlEsc(String(r.updated_at).slice(0, 10)) + '</lastmod>' : '';
@@ -12439,7 +13192,10 @@ const app = {
       const u = await env.DB.prepare(
         `SELECT username, email, is_admin, display_name, avatar_url, email_verified, discord_id, password_hash
          FROM users WHERE id=?`
-      ).bind(sess.userId).first().catch(() => null);
+      ).bind(sess.userId).first().catch(() => undefined);
+      // A read that failed says nothing about who this is: answering "logged
+      // out" would clear the cookie and move an open editor to a guest's work.
+      if (u === undefined) return jsonResponse({ error: 'Try again in a moment.' }, { status: 503 });
       if (!u) return jsonResponse({ loggedIn: false, isAdmin: false }, { 'Set-Cookie': clearCookie() });
       // Unread DM count (dms table may not exist until the first message),
       // and the account's dark mode choice (its own read: the profile column
@@ -12457,7 +13213,7 @@ const app = {
       unreadMessages = unread ? unread.n : 0;
       return jsonResponse({
         dark: parseProfileExtra(prefs).dark,
-        loggedIn: true,
+        loggedIn: true, userId: sess.userId,
         isAdmin: !!u.is_admin,
         username: u.username,
         displayName: u.display_name || u.username,
@@ -12473,6 +13229,17 @@ const app = {
     // The Download JSON button on /s/ and /collection/ points straight here.
     if (method === 'GET' && path === '/api/page-json') {
       return pageJsonResponse(env, ctx, request, url);
+    }
+
+    // The save is answered inside the POST gate below, after the suspended
+    // account and wiki lock checks.
+    if (path === '/api/fancy-design' && method === 'GET') {
+      return fancyDesignRoute(env, request, url, method);
+    }
+    if (path === '/api/my-designs' && method === 'GET') {
+      const sess = await getSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not logged in' }, { status: 401 });
+      return myDesignsRoute(env, request, url, method, sess);
     }
 
     /* ---- read a Bloodstar project ----
@@ -13458,6 +14225,13 @@ const app = {
       // act on it.
       if (!owns) delete pageData.editors;
       if (!editable) delete pageData._draftNote;
+      if (type === 'character') {
+        // The address off the ROW, never the stored `page` — same rule as
+        // buildPublicJSON: what an editor wrote there years ago is not where
+        // the page lives now, and the address is what says which set the id
+        // is qualified by.
+        pageData.page = 'c/' + String(row.url_slug || row.slug || '');
+      }
       /* Curata is admin-only to GRANT and the creator's to decline, so the
          editor has to be told which of the two it is looking at before it
          offers the opt-out — and a character usually has the mark because a
@@ -13637,6 +14411,19 @@ const app = {
       if (!sess) return jsonResponse({ error: 'Not logged in' }, { status: 401 });
       const expand = url.searchParams.get('expand') === '1';
       return jsonResponse(await favoritesPayload(env, sess.userId, expand, url.origin));
+    }
+
+    // ---------- MY SCRIPTS (the Script Builder's saved scripts) ----------
+    if (method === 'GET' && path === '/api/my-scripts') {
+      const sess = await getSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not logged in' }, { status: 401 });
+      await ensureMyScriptsTable(env);
+      const { results } = await env.DB.prepare(
+        'SELECT id, data, updated, saved FROM script_library WHERE user_id=? ORDER BY updated DESC'
+      ).bind(sess.userId).all();
+      const scripts = (results || []).map(myScriptOut).filter(Boolean);
+      // `owner` lets the browser tell whose list it holds, whatever the username is now.
+      return jsonResponse({ scripts, max: MY_SCRIPTS_MAX, owner: sess.userId });
     }
 
     // ---------- DISCORD SIGN-IN HEALTH CHECK (admin only) ----------
@@ -14535,6 +15322,15 @@ const app = {
       return jsonResponse({ view, comments: queue, openReports: (open && open.n) || 0 });
     }
 
+    // ---------- ADMIN: SCRIPT IMAGES ----------
+    if (method === 'GET' && path === '/api/admin/script-images') {
+      const sess = await adminSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+      const { results } = await env.DB.prepare("SELECT slug, name, data FROM scripts WHERE status='published' ORDER BY rowid DESC").all();
+      const items = (results || []).filter(r => PageRender.sheetsStale(parseData(r))).map(r => ({ slug: r.slug, name: r.name }));
+      return jsonResponse({ ok: true, total: (results || []).length, items });
+    }
+
     // ---------- ADMIN: CARD THUMBNAILS ----------
     // Which characters still draw their card from the full-size art because
     // no thumb/{file}.webp exists for it (see THUMB_PREFIX). "Missing" means:
@@ -14938,7 +15734,7 @@ const app = {
       // /api/attachment does not: modmail uses it too, and the comment it
       // would belong to is refused here anyway.
       const isContentWrite = ['/api/character', '/api/collection', '/api/script', '/api/wiki-page', '/api/publish', '/api/delete', '/api/upload', '/api/bloodstar-art', '/api/comments', '/api/jinx',
-        '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path);
+        '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/fancy-design', '/api/script-image', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path) && method !== 'GET';
 
       // What a SUSPENDED account may still reach. Everything else that writes
       // is closed to them. The old rule only covered the content-write list
@@ -14964,6 +15760,15 @@ const app = {
       if (isContentWrite && await isWikiLocked(env)) {
         return jsonResponse({ error: 'The wiki is locked. Editing and page creation are temporarily disabled.' }, { status: 423 });
       }
+
+      // The cookie may have changed since this editor opened in another tab.
+      // Never apply a queued write (including a delete) to a different account.
+      if (['/api/my-scripts', '/api/my-scripts/image', '/api/my-designs', '/api/fancy-design'].includes(path) &&
+          request.headers.get('X-Tool-Owner') !== String(sess.userId)) {
+        return jsonResponse({ error: 'Account changed.', accountChanged: true }, { status: 409 });
+      }
+      if (path === '/api/fancy-design') return fancyDesignRoute(env, request, url, method);
+      if (path === '/api/script-image') return scriptImageRoute(env, request, sess);
 
       // ---- account settings ----
       if (path === '/api/account/profile') {
@@ -15141,6 +15946,15 @@ const app = {
         }
         await run('DELETE FROM favorites WHERE user_id=?', id);
         await run('DELETE FROM fav_lists WHERE user_id=?', id).catch(() => {});
+        await run('DELETE FROM script_library WHERE user_id=?', id);
+        // So do the Fancy Scripts designs kept on the account.
+        try {
+          const mine = env.ART && await env.ART.list({ prefix: MY_DESIGNS_PREFIX + id + '/', limit: 1000 });
+          if (mine && mine.objects.length) await env.ART.delete(mine.objects.map(o => o.key));
+        } catch { /* nothing reads them without the account */ }
+        // And the images uploaded for those scripts, unless a page uses one.
+        try { if (env.ART) await freeLibraryImages(env, id, 0); }
+        catch { /* the orphan sweep finds what is left */ }
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM badge_awards WHERE user_id=?', id);
         await run('DELETE FROM badge_counts WHERE user_id=?', id);
@@ -16917,6 +17731,17 @@ const app = {
         return jsonResponse({ error: 'Unknown action' }, { status: 400 });
       }
 
+      // ---------- MY SCRIPTS AND MY DESIGNS (kept on the account) ----------
+      if (path === '/api/my-designs') {
+        if (await rateLimited(env, request, 'mydesign', 400, 3600, { sess })) {
+          return tooManyResponse('Too many saves in the last hour. Your design is still kept in this browser.', 3600);
+        }
+        return myDesignsRoute(env, request, url, method, sess);
+      }
+
+      if (path === '/api/my-scripts') return saveMyScripts(env, ctx, request, sess);
+      if (path === '/api/my-scripts/image') return saveMyScriptImage(env, request, sess);
+
       /* ---------- TAG SUGGESTIONS (worker/autotag.js) ----------
          The editors' "Suggest tags" button. Reads nothing private and writes
          nothing: the answer goes back to the tag picker, where the person
@@ -17144,6 +17969,9 @@ const app = {
         if (!c.editors || !c.editors.length) delete c.editors;
         // Admin-only flag: keep whatever is stored, ignore the client.
         c.curata = existing ? !!parseData(existing).curata : false;
+        // Declining the mark is a character's choice; on a set a posted one would
+        // be a guest switching the admins' mark off.
+        delete c.curataOptOut;
         // The MegaSupaUltra award is set in D1 by hand; same rule.
         if (existing && parseData(existing).megaAward) c.megaAward = true; else delete c.megaAward;
         // The owner's "this credit isn't mine" tick — see CREDIT_UNLINKED_SQL.
@@ -17257,6 +18085,9 @@ const app = {
         let status = s.status === 'draft' ? 'draft' : 'published';
         delete s.status;
         const storedScript = existing ? parseData(existing) : null;
+        keepSheets(s, storedScript);
+        // A form from before tags existed posts none, which is not a choice.
+        if (!s.tags && storedScript && storedScript.tags) s.tags = ScriptTags.sanitizeScriptTags(storedScript.tags);
         let editorsAdded = [], editorsUnknown = [];
         if (existing && perm !== 'owner') {
           // Publishing, and who may edit, belong to the creator.
@@ -17275,6 +18106,9 @@ const app = {
         if (!s.editors || !s.editors.length) delete s.editors;
         // Admin-only flag: keep whatever is stored, ignore the client.
         s.curata = existing ? !!parseData(existing).curata : false;
+        // Declining the mark is a character's choice; on a set a posted one would
+        // be a guest switching the admins' mark off.
+        delete s.curataOptOut;
         // The owner's "this credit isn't mine" tick — see CREDIT_UNLINKED_SQL.
         setCreditUnlinked(s, storedScript, perm);
         // A new script never lands on somebody's custom address: the slug
@@ -17631,6 +18465,9 @@ const app = {
         // bookmarks pointing at it (a soft-deleted page keeps them, since it
         // can be restored), its comments, suggestions, views and protection.
         await dropPageRefs(env, type, row.slug);
+        // its Fancy Scripts design too, or a new page on the slug would open with it
+        if (type !== 'character') { try { await env.ART.delete(fancyDesignKey(type, row.slug)); } catch { /* a stray file must not fail the purge */ } }
+        if (type === 'script') await dropSheetFiles(env, parseData(row).sheets);
         // A script's or collection's custom wiki pages went down with it when
         // it was deleted; purged, there is nothing for them to come back
         // with, and a new set taking the same slug would adopt them. So they
@@ -17904,7 +18741,9 @@ const app = {
       // as deliberately unlinked, {name, clear: true} to go back to deciding by
       // ownership. This is what covers bulk-imported pages, which have no owner
       // and so can never prove who made them. The control lives on the creator
-      // page itself, where you notice the problem.
+      // page itself, where you notice the problem. Linking also hands the
+      // account the name's unowned pages (claimCreditedPages); the other two
+      // branches move nothing.
       if (path === '/api/admin/creator-alias') {
         const b = await request.json().catch(() => ({}));
         const name = String(b.name || '').trim();
@@ -17930,7 +18769,10 @@ const app = {
             'INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
           ).bind(key, u.username).run();
           await logActivity(env, sess, 'update', 'creator', name, u.username);
-          return jsonResponse({ ok: true, username: u.username });
+          // The pages go with the name — see claimCreditedPages. The counts
+          // come back so the creator page can say what actually moved.
+          const claimed = await claimCreditedPages(env, sess, name, u.id);
+          return jsonResponse({ ok: true, username: u.username, claimed });
         }
         // Empty value = "this name has no account", overruling any ownership match.
         await env.DB.prepare(
@@ -19453,6 +20295,34 @@ const app = {
       // owner fills the gap. ALWAYS dry-run it first: {dryRun:true} returns
       // the count and the reasons without touching anything.
       // The old /api/admin/demote-no-icon path still works.
+      if (path === '/api/admin/script-tags') {
+        const b = await request.json().catch(() => ({}));
+        const [scripts, chars] = await Promise.all([
+          env.DB.prepare("SELECT slug, name, data FROM scripts WHERE status='published'").all(),
+          env.DB.prepare("SELECT slug, tags FROM characters WHERE status='published'").all()
+        ]);
+        const tagsOf = new Map((chars.results || []).map(c => [c.slug, c.tags || '']));
+        const hits = [];
+        for (const r of scripts.results || []) {
+          const d = readRowDataStrict(r);
+          if (!d || Array.isArray(d.tags)) continue;
+          const tags = ScriptTags.sanitizeScriptTags(ScriptTags.suggest((Array.isArray(d.characters) ? d.characters : []).map(s => (
+            { tags: String(s).startsWith('off-') ? OFFICIAL_TAGS[String(s).slice(4)] || '' : tagsOf.get(s) || '' }))));
+          if (tags.length) hits.push({ slug: r.slug, name: r.name, tags, was: r.data, d });
+        }
+        const pages = hits.slice(0, 300).map(h => ({ slug: h.slug, name: h.name, tags: h.tags }));
+        if (b.dryRun !== false) return jsonResponse({ ok: true, dryRun: true, count: hits.length, pages });
+        let count = 0;
+        // updated_at stays: this is not an edit of anybody's.
+        for (let i = 0; i < hits.length; i += 50) {
+          const done = await env.DB.batch(hits.slice(i, i + 50).map(h =>
+            env.DB.prepare('UPDATE scripts SET data=? WHERE slug=? AND data=?').bind(JSON.stringify({ ...h.d, tags: h.tags }), h.slug, h.was)));
+          for (const x of done) if (x && x.meta && x.meta.changes) count++;
+        }
+        await logActivity(env, sess, 'script-tags', 'script', null, count + ' script(s) given suggested tags');
+        return jsonResponse({ ok: true, count });
+      }
+
       if (path === '/api/admin/demote-incomplete' || path === '/api/admin/demote-no-icon') {
         const b = await request.json().catch(() => ({}));
         const { results } = await env.DB.prepare(
@@ -20070,6 +20940,18 @@ const app = {
           await reinsertRows(env, 'comments', (bk.pageComments || []).filter(c => wikiBack.has(c.slug)));
           await reinsertRows(env, 'revisions', (bk.pageRevisions || []).filter(c => wikiBack.has(c.slug)));
         }
+        // The Script Builder's saved scripts, for the account given; one it has
+        // under the same id stays as it is.
+        let myScripts = 0;
+        if (!one && ownerId && Array.isArray(bk.myScripts) && bk.myScripts.length) {
+          await ensureMyScriptsTable(env);
+          for (const r of bk.myScripts) {
+            const res = await env.DB.prepare(
+              'INSERT OR IGNORE INTO script_library (user_id, id, data, updated, saved) VALUES (?,?,?,?,?)'
+            ).bind(ownerId, String(r.id), String(r.data), Number(r.updated) || 0, Number(r.saved) || 0).run().catch(() => null);
+            myScripts += (res && res.meta && res.meta.changes) || 0;
+          }
+        }
         let comments = 0;
         if (!one) {
           const ids = (bk.comments || []).filter(c => c.status === 'visible').map(c => Number(c.id)).filter(Boolean);
@@ -20085,7 +20967,7 @@ const app = {
         await bumpContentVersion(env, 'all');
         await logActivity(env, sess, 'restore-account', 'user', null,
           (bk.user && bk.user.username || '?') + ' (' + restored.length + ' page' + (restored.length === 1 ? '' : 's') + ')');
-        return jsonResponse({ ok: true, restored, skipped, comments });
+        return jsonResponse({ ok: true, restored, skipped, comments, myScripts });
       }
 
       // ---- admin: bulk actions across many pages ----

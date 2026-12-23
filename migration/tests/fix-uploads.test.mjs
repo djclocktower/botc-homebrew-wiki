@@ -284,3 +284,20 @@ test('a leftover art file with no page behind it stops blocking its slot after a
   art.objects.get('art/kept.png').uploaded = new Date(Date.now() - 7200e3);
   assert.equal((await upload(1, 'art/kept.png')).status, 403);
 });
+
+test('a guest cannot switch off the Curata mark on a script or collection', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f);
+  f.insert('collections', 'cc', { id: 'cc', displayName: 'CC', publicEdit: 'all', curata: true }); own(f, 'collections', 'cc', 1);
+  f.insert('scripts', 'ss', { name: 'SS', author: 'x', publicEdit: 'all', curata: true, characters: [] }); own(f, 'scripts', 'ss', 1);
+  const post = (path, body) => f.request(path, { method: 'POST',
+    headers: { ...member(2), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (const [path, body] of [
+    ['/api/collection', { slug: 'cc', id: 'cc', displayName: 'CC', include: [], curataOptOut: true }],
+    ['/api/script', { slug: 'ss', name: 'SS', author: 'x', characters: [], curataOptOut: true }]
+  ]) assert.equal((await post(path, body)).status, 200, path);
+  for (const [table, slug] of [['collections', 'cc'], ['scripts', 'ss']]) {
+    const d = JSON.parse(f.db.prepare(`SELECT data FROM ${table} WHERE slug=?`).get(slug).data);
+    assert.equal(d.curata, true);
+    assert.equal(d.curataOptOut, undefined, table);
+  }
+});

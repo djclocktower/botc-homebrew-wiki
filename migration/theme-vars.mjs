@@ -25,7 +25,7 @@ const CHECK = process.argv.includes('--check');
 const REPORT = process.argv.includes('--report');
 
 // ── which files ──────────────────────────────────────────────────────────
-const CSS_FILES = ['styles.css', 'editor.css', 'comments.css', 'redesign-create.css'];
+const CSS_FILES = ['styles.css', 'tools.css', 'editor.css', 'comments.css', 'redesign-create.css'];
 const TABLE_FILE = 'assets/styles.css';
 // Pages that are not the wiki's own look: redirect stubs carry no styles, and
 // these are self-contained.

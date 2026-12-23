@@ -382,7 +382,7 @@ test('layout: sizes and positions are validated, become tl-* settings, and quick
   assert.deepEqual(T, {
     cardW: 380, cardGap: 0, cardPad: 12, pageW: 1600, panelPad: 0, secGap: 30, infoW: 420,
     cardLayout: 'top', cardAbility: 'hide', infoPos: 'left', topAlign: 'left',
-    order: ['characters', 'synopsis', 'night']
+    order: ['characters', 'synopsis']   // the night order is not a section any more
   });
   const a = PageRender.themeAttrs(T);
   for (const c of ['tl-cardw', 'tl-gap', 'tl-pad', 'tl-card-top', 'tl-ab-hide', 'tl-pagew', 'tl-ppad',
@@ -391,7 +391,7 @@ test('layout: sizes and positions are validated, become tl-* settings, and quick
   }
   assert.doesNotMatch(a.cls, /tl-cols|tl-title|tl-calign/);
   assert.match(a.style, /--pg-card-w:380px/);
-  assert.match(a.style, /--pg-o-characters:1;--pg-o-synopsis:2;--pg-o-night:3/);
+  assert.match(a.style, /--pg-o-characters:1;--pg-o-synopsis:2/);
   // Defaults draw nothing: the usual icon side, full ability and info on the right.
   assert.equal(PageRender.themeAttrs({ cardLayout: 'side', cardAbility: 'full', infoPos: 'right' }).cls, 'page-themed');
   // A quick style recolours; it does not undo the arrangement.
@@ -419,11 +419,14 @@ test('layout: sizes and positions are validated, become tl-* settings, and quick
 });
 
 test('moves: dragged parts are validated, printed as desktop-only translate rules, and kept apart from styles', async t => {
-  const T = PageRender.sanitizeTheme({ moves: {
+  // Offsets dragged on the script page's old layout are dropped; a collection's stay.
+  assert.equal(PageRender.sanitizeTheme({ moves: { title: [1, 1] } }, 'scripts/x'), null);
+  assert.deepEqual(PageRender.sanitizeTheme({ moves: { title: [1, 1] } }, 'collections/x'), { moves: { title: [1, 1] } });
+  const T = PageRender.sanitizeTheme({ movesV: 2, moves: {
     title: [12.4, -30], 'c:imp': [5, 5], 'c:Bad"x': [1, 1], 't:demon': [0, 40], 't:nope': [1, 1],
     's:pinned': [99999, 1], info: [0, 0], nope: [3, 3], '__proto__': [1, 1], banner: 'x', logo: [1]
   } }, 'scripts/x');
-  assert.deepEqual(T, { moves: { title: [12, -30], 'c:imp': [5, 5], 't:demon': [0, 40], 's:pinned': [3000, 1] } });
+  assert.deepEqual(T, { movesV: 2, moves: { title: [12, -30], 'c:imp': [5, 5], 't:demon': [0, 40], 's:pinned': [3000, 1] } });
   const a = PageRender.themeAttrs(T);
   assert.ok(a.cls.split(' ').includes('tl-moved'));
   assert.match(a.movesCss, /^@media \(min-width: 901px\)\{/);
@@ -438,7 +441,7 @@ test('moves: dragged parts are validated, printed as desktop-only translate rule
   users(f);
   const r = await f.request('/api/script', post(1, {
     slug: 'moved', name: 'Moved', author: 'user-1', characters: [], status: 'published',
-    theme: { moves: { title: [40, 10], '</style>': [1, 1] } }
+    theme: { movesV: 2, moves: { title: [40, 10], '</style>': [1, 1] } }
   }));
   assert.equal(r.status, 200, await r.clone().text());
   const html = await (await f.request('/s/moved')).text();
@@ -463,10 +466,10 @@ test('bootlegger rules: under the characters, at the top, or in the sidebar', as
   };
   let p = await page('bogus');
   assert.equal(p.count, 1);
-  assert.ok(p.main.indexOf('No talking.') > p.main.indexOf('Words.'), 'default: after the synopsis');
+  assert.ok(p.main.indexOf('No talking.') > p.main.indexOf('sv-s-characters'), 'default: after the characters');
   assert.equal(JSON.parse(f.db.prepare("SELECT data FROM scripts WHERE slug='boot'").get().data).bootleggerAt, undefined);
   p = await page('top');
-  assert.ok(p.main.indexOf('No talking.') < p.main.indexOf('Words.'), 'top: before the synopsis');
+  assert.ok(p.main.indexOf('No talking.') < p.main.indexOf('sv-s-characters'), 'top: before the characters');
   p = await page('side');
   assert.equal(p.count, 1);
   assert.match(p.aside, /sv-boot-side[\s\S]*No talking\./);

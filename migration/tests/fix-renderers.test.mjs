@@ -156,16 +156,16 @@ test('the export: traveller art positions, the quote, and jinx ids', () => {
   assert.equal(s.flavor, 'New line');
 
   // A jinx exports the id its target's own export carries.
-  Render.setWikiChars(Render.jinxCharIndex([
-    { slug: 'warden-2', name: 'Warden', jsonId: 'warden_potato' },
-    { slug: 'gardener', name: 'Gardener' }
-  ]).byKey);
+  const warden = { slug: 'warden-2', name: 'Warden', jsonId: 'warden_potato', creator: 'Potato' };
+  const gardener = { slug: 'gardener', name: 'Gardener' };
+  Render.setWikiChars(Render.jinxCharIndex([warden, gardener]).byKey);
   s = Render.buildSchema({ name: 'X', jinxes: [
     { slug: 'warden-2', name: 'Warden', text: 'a' },
     { id: 'kept_as_written', name: 'Whoever', text: 'b' },
     { name: 'Gardener', text: 'c' }
   ] });
-  assert.deepEqual(s.jinxes.map(j => j.id), ['warden_potato', 'kept_as_written', 'gardener']);
+  assert.deepEqual(s.jinxes.map(j => j.id),
+    ['warden2', 'keptaswritten', 'gardener']);
   Render.setWikiChars(null);
 });
 
@@ -237,8 +237,8 @@ test('the Night Order box carries dusk, minion info, demon info and dawn', () =>
 });
 
 test('a script export writes a jinx with another homebrew character under that character\'s exported id', () => {
-  // A Bloodstar import stores `{name}_{set}`; the Esper itself exports as
-  // `esper`, and the official app pairs the two by id.
+  // A Bloodstar import stores `{name}_{set}`; the Esper itself exports
+  // as `esper`, and the official app pairs the two by id.
   const esper = { slug: 'esper', name: 'Esper', team: 'minion', ability: 'x',
     page: 'c/the-bootlegger-s-anthology/esper' };
   const vis = { slug: 'visionary-tba', name: 'Visionary', team: 'minion', ability: 'y',
@@ -246,8 +246,9 @@ test('a script export writes a jinx with another homebrew character under that c
     jinxes: [{ id: 'esper_the_bootleggers_anthology', name: 'Esper', text: 'Only 1.' },
              { id: 'elsewhere_not_here', text: 'Untouched.' }] };
   const out = JSON.parse(PageRender.buildPageExport('S', '', '', [esper, vis], {}));
-  const v = out.find(e => e.id === 'visionary');
-  assert.deepEqual(v.jinxes.map(j => j.id), ['esper', 'elsewhere_not_here']);
+  const e = out.find(x => x.name === 'Esper');
+  const v = out.find(x => x.name === 'Visionary');
+  assert.deepEqual(v.jinxes.map(j => j.id), [e.id, 'elsewherenothere']);
 });
 
 test('a kept JSON (customJson) replaces the built one on script and collection pages, and stays off the feeds', async t => {
@@ -323,12 +324,12 @@ test('a script or collection author line links each credited name on its own', (
     const coll = PageRender.renderCollectionPage({ displayName: 'Set', author: 'Bim, Cole & Co' }, [], { linkRoot: '../' });
     assert.ok(coll.includes('<p class="sv-info-author">by ' + both + '</p>'), coll);
     const script = PageRender.renderScriptPage({ name: 'S', author: ' Bim ,Cole & Co,', characters: [] }, [], { linkRoot: '../' });
-    assert.ok(script.includes('<dt>Authors:</dt><dd>' + both + '</dd>'), script);
+    assert.ok(script.includes('<span>by\u00a0' + both + '</span>'), script);
     assert.ok(!/author\?a=[^"]*%2C/.test(coll + script));
     // One name is what it always was; none draws no line.
     const one = '<a class="author-link" href="../author?a=Bim">Bim</a> <i class="creator-mark">B</i>';
     assert.ok(PageRender.renderScriptPage({ name: 'S', author: 'Bim', characters: [] }, [], { linkRoot: '../' })
-      .includes('<dt>Author:</dt><dd>' + one + '</dd>'));
+      .includes('<span>by\u00a0' + one + '</span>'));
     assert.ok(PageRender.renderCollectionPage({ displayName: 'Set', author: 'Bim' }, [], { linkRoot: '../' })
       .includes('<p class="sv-info-author">by ' + one + '</p>'));
     const none = PageRender.renderCollectionPage({ displayName: 'Set', author: ' , ' }, [], { linkRoot: '../' });
@@ -336,4 +337,33 @@ test('a script or collection author line links each credited name on its own', (
   } finally {
     Render.setCreators(null);
   }
+});
+
+test('export ids fit the official schema, stay put, and follow the owner\'s setting', () => {
+  const a = { slug: 'warden', name: 'Warden', creator: 'Alex, Sam', page: 'c/odyssey/warden', ability: 'one', firstNight: 10 };
+  const b = { ...a, slug: 'warden-odyssey', ability: 'two', firstNight: 11, jinxes: [{ slug: 'warden', name: 'Warden', text: 't' }] };
+  const imp = { name: 'Imp', official: true, slug: 'off-imp' };
+  assert.equal(Render.exportId(a), 'warden');
+  assert.equal(Render.exportId({ ...b, name: 'Renamed', creator: 'Somebody Else' }), 'wardenodyssey');
+  assert.equal(Render.exportId({ slug: 'untitled-ab12', name: 'Warden' }), 'wardenab12');
+  assert.equal(Render.exportId({ ...a, creator: 'odyssey' }, { mode: 'full' }), 'wardenodyssey', 'a set named after its creator is said once');
+  assert.equal(Render.exportId({ ...a, jsonId: 'Warden_HBL' }, { mode: 'name' }), 'wardenhbl');
+  assert.equal(Render.exportId(imp, { prefix: 'my', suffix: 'x' }), 'imp');
+  const wild = [a, b, imp, { ...a, slug: 'imp', name: 'Imp' }, { ...a, slug: 'w1', name: 'W'.repeat(100) }, { ...a, slug: 'w2', name: 'W'.repeat(100) },
+    { slug: '太一', name: '太一' }, { slug: '山海', name: '山海', jinxes: [{ id: 'Not_Here-at all', text: 'u' }] }];
+  PageRender.setNightMeta([{ id: 'dawn', firstNight: 100 }]);
+  try {
+    for (const mode of ['', 'creator', 'set', 'full', 'name']) for (const affix of [{}, { prefix: 'My Own-', suffix: '_v2' }]) {
+      const sc = { slug: 'a-very-long-script-name-that-goes-on-and-on', exportIds: { mode, ...affix }, nightOrder: { first: [b.slug, a.slug] } };
+      const build = rows => JSON.parse(PageRender.buildPageExport('S', '', '', rows, sc));
+      const [meta, ...out] = build(wild);
+      const ids = out.map(c => c.id || c);
+      assert.equal(new Set(ids).size, ids.length, mode + ids);
+      for (const id of ids.concat(out.flatMap(c => (c.jinxes || []).map(j => j.id)))) assert.match(id, /^[a-z0-9]{1,50}$/);
+      assert.equal(out[1].jinxes[0].id, ids[0]);
+      assert.deepEqual(meta.firstNight.slice(0, 2), [ids[1], ids[0]]);
+      const moved = build([...wild].reverse());
+      assert.deepEqual(moved.slice(1).map(c => c.id || c).reverse(), ids, 'moving a character changes no id');
+    }
+  } finally { PageRender.setNightMeta(null); }
 });

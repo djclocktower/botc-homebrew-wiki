@@ -160,9 +160,10 @@ test('a picked jinx is with that character or nobody', () => {
   const named = { slug: 'x-y', name: 'Ghost', team: 'demon' }, real = { slug: 'ghost', name: 'Spook', team: 'demon' };
   const g = { slug: 'g', name: 'G', jinxes: [{ slug: 'ghost', name: 'Spook', text: 't' }] };
   assert.equal(Render.findScriptJinxes([g, real, named])[0].b, real);
-  // Nor does the export name the namesake for a jinx with somebody absent.
+  // Nor does the export pair the namesake with a jinx for somebody absent.
   const out = JSON.parse(PageRender.buildPageExport('s', '', '', [a, other], {}));
-  assert.equal(out[1].jinxes, undefined);
+  assert.deepEqual(out[1].jinxes.map(j => j.id), ['wardenodyssey']);
+  assert.equal(out[2].id, 'warden');
 });
 
 test('every exported character has an id, and a jinx names it', () => {
@@ -170,7 +171,7 @@ test('every exported character has an id, and a jinx names it', () => {
   const b = { slug: 'b', name: 'B', team: 'minion', jinxes: [{ slug: 'tai-yi', name: '太一', text: 't' }] };
   assert.equal(Render.buildSchema(sun).id, 'taiyi');
   Render.setWikiChars(Render.jinxCharIndex([sun, b]).byKey);
-  try { assert.equal(Render.jinxExportId(b.jinxes[0], b), 'taiyi'); } finally { Render.setWikiChars(null); }
+  try { assert.equal(Render.schemaJinxId(b.jinxes[0], b), 'taiyi'); } finally { Render.setWikiChars(null); }
   const out = JSON.parse(PageRender.buildPageExport('s', '', '', [sun, b], {}));
   assert.deepEqual(out.slice(1).map(c => c.id), ['taiyi', 'b']);
   assert.equal(out[2].jinxes[0].id, 'taiyi');
