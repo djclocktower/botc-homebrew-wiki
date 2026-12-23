@@ -5384,7 +5384,8 @@ input.rt-num:disabled { opacity: .5; }
 /* ─── Badge gallery (badge-gallery.js) ──────────────────────── */
 .bg-box { box-sizing: border-box; width: min(420px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8) var(--tex-parch) center/cover; color: var(--fg-241a12); font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
 .bg-box::backdrop { background: rgba(0,0,0,.75) /*keep*/; }
-.bg-in { display: flex; flex-direction: column; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+/* One height for every badge, so the arrows stay put as each list arrives. */
+.bg-in { display: flex; flex-direction: column; height: min(760px, calc(100vh - 24px)); height: min(760px, calc(100dvh - 24px)); }
 .bg-strip { flex: 1 1 auto; min-height: 0; display: flex; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
 .bg-strip::-webkit-scrollbar { display: none; }
 .bg-slide { box-sizing: border-box; flex: 0 0 100%; min-width: 0; padding: 16px 16px 4px; overflow-y: auto; text-align: center; scroll-snap-align: start; scroll-snap-stop: always; }
@@ -5393,6 +5394,11 @@ input.rt-num:disabled { opacity: .5; }
 .bg-slide h2 { font-family: 'Dumbledor2',serif; font-weight: 400; font-size: 1.6rem; margin: 10px 0 2px; overflow-wrap: anywhere; }
 .bg-slide p { margin: 6px 0 0; font-size: .95rem; overflow-wrap: anywhere; }
 .bg-slide .bg-when { font-size: .82rem; opacity: .75; }
+.bg-list { list-style: none; margin: 10px 0 0; padding: 0; text-align: left; font-size: .92rem; line-height: 1.35; }
+.bg-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; margin: 0; padding: 7px 0; border-top: 1px solid var(--bd-cdbfa0); overflow-wrap: anywhere; }
+.bg-list li::before { content: none; }
+.bg-list :is(a, b) { font-weight: 700; color: inherit; }
+.bg-names { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .bg-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 12px 16px 16px; }
 .bg-bar button { min-height: 44px; font: inherit; font-size: .9rem; color: inherit; background: none; border: 1px solid var(--bd-cdbfa0); cursor: pointer; }
 .bg-bar button:disabled { opacity: .35; cursor: default; }

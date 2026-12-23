@@ -409,3 +409,85 @@ test('a hand-out to a few hundred people is still one message each', async t => 
   assert.equal((await sweep(false)).status, 200);
   assert.equal(new Set(dms().map(d => d.recipient_id)).size, 300); assert.equal(dms().length, 300);
 });
+
+/* ---- the card behind a badge ---- */
+
+test('a badge\u2019s card names the scripts your characters are on, and who is on them', async t => {
+  const { f, char, script, award, call, sweep } = await auto(t);
+  char('a', 2, { name: 'Alewife' }); char('b', 2); char('hid', 2, {}, 'draft');
+  f.db.prepare("UPDATE characters SET name='Alewife', url_slug='set/alewife' WHERE slug='a'").run();
+  script('theirs', 3, { characters: ['a', 'b', 'hid', 'off-imp'] }); script('mine', 2, { characters: ['a'] });
+  script('unseen', 3, { characters: ['a'] }, 'draft');
+  assert.equal((await call(null, '/api/badge?u=member&badge=ensemble')).status, 404, 'not theirs yet');
+  await sweep(false);
+  const card = async (who, badge) => (await call(who, '/api/badge?u=member&badge=' + badge)).body;
+  assert.deepEqual(await card(null, 'ensemble'), { items: [{ name: 'theirs', href: '/s/theirs', note: 'Alewife, b' }], n: 1 });
+  assert.deepEqual((await card('member', 'ensemble')).next, { level: 'silver', n: 5 });
+  await award({ badge: 'town-square' });
+  assert.deepEqual((await card(null, 'town-square')).items, [{ name: 'Alewife', href: '/c/set/alewife' }, { name: 'b', href: '/c/b' }]);
+  await award({ badge: 'founder', level: 'gold' });
+  assert.deepEqual(await card(null, 'founder'), { items: [] });
+  await call('member', '/api/account/badges', { id: 'ensemble', hidden: true });
+  assert.equal((await call(null, '/api/badge?u=member&badge=ensemble')).status, 404);
+  assert.equal((await card('member', 'ensemble')).items.length, 1);
+  assert.equal((await call(null, '/api/badge?u=nobody&badge=ensemble')).status, 404);
+});
+
+test('drafts, views and who saved what are for the account itself', async t => {
+  const { f, char, award, call } = await auto(t);
+  char('a', 2); char('secret', 2, {}, 'draft');
+  await call('member', '/api/favorites'); await call('other', '/api/favorite', { type: 'character', slug: 'a', on: true });
+  f.db.exec("CREATE TABLE IF NOT EXISTS page_views (entity_type TEXT NOT NULL, slug TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, slug, day))");
+  f.db.prepare("INSERT INTO page_views VALUES('character','a','2026-01-01',1200),('character','a','2026-01-02',34)").run();
+  for (const badge of ['hoarder', 'beloved', 'crowd-pleaser', 'regular']) await award({ badge });
+  for (const who of [null, 'other', 'admin']) {
+    const got = async b => (await call(who, '/api/badge?u=member&badge=' + b)).body;
+    assert.deepEqual(await got('hoarder'), { items: [] });
+    assert.deepEqual(await got('regular'), { items: [] });
+    for (const b of ['beloved', 'crowd-pleaser']) assert.deepEqual(await got(b), { items: [{ name: 'a', href: '/c/a' }] });
+  }
+  const own = async b => (await call('member', '/api/badge?u=member&badge=' + b)).body;
+  assert.deepEqual(await own('hoarder'), { items: [{ name: 'secret', href: '/c/secret' }], n: 1, next: { level: 'silver', n: 25 } });
+  assert.deepEqual(await own('beloved'), { items: [{ name: 'a', href: '/c/a', note: '1 person' }], n: 1, next: { level: 'silver', n: 50 } });
+  assert.deepEqual((await own('crowd-pleaser')).items, [{ name: 'a', href: '/c/a', note: '1,234 views' }]);
+  assert.deepEqual(await own('regular'), { items: [], n: 0, next: { level: 'silver', n: 25 } });
+});
+
+test('a page whose credit they disowned is left off the public card', async t => {
+  const { f, char, award, call } = await auto(t);
+  char('mine', 2); char('moll', 2, { creditUnlinked: true });
+  f.db.prepare("UPDATE characters SET creator=CASE slug WHEN 'moll' THEN 'Moll' ELSE 'member' END").run();
+  await award({ badge: 'town-square' });
+  assert.deepEqual((await call(null, '/api/badge?u=member&badge=town-square')).body.items.map(i => i.name), ['mine']);
+  assert.equal((await call('member', '/api/badge?u=member&badge=town-square')).body.items.length, 2);
+});
+
+test('every automatic badge has a card that agrees with its count', async t => {
+  const { f, char, script, log, admin, call, sweep } = await auto(t);
+  const { AUTO_BADGES } = await import('../../worker/badges.js');
+  char('a', 2, { ...DONE, curata: true, jinxes: [{ slug: 'x', name: 'x', text: 'No.' }] });
+  char('trav', 2, { team: 'traveller', art: 'art/t.png', artAlt: 'art/t-alt.png', artAlt2: 'art/t-alt2.png' }); char('dem', 2, { team: 'demon' });
+  char('x', 3);
+  script('s', 2, { characters: ['a'], theme: { accent: '#ff0000' } }); script('o', 3, { characters: ['a'] });
+  f.db.prepare("INSERT INTO collections(slug,display_name,owner_id,data,status) VALUES('The C','The C',2,?,'published')").run(JSON.stringify({ id: 'the-c', displayName: 'The C' }));
+  f.db.prepare("INSERT INTO settings(key,value) VALUES('starlit_uploaders',?)").run(JSON.stringify([{ id: 2, username: 'member' }]));
+  await call('member', '/api/wiki-page', { title: 'A guide', body: 'Words.', parentType: 'article', status: 'published' });
+  for (const [type, slug] of [['character', 'x'], ['wikipage', 'a-guide']]) { await call('member', '/api/comments', { type, slug, body: 'Hello', agree: true }); }
+  await call('other', '/api/comments', { type: 'character', slug: 'a', body: 'Hello', agree: true });
+  log(2, 'update', 'character', 'x'); log(2, 'update', 'character', 'x', '2026-01-02');
+  await call('member', '/api/suggestions?inbox=1'); await f.settle(); await sweep(true);
+  f.db.prepare("INSERT INTO badge_counts VALUES(2,'tagger','x',1),(2,'necromancer','character x',1)").run();
+  const want = {
+    almanac: ['a'], 'full-bag': ['Townsfolk', 'Demon', 'Traveller'], 'town-square': ['a'], 'demon-lord': ['dem'], 'two-faced': ['trav'], wordsmith: ['a'],
+    scriptwriter: ['s'], showman: ['s'], teensy: ['s'], collector: ['The C'], scholar: ['A guide'], editor: ['x'], gallerist: ['Starlit Gallery'], curata: ['a'],
+    'helping-hand': ['x'], tagger: ['x'], matchmaker: ['x'], ensemble: ['o'], chatterbox: ['A guide', 'x'], 'talk-of-the-town': ['a'], necromancer: ['x']
+  };
+  for (const b of AUTO_BADGES) {
+    await admin({ action: 'award', username: 'member', badge: b.id, level: b.steps.bronze ? 'bronze' : 'gold' });
+    const res = await call(null, '/api/badge?u=member&badge=' + b.id);
+    assert.equal(res.status, 200, b.id);
+    assert.deepEqual(res.body.items.map(i => i.name).sort(), (want[b.id] || []).sort(), b.id);
+  }
+  assert.equal((await call(null, '/api/badge?u=member&badge=editor')).body.items[0].note, '2 edits');
+  assert.equal((await call(null, '/api/badge?u=member&badge=collector')).body.items[0].href, '/collection/the-c');
+});

@@ -520,7 +520,7 @@
         btns.push('<a class="profile-msg-btn ghost" href="/dashboard"><span class="ico ico-dashboard" aria-hidden="true"></span> Dashboard</a>');
       }
 
-      heroBadges = p.badges || [];
+      heroBadges = p.badges || []; heroUser = p.username;
       hero.innerHTML =
         '<div class="profile-avatar">' + avatarInner + '</div>' +
         '<div class="profile-hero-text">' +
@@ -553,7 +553,7 @@
       }).join('') + '</div>' +
         (list.length > BADGES_SHOWN ? '<button type="button" class="prof-badges-all">All ' + list.length + ' badges</button>' : '');
     }
-    var heroBadges = [];
+    var heroBadges = [], heroUser = '';
     hero.addEventListener('click', function (e) {
       var all = e.target.closest('.prof-badges-all');
       if (all) {
@@ -561,7 +561,7 @@
         all.remove();
       }
       var btn = e.target.closest('.prof-badge');
-      if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(heroBadges, btn.getAttribute('data-badge')); }).catch(function () { /* the next tap tries again */ });
+      if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(heroBadges, btn.getAttribute('data-badge'), heroUser); }).catch(function () { /* the next tap tries again */ });
     });
 
     // The creator's mark after their name: the account's own (if they show

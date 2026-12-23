@@ -1602,7 +1602,7 @@
         }).join('');
         $('badge-list').addEventListener('click', function (e) {
           var btn = e.target.closest('.badge-open');
-          if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(list, btn.getAttribute('data-i')); }).catch(function () { /* the next tap tries again */ });
+          if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(list, btn.getAttribute('data-i'), PROFILE && PROFILE.username); }).catch(function () { /* the next tap tries again */ });
         });
         $('badges-panel').style.display = '';
       }).catch(function () { /* the panel stays away */ });
