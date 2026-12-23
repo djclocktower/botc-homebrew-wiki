@@ -6,7 +6,7 @@ import {
   rawJson, scriptKey, session, hasWork, set, options, parsed, sourceLabel, booted, $, uploadedFonts, clearFonts,
   writeHeaders, assets, isDataUrl, registerFont, cutText,
 } from './state.js';
-import { toast, alertBar, note, ask } from './messages.js';
+import { toast, alertBar, note, ask, progress } from './messages.js';
 import { commit, reparse, resetHistory, requestRender, afterOptionsReplaced } from './page.js';
 import {
   cloud, designObject, cloudKey, designName, paintCloud, openCloudDesign, cloudLeave, cloudDirty, readAutosave,
@@ -14,7 +14,7 @@ import {
 } from './sync.js';
 import { buildFontSelects, syncControls } from './controls.js';
 import { buildElementPanel, buildCharPanel, buildBackPanel } from './panels.js';
-import { downloadBlob, exportName } from './export.js';
+import { downloadBlob, exportName, snapshotPages } from './export.js';
 import { slimDesign, complete, missingUploads } from './uploads.js';
 import { showPicked } from './picker.js';
 
@@ -219,7 +219,7 @@ export function loadFile(file) {
    same export their Download JSON buttons save */
 /* The design saved with the wiki page that is open, if any: what the page's
    "Fancy Sheet" button opens with, and what Save design writes. */
-export let wikiSaved = { key: '', type: '', slug: '', canSave: false, at: '' };
+export let wikiSaved = { key: '', type: '', slug: '', canSave: false, sig: '', at: '' };
 
 let wikiLoadSeq = 0;
 export async function loadWikiScript(slug, keepDesign, type) {
@@ -239,7 +239,7 @@ export async function loadWikiScript(slug, keepDesign, type) {
     const json = await r.json();
     if (seq !== wikiLoadSeq || epoch !== loadEpoch) return false;
     const key = 'wiki:' + (t === 'collection' ? 'c:' : '') + slug;
-    wikiSaved = { key, type: t, slug, canSave: !!(saved && saved.canSave), at: (saved && saved.design && saved.savedAt) || '' };
+    wikiSaved = { key, type: t, slug, canSave: !!(saved && saved.canSave), sig: (saved && saved.sig) || '', at: (saved && saved.design && saved.savedAt) || '' };
     // The page's saved design, unless this browser is already working on it
     // (an autosave made from that same saved version).
     const auto = readAutosave();
@@ -307,7 +307,26 @@ export async function saveToWiki(remove, force) {
   if (wikiSaved.key === key) wikiSaved.at = remove ? '' : out.savedAt || '';
   autosave();
   showWikiSave();
-  toast(remove ? 'Saved design removed' : 'Saved. The ' + type + '\'s Fancy Sheet button opens this design.');
+  if (type === 'script' && !remove) {
+    // the pictures on the script's page are of this design
+    progress('Updating the script page…');
+    try {
+      await saveScriptImages(slug);
+      toast('Saved. The script page shows this sheet.');
+    } catch (e) {
+      console.error(e);
+      toast('Design saved. The script page still has its old image.');
+    } finally { progress(''); }
+    return;
+  }
+  toast(remove ? 'Saved design removed' : 'Saved. The ' + type + ' page opens this design.');
+}
+async function saveScriptImages(slug) {
+  const { images } = await snapshotPages();
+  const r = await fetch('/api/script-image', {
+    method: 'POST', headers: writeHeaders(), body: JSON.stringify({ slug, action: 'set', images, sig: wikiSaved.sig }),
+  });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
 }
 /* the design saved to the page by somebody else, put into My designs before
    it is replaced */

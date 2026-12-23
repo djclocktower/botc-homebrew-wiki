@@ -174,6 +174,11 @@ function ctx2d() {
   return measureCtx;
 }
 
+/* every face the sheets measure with */
+export function warmFonts() {
+  return Promise.all(['LHF Unlovable', 'Dumbledor', 'Goudy Old Style', 'Trade Gothic', 'Trade Gothic Bold Condensed', 'OptimusPrinceps']
+    .map((f) => document.fonts.load(`16px "${f}"`).catch(() => {})));
+}
 export function fontsChanged() {
   wrapCache = new Map();
   widthCache = new Map();

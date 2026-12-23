@@ -133,7 +133,12 @@
     });
 
     function theme() { return (opts.getTheme && opts.getTheme()) || {}; }
-    function moves() { return PR().sanitizeMoves ? PR().sanitizeMoves(theme().moves) : {}; }
+    // A script's offsets from before its page was laid out afresh are not
+    // kept (sanitizeTheme, movesV).
+    function moves() {
+      if (!PR().sanitizeMoves || (kind === 'script' && theme().movesV !== 2)) return {};
+      return PR().sanitizeMoves(theme().moves);
+    }
 
     /* ── size: a real page width, scaled to the column ── */
     function fit() {
@@ -283,10 +288,10 @@
     }
     function storeMove(key, x, y) {
       var t = theme();
-      var m = Object.assign({}, t.moves || {});
+      var m = moves();
       if (x || y) m[key] = [x, y]; else delete m[key];
       var t2 = Object.assign({}, t);
-      if (Object.keys(m).length) t2.moves = m; else delete t2.moves;
+      if (Object.keys(m).length) { t2.moves = m; t2.movesV = 2; } else { delete t2.moves; delete t2.movesV; }
       if (opts.setTheme) opts.setTheme(t2);
       paintNow();
       pick(key);
@@ -401,7 +406,7 @@
       } else if (b.classList.contains('pp-back-all')) {
         if (!Object.keys(moves()).length) return;
         if (!global.confirm('Put every moved part back where the page puts it?')) return;
-        var t2 = Object.assign({}, theme()); delete t2.moves;
+        var t2 = Object.assign({}, theme()); delete t2.moves; delete t2.movesV;
         if (opts.setTheme) opts.setTheme(t2);
         pick(null);
         paintNow();

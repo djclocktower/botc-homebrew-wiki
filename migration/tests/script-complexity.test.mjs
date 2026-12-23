@@ -40,9 +40,9 @@ test('a script page shows the Storyteller and player complexity it was saved wit
   assert.equal(d.playerComplexity, 0);
   assert.ok(!('difficulty' in d), 'difficulty is retired');
   const html = await (await f.request('/s/rated')).text();
-  assert.match(html, /<dt>Storyteller complexity:<\/dt><dd><span class="sv-cx" role="img" aria-label="3\.5 out of 5">/);
+  assert.match(html, /Storyteller complexity <span class="sv-cx" role="img" aria-label="3\.5 out of 5">/);
   assert.doesNotMatch(html, /Difficulty|Veteran/);
-  assert.match(html, /<dt>Player complexity:<\/dt><dd><span class="sv-cx" role="img" aria-label="0 out of 5">/);
+  assert.match(html, /Player complexity <span class="sv-cx" role="img" aria-label="0 out of 5">/);
 
   // Out of range or unset: no key, no row.
   r = await f.request('/api/script', post(1, {

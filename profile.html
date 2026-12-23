@@ -328,7 +328,7 @@
       var nch = Math.max(String(sc.name || '').replace(/\s+/g, ' ').trim().length, 4);
       var headerHTML = sc.header || sc.logo
         ? '<div class="script-card-header"><img loading="lazy" decoding="async" src="' + esc(PageRender.imgSrc('/', sc.header || sc.logo, sc.v)) + '"' + PageRender.responsiveAttrs('/', sc.header || sc.logo, sc.v, PageRender.TILE_SIZES) + ' alt="' + esc(sc.name) + '"></div>'
-        : '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
+        : PageRender.sheetBanner(sc, '/') || '<div class="script-card-header script-card-header-empty"><span style="--nch:' + nch + '">' + esc(sc.name) + '</span></div>';
       return '<a class="collection-tile script-tile" href="' + esc(href) + '">' +
         headerHTML +
         '<h3 class="collection-name">' + esc(sc.name) + curataMark(sc) + draftMark(sc) + '</h3>' +

@@ -214,6 +214,10 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <label for="sb-version">Version <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
         <input type="text" id="sb-version" maxlength="32" placeholder="e.g. 1.2">
       </div>
+      <div class="sb-fld">
+        <label id="sb-tags-label">Tags <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(up to 8; the outlined ones fit your characters)</span></label>
+        <div id="sb-tags" role="group" aria-labelledby="sb-tags-label"></div>
+      </div>
       <div class="sb-fld-row">
         <div class="sb-fld">
           <label for="sb-st-complexity">Storyteller complexity <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg-726348)">(optional)</span></label>
@@ -267,6 +271,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         <div id="sb-header-note" class="sub" style="margin-top:6px"></div>
         <button type="button" class="th-clear" id="sb-header-remove" style="display:none;margin-top:6px">Remove header</button>
       </div>
+    </div>
+
+    <div class="sb-details" id="sb-image-sec">
+      <h2>Script Image</h2>
+      <div id="sb-image"></div>
     </div>
 
     <!-- Optional wiki-page text sections (official-wiki style) -->
@@ -536,6 +545,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/render.js"></script>
   <script src="assets/render-page.js"></script>
   <script src="assets/official-roles.js"></script>
+  <script src="assets/official-tags.js"></script>
+  <script src="assets/script-tags.js"></script>
+  <script src="assets/script-image.js"></script>
   <script src="assets/night-order-editor.js"></script>
   <script src="assets/jinx-editor.js"></script>
   <script src="assets/render-wiki.js"></script>
@@ -601,10 +613,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
        because this page edits a copy in localStorage that can outlive the
        tab. The script save does not answer with the new stamp, so it is
        read back after each save. */
+    var savedRow = null;   // the page as the last read found it
     function readStamp(slug){
       return fetch('/api/page?type=script&slug=' + encodeURIComponent(slug), { credentials: 'same-origin' })
         .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(res){ return (res && res.updatedAt) || null; })
+        .then(function(res){ savedRow = (res && res.data) || null; return (res && res.updatedAt) || null; })
         .catch(function(){ return null; });
     }
 
@@ -996,6 +1009,18 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       });
     });
 
+    // ── Tags, and the images shown for the script (script-tags.js, script-image.js) ──
+    var tagsUI = window.ScriptTags.mountPicker($('sb-tags'), {
+      entries: function(){ return orderedRoster().chars.map(function(c){
+        return c.official ? { tags: window.OFFICIAL_TAGS[String(c.slug).slice(4)] || '' } : c;
+      }); },
+      onChange: function(){ var m = getMeta(); m.tags = tagsUI.get(); setMeta(m); if (live) live.refresh(); }
+    });
+    var imageUI = window.ScriptImage.mount($('sb-image'), {
+      slug: function(){ return EDIT_SLUG || ''; },
+      onChange: function(){ if (live) live.refresh(); }
+    });
+
     // ── Custom boxes (shared widget — wiki-editor.js). Stored in the script's
     // data as customBoxes[], rendered down the side of the published page. ──
     var boxesUI = window.WikiEditor.boxes($('sb-boxes'), $('sb-box-add'), {
@@ -1056,7 +1081,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           synopsis: $('sb-synopsis').value.trim(), gameplay: $('sb-gameplay').value.trim(),
           strategyGood: $('sb-strat-good').value.trim(), strategyEvil: $('sb-strat-evil').value.trim(),
           nightOrder: gatherNightOrder(), jinxEdits: getJinxEdits(), bootlegger: gatherBoot(),
-          bootleggerAt: $('sb-boot-at').value,
+          bootleggerAt: $('sb-boot-at').value, tags: tagsUI.get(), sheets: imageUI.get(),
           customJson: $('sb-customjson').value.trim()
         };
         var all = Object.keys(bySlug).map(function(k){ return bySlug[k]; });
@@ -1085,6 +1110,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       if (m.version)     $('sb-version').value = m.version;
       if (m.stComplexity != null && m.stComplexity !== '') $('sb-st-complexity').value = String(m.stComplexity);
       if (m.playerComplexity != null && m.playerComplexity !== '') $('sb-player-complexity').value = String(m.playerComplexity);
+      tagsUI.set(m.tags || []);
       if (m.synopsis)    $('sb-synopsis').value = m.synopsis;
       if (m.gameplay)    $('sb-gameplay').value = m.gameplay;
       if (m.strategyGood) $('sb-strat-good').value = m.strategyGood;
@@ -1310,6 +1336,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           characters: chars.slice(), status: saveStatus,
           tagline: $('sb-tagline').value.trim(),
           version: $('sb-version').value.trim(),
+          tags: tagsUI.get(),
           stComplexity: $('sb-st-complexity').value,
           playerComplexity: $('sb-player-complexity').value,
           synopsis: $('sb-synopsis').value.trim(),
@@ -1374,6 +1401,12 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           cuField.set(saved.customUrl || '');
         }
         if (!typedOn) markSaved();
+        // The page's own image follows what was saved, unless the owner took
+        // it off or only keeps pictures of their own.
+        if (savedRow) {
+          imageUI.set(savedRow.sheets);
+          if (window.PageRender.sheetsStale(savedRow)) imageUI.auto();
+        }
         var url = SITE_ROOT + 's/' + encodeURIComponent((saved && saved.customUrl) || slug);
         // The name was already spoken for, so this page took the next free
         // address. Say so: silently landing somewhere else would read as the
@@ -1540,6 +1573,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       // creator's answer, and the Worker pins it from the stored row whatever
       // a guest posts.
       hideCreditTick();
+      if (mode !== 'approved' && mode !== 'all') $('sb-image-sec').style.display = 'none';
       if (mode === 'approved'){
         // An editor the creator named. The text is theirs to change and it
         // saves straight to the script; what stays with the creator is
@@ -1587,10 +1621,11 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
           currentStatus = res.status || 'published';
           draftedNotice(entry);
           setScript((entry.characters || []).slice());
+          imageUI.set(entry.sheets);
           var m = {
             name: entry.name||'', author: entry.author||'', description: entry.description||'',
             header: entry.header||'', logo: entry.logo||'', editSlug: slug,
-            tagline: entry.tagline||'', version: entry.version||'',
+            tags: entry.tags || [], tagline: entry.tagline||'', version: entry.version||'',
             stComplexity: entry.stComplexity != null ? String(entry.stComplexity) : '',
             playerComplexity: entry.playerComplexity != null ? String(entry.playerComplexity) : '',
             synopsis: entry.synopsis||'', gameplay: entry.gameplay||'',
@@ -1655,6 +1690,9 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         .then(function(res){
           if (res){
             currentStatus = res.status || 'published';
+            imageUI.set(res.data && res.data.sheets);
+            // Opened here before scripts had tags: take the page's own.
+            if (!getMeta().tags && res.data && res.data.tags) { tagsUI.set(res.data.tags); var mt = getMeta(); mt.tags = tagsUI.get(); setMeta(mt); }
             applyEditMode(res.editMode || (res.canEdit === false ? '' : 'owner'),
                           res.isOwner !== false);
             updateButtons();

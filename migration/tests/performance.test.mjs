@@ -46,7 +46,7 @@ test('script routes normalize roster identity/address/version and cache local ba
   assert.doesNotMatch(html, /href="\.\.\/c\/obsolete/);
   assert.match(html, /assets\/thumb\/sculptor\.png\.webp\?v=[a-z0-9]+/);
   assert.match(html, /assets\/scripts\/demo\.png\?v=[a-z0-9]+/);
-  assert.match(html, /assets\/scripts\/logo\.png\?v=[a-z0-9]+/);
+  assert.doesNotMatch(html, /assets\/scripts\/logo\.png\?v=/, 'the banner stands in for the logo');
   assert.doesNotMatch(html, /href="\.\.\/c\/test-set\/secret"/);
   await f.finish();
 });
