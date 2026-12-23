@@ -1368,6 +1368,9 @@ messages.html         Direct messages (/messages): conversation list + thread UI
                       link (no standalone Messages tab — owner's preference).
 character.html         Legacy ?c=slug redirect → /c/{slug} (keep; old links)
 characters/*.html      3 legacy redirect stubs → /c/{slug} (keep; old links)
+migration/make-metal-textures.py  Icon Forge's gold, silver and bronze
+                       sheets, made from brown.png's grain. Cached for a year,
+                       so a changed sheet takes a new filename.
 migration/theme-vars.mjs  The colour table: rewrites bare colours to variables
                        and regenerates the light and dark tables in styles.css.
                        Run after adding CSS with a colour. See "Dark mode".

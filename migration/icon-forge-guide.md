@@ -236,7 +236,7 @@ The "Edit artwork" / "Draw your own" buttons open `EditorOverlay.tsx`, which ifr
 
 **Hatching** — `hatchIntensity` (0=off), `hatchAngle`.
 
-**Character type** — texture choice: blue (Good), red (Evil), brown (Traveller), Traveller II split (blue/red + divider, `splitPosition`, `splitThickness`), yellow (Fabled), green (Loric), white (Monochrome).
+**Character type** — texture choice: blue (Good), red (Evil), brown (Traveller), Traveller II split (blue/red + divider, `splitPosition`, `splitThickness`), yellow (Fabled), green (Loric), white (Monochrome), and gold, silver and bronze (the wiki's own, from `migration/make-metal-textures.py`).
 
 **Grading** — `colorSat/Bright/Vib/Grad`, `whiteSat/Bright/Vib/Grad`.
 
