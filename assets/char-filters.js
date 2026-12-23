@@ -756,6 +756,11 @@
       updateToggle();
     };
 
+    // Every team, tag, source and status chip struck out at the same time.
+    ctrl.allStruck = function () {
+      var chips = bar.querySelectorAll('[data-team], [data-tag], [data-source], #fc-partial, #fc-curata, #fc-official');
+      return chips.length > 1 && Array.prototype.every.call(chips, function (b) { return b.classList.contains('active-exclude'); });
+    };
     ctrl.activeCount = function () {
       var st = ctrl.state;
       return st.includeTeams.length + st.excludeTeams.length +

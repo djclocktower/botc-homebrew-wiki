@@ -42,6 +42,12 @@
   .profile-uname { font-size:.95rem; color:var(--fg-ece1c8-a75); margin:0 0 6px; }
   .profile-bio { font-size:.95rem; color:var(--fg-ece1c8-a90); max-width:60ch; margin:0 0 6px; white-space:pre-wrap; }
   .profile-joined { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0; }
+  /* Badges an admin gave them. A tap opens the picture large. */
+  .prof-badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px; }
+  .prof-badges-all { display:block; margin:0 0 10px; font:inherit; font-size:.9rem; color:var(--fg-ece1c8); background:none; border:1px solid var(--bd-ece1c8-a60); padding:6px 14px; cursor:pointer; }
+  .prof-badge { padding:0; border:0; background:none; cursor:pointer; line-height:0; -webkit-tap-highlight-color:transparent; }
+  .prof-badge img { width:92px; height:92px; }
+  .prof-badge:focus-visible { outline:2px solid var(--bd-ece1c8-a60); outline-offset:3px; }
   .profile-aka { font-size:.82rem; color:var(--fg-ece1c8-a60); margin:0 0 6px; }
   /* Collapsible sections. A creator with 258 characters made Scripts and
      Collections a very long scroll away; the heading is a toggle now.
@@ -513,6 +519,7 @@
         btns.push('<a class="profile-msg-btn ghost" href="/dashboard"><span class="ico ico-dashboard" aria-hidden="true"></span> Dashboard</a>');
       }
 
+      heroBadges = p.badges || [];
       hero.innerHTML =
         '<div class="profile-avatar">' + avatarInner + '</div>' +
         '<div class="profile-hero-text">' +
@@ -525,6 +532,7 @@
             ? (p.bio ? '<p class="profile-bio">' + esc(p.bio) + '</p>' : '')
             : '<p class="profile-unclaimed">No account is linked to this name yet. If these pages are yours, sign up and an admin can link them to you.</p>') +
           (claimed && p.joined ? '<p class="profile-joined">Member since ' + esc(fmtDate(p.joined)) + '</p>' : '') +
+          badgesHTML(p.badges) +
           linksHTML +
           (btns.length ? '<div class="profile-btn-row">' + btns.join('') + '</div>' : '') +
         '</div>';
@@ -533,6 +541,27 @@
 
       if (me && me.isAdmin) renderAdminLinkBox(p);
     }
+
+    var BADGES_SHOWN = 9;   // the rest wait behind a button
+    function badgeLabel(b) { return b.name + ', ' + b.level; }
+    function badgesHTML(list) {
+      if (!list || !list.length) return '';
+      return '<div class="prof-badges" data-user-content>' + list.map(function (b, i) {
+        return '<button type="button" class="prof-badge"' + (i < BADGES_SHOWN ? '' : ' hidden') + ' data-badge="' + i + '" title="' + esc(badgeLabel(b)) + '">' +
+          '<img src="' + esc(b.image) + '" alt="' + esc(badgeLabel(b)) + '" width="92" height="92" loading="lazy" decoding="async"></button>';
+      }).join('') + '</div>' +
+        (list.length > BADGES_SHOWN ? '<button type="button" class="prof-badges-all">All ' + list.length + ' badges</button>' : '');
+    }
+    var heroBadges = [];
+    hero.addEventListener('click', function (e) {
+      var all = e.target.closest('.prof-badges-all');
+      if (all) {
+        hero.querySelectorAll('.prof-badge[hidden]').forEach(function (b) { b.hidden = false; });
+        all.remove();
+      }
+      var btn = e.target.closest('.prof-badge');
+      if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(heroBadges, btn.getAttribute('data-badge')); }).catch(function () { /* the next tap tries again */ });
+    });
 
     // The creator's mark after their name: the account's own (if they show
     // it), else the mark of the credit name this page is about.
