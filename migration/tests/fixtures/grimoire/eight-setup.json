@@ -1,0 +1,115 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "edition",
+  "id": "tb",
+  "name": "Trouble Brewing"
+ },
+ "players": [
+  {
+   "k": 1,
+   "name": "Ash",
+   "pronouns": "",
+   "note": "",
+   "role": "off-washerwoman",
+   "reminders": [
+    {
+     "k": 2,
+     "role": "off-washerwoman",
+     "name": "Townsfolk"
+    },
+    {
+     "k": 3,
+     "role": "off-washerwoman",
+     "name": "Wrong"
+    }
+   ],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 4,
+   "name": "Bee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-drunk",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 5,
+   "name": "Cy",
+   "pronouns": "",
+   "note": "",
+   "role": "off-baron",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 6,
+   "name": "Dee",
+   "pronouns": "",
+   "note": "",
+   "role": "off-empath",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 7,
+   "name": "Eli",
+   "pronouns": "",
+   "note": "",
+   "role": "off-recluse",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 8,
+   "name": "Fen",
+   "pronouns": "",
+   "note": "",
+   "role": "off-imp",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 9,
+   "name": "Gus",
+   "pronouns": "",
+   "note": "",
+   "role": "off-saint",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  },
+  {
+   "k": 10,
+   "name": "Hal",
+   "pronouns": "",
+   "note": "",
+   "role": "off-monk",
+   "reminders": [],
+   "isDead": false,
+   "isVoteless": false
+  }
+ ],
+ "bluffs": [
+  "off-chef",
+  "off-mayor",
+  "off-soldier"
+ ],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": true,
+ "day": 1,
+ "numbers": true,
+ "nomination": null,
+ "votes": [],
+ "marked": -1,
+ "history": []
+}

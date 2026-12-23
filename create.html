@@ -392,6 +392,12 @@
         <button type="button" class="btn btn-ghost btn-sm" id="addspecial">+ Add special property</button>
       </fieldset>
 
+      <fieldset>
+        <legend>On the Grimoire</legend>
+        <div id="grimsteps"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="addgrimstep">+ Add a step</button>
+      </fieldset>
+
       <!-- night order & tokens for JSON -->
       <fieldset>
         <legend>Night Order &amp; Tokens</legend>
@@ -521,6 +527,7 @@
   <!-- "acts directly after" search over the official night order -->
   <script src="assets/night-order-picker.js"></script>
   <script src="assets/special-editor.js"></script>
+  <script src="assets/grim-editor.js"></script>
   <script src="assets/creators.js"></script>
   <script src="assets/render-wiki.js"></script>
   <script src="assets/reader.js"></script>
@@ -783,6 +790,7 @@
     // Special properties (assets/special-editor.js): the official schema's
     // per-character behaviour flags. Shared with edit.html.
     var specialUI = window.SpecialEditor.mount($('specials'), $('addspecial'), { onChange: update });
+    var grimUI = window.GrimEditor ? window.GrimEditor.mount($('grimsteps'), $('addgrimstep'), { onChange: update }) : null;
 
     // Related pages (assets/related-editor.js): the ribbon cards after the
     // Summary. Shared with edit.html.
@@ -852,6 +860,7 @@
         iconBy: $('iconBy').value.trim(),
         iconByLabel: $('iconByLabel').value === 'from' ? 'from' : '',
         artScale: artScaleSetting(),
+        grimPick: grimPickSetting(),
         edition: $('edition').value.trim(),
         firstNight: Number($('firstNight').value) || 0,
         firstNightReminder: $('fnReminder').value.trim(),
@@ -1106,6 +1115,10 @@
        unticked box posts nothing — so the page follows the stylesheet and
        the row grows no key. The value is a whole percentage inside Render's
        range; the Worker clamps it again on save. */
+    // On the Grimoire: who the Storyteller picks when this character acts.
+    function grimPickSetting() {
+      return grimUI ? grimUI.gather() : null;
+    }
     function artScaleSetting() {
       if (!$('artScaleOn').checked) return 0;
       var n = Math.round(Number($('artScale').value));
@@ -1467,7 +1480,7 @@
             pronunciation: d.pronunciation, ipa: d.ipa, respelling: d.respelling,
             translatedBy: d.translatedBy, iconBy: d.iconBy, iconByLabel: d.iconByLabel || undefined, edition: d.edition,
             typeName: d.typeName, exportTeam: d.exportTeam,
-            artScale: d.artScale,
+            artScale: d.artScale, grimPick: d.grimPick,
             firstNight: d.firstNight, firstNightReminder: d.firstNightReminder,
             otherNight: d.otherNight, otherNightReminder: d.otherNightReminder,
             reminders: d.reminders, remindersGlobal: d.remindersGlobal,
@@ -1493,6 +1506,7 @@
           }
           if (!entry.art) { delete entry.art; delete entry.image; }
           if ($('tokenArt').checked) entry.tokenArt = true;
+          if (!entry.grimPick) delete entry.grimPick;
           if (!entry.artScale) delete entry.artScale;   // off, or 100: the default, stored as nothing
           if (tokenDataURL) {
             entry.token      = 'art/' + slug + '-token.png';

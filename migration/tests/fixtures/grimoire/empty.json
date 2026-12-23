@@ -1,0 +1,19 @@
+{
+ "v": 1,
+ "script": {
+  "kind": "edition",
+  "id": "tb",
+  "name": "Trouble Brewing"
+ },
+ "players": [],
+ "bluffs": [],
+ "fabled": [],
+ "isPublic": false,
+ "isNight": false,
+ "day": 0,
+ "numbers": true,
+ "nomination": null,
+ "votes": [],
+ "marked": -1,
+ "history": []
+}
