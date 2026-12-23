@@ -259,7 +259,8 @@
     // script and collection pages
     '.script-title-fallback', '.coll-title', '.sv-tagline', '.script-desc',
     '.script-meta-line', '.sv-section > p', '.sv-boot-list', '.script-char-text',
-    '.sv-night-text', '.sv-credits-list', '.sv-info-author',
+    '.sv-night-text', '.sv-credits-list', '.sv-info-author', '.sv-view-bar b',
+    '.sc-name', '.sc-by', '.sc-blurb', '.sc-body h3',
     // wiki pages, articles, news
     '.wiki-title', '.wiki-subtitle', '.wiki-meta', '.wiki-body', '.wiki-infobox',
     '.rules-list', '.wiki-pagelink-title', '.wiki-pagelink-blurb', '.news-body', '.news-meta',

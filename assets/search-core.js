@@ -341,6 +341,7 @@
         [s.name || s.slug, 10, true, true],
         [s.author || '', 4, true, true],
         [s.tagline || '', 3, false],
+        [(s.tags || []).join(' '), 4, true],
         [s.description || '', 2, false],
         [s.curata ? 'curata' : '', 3, true]
       ]);

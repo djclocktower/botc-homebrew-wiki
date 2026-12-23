@@ -10,7 +10,7 @@ import { requestRender, seedBackColor, computeLayouts, renderPageNode, fitPage, 
 import { ribbonReady } from './sheet.js';
 import { nightRibbonColor } from './night.js';
 import { backCanvas, backReady } from './back.js';
-import { clamp, hexToRgb, failedArt } from './util.js';
+import { clamp, hexToRgb, failedArt, fontsChanged, warmFonts } from './util.js';
 import { findSticker } from './panels.js';
 
 /* ── export ── */
@@ -193,6 +193,46 @@ async function withPageNode(p, fn) {
     holder.remove();
     requestRender(); // the preview catches up with what loaded, or failed to, meanwhile
   }
+}
+
+/* ── the script's stored images ──
+   The sheet, its night pages and its jinx page, each as a picture to read
+   and a small one for tiles. WebP where the browser can write it, JPEG where
+   it cannot (Safari). The back cover says nothing about the script. */
+const SNAP_W = 1500, SNAP_THUMB_W = 480;
+function encoded(canvas, q) {
+  const webp = canvas.toDataURL('image/webp', q);
+  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', q);
+}
+// Halved step by step: one big reduction drops the thin lines of the text.
+function shrunk(canvas, w) {
+  let c = canvas;
+  while (c.width > w) {
+    const nw = Math.max(w, Math.round(c.width / 2));
+    const n = document.createElement('canvas');
+    n.width = nw; n.height = Math.round(c.height * nw / c.width);
+    const x = n.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(c, 0, 0, n.width, n.height);
+    c = n;
+  }
+  return c;
+}
+export async function snapshotPages() {
+  await loadScriptOnce('assets/fancyscripts/vendor/html-to-image.min.js', () => window.htmlToImage);
+  await warmFonts();
+  await document.fonts.ready;
+  fontsChanged();
+  computeLayouts();
+  skipped.clear();
+  const out = [];
+  for (const p of pages.filter((x) => x.kind !== 'back').slice(0, 6)) {
+    const c = await withPageNode(p, (n) => window.htmlToImage.toCanvas(n, {
+      pixelRatio: SNAP_W / SHEET_W, cacheBust: false, includeQueryParams: true,
+    }));
+    out.push({ kind: p.kind, label: p.label, data: encoded(c, 0.86), thumb: encoded(shrunk(c, SNAP_THUMB_W), 0.82) });
+  }
+  return { images: out, skipped: [...skipped] };
 }
 
 function dataUrlToBlob(url) {

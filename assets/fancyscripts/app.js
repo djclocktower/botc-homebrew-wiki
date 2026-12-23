@@ -36,10 +36,11 @@ import {
 } from './cards.js';
 import { buildBackPanel, buildCharPanel, buildElementPanel, addSticker, findSticker } from './panels.js';
 import { mountPreviewDrag, onKey, setSelected, cancelDrag } from './select.js';
-import { withExport, exportShare, exportPNG, exportPDF, exportPrint, exportAll, copyImage } from './export.js';
+import { withExport, exportShare, exportPNG, exportPDF, exportPrint, exportAll, copyImage, snapshotPages } from './export.js';
 import { backCanvas } from './back.js';
-import { onArtTrimmed, clamp, fontsChanged } from './util.js';
+import { onArtTrimmed, clamp, fontsChanged, warmFonts } from './util.js';
 import { pixelWorkerActive } from './jobs.js';
+import { SNAP } from './state.js';
 
 /* ── what a first visit shows before a script is picked ── */
 const SAMPLE_TROUBLE_BREWING = [
@@ -260,9 +261,7 @@ async function boot() {
   // here, it arrived after fonts.ready and every name stayed measured in the
   // narrower fallback, so a name sized to fit ran past its column. Once they
   // are all in, the widths are measured again.
-  Promise.all(['LHF Unlovable', 'Dumbledor', 'Goudy Old Style', 'Trade Gothic', 'Trade Gothic Bold Condensed', 'OptimusPrinceps']
-    .map((f) => document.fonts.load(`16px "${f}"`).catch(() => {})))
-    .then(() => { fontsChanged(); requestRender(); });
+  warmFonts().then(() => { fontsChanged(); requestRender(); });
 
   // ?s={slug} / ?c={id} deep links — the "Fancy Sheet" buttons on /s/ and
   // /collection/ pages — and ?from=builder, the Script Builder's hand-off
@@ -332,12 +331,12 @@ async function boot() {
   }
   set({ booted: true });
   cloudStart(!incoming && !wikiKey, saved);
-  pruneUploads([readAutosave()].concat(readRecent().map((d) => d.design)).map((d) => d && d.copy));
+  if (!SNAP) pruneUploads([readAutosave()].concat(readRecent().map((d) => d.design)).map((d) => d && d.copy));
 
   // the back cover's pattern is a 1.4 MB tile plus a worker pass; fetch
   // and build it once the page is idle, so the first tab switch (and the
   // PDF, which always needs it) does not wait on it
-  setTimeout(() => {
+  if (!SNAP) setTimeout(() => {
     // not on a metered or data-saving connection: the tab fetches it when opened
     const conn = navigator.connection || {};
     if (conn.saveData || /2g/.test(conn.effectiveType || '')) return;
@@ -381,6 +380,9 @@ window.FancyScripts = {
   derived: () => derived,
   layouts: () => layouts,
   workerActive: () => pixelWorkerActive(),
+  // what script-image.js asks a ?snap=1 frame for, once `ready` settles
+  snapshot: () => snapshotPages(),
+  wiki: () => ({ ...wikiSaved, failed: loadWikiScript.failed || null }),
 };
 
-boot();
+window.FancyScripts.ready = boot();

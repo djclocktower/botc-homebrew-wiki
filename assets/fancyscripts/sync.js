@@ -5,6 +5,7 @@ import {
   session, options, scriptKey, assets, uploadedFonts, rawJson, sourceLabel, parsed, outbox, writeHeaders, $,
   isDataUrl, registerFont, cutText,
 } from './state.js';
+import { SNAP } from './state.js';
 import { toast } from './messages.js';
 import { history, afterOptionsReplaced, requestRender } from './page.js';
 import { wikiSaved, stashCurrent, loadDesign, applyDesignData } from './projects.js';
@@ -44,7 +45,7 @@ export function designObject(includeScript) {
 let autosaveWarned = false;
 export function autosave() {
   autosavePending = false;
-  if (rawJson == null) return;
+  if (rawJson == null || SNAP) return;
   const full = designObject(true);
   full.resume = { key: cloudKey(), at: cloud.base, rev: cloud.active && cloud.active.rev };
   if (cloud.active) stageSave(full);
@@ -103,6 +104,7 @@ export async function repairUploads() {
   return true;
 }
 export function readAutosave() {
+  if (SNAP) return null;
   try {
     const raw = localStorage.getItem(autosaveKey());
     if (!raw) return null;
@@ -123,7 +125,7 @@ function revisionId() {
   return crypto.getRandomValues(new Uint32Array(4)).join('-');
 }
 export function cloudDirty() {
-  if (rawJson == null) return;
+  if (rawJson == null || SNAP) return;
   const key = cloudKey();
   const slot = cloud.active ? cloud.active.slot : revisionId();
   cloud.active = { key, slot, rev: revisionId(), base: cloud.base };
@@ -292,6 +294,7 @@ export function paintCloud() {
    should be open. `plain` is a visit with no script asked for; `hadLocal`
    says this browser had an autosave to open. */
 export async function cloudStart(plain, saved) {
+  if (SNAP) return;
   const initial = rawJson;
   const resume = saved && saved.resume;
   if (resume && saved.key === scriptKey) {
