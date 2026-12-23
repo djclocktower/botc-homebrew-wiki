@@ -373,8 +373,11 @@
     post('/api/comments/pin', { id: id, pinned: on }).then(function (d) {
       if (d.error) { btn.disabled = false; alert(d.error); return; }
       load();
-    });
+    }).catch(function () { btn.disabled = false; alert(NOT_SENT); });
   }
+
+  // A pin, removal or report that never reached the wiki.
+  var NOT_SENT = 'That did not go through. Check your connection and try again.';
 
   function post(url, body) {
     return fetch(url, {
@@ -385,6 +388,7 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         d._status = r.status;
+        if (!r.ok && !d.error) d.error = NOT_SENT;
         return d;
       });
     });
@@ -471,7 +475,7 @@
     post('/api/comments/delete', { id: id }).then(function (d) {
       if (d.error) { alert(d.error); return; }
       load();
-    });
+    }).catch(function () { alert(NOT_SENT); });
   }
 
   function report(id, btn) {
@@ -481,7 +485,7 @@
       if (d.error) { alert(d.error); return; }
       btn.textContent = 'Reported';
       btn.disabled = true;
-    });
+    }).catch(function () { alert(NOT_SENT); });
   }
 
   /* ── first-time agreement modal ──────────────────────────────────────

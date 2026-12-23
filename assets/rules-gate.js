@@ -1,33 +1,27 @@
 /* First-time rules agreement gate for the Create / Edit pages.
 
-   Shows a modal with the site rules the first time someone opens an editor,
-   with a checkbox they must tick before continuing. The acknowledgement is
-   stored per browser as the rules version they agreed to, so bumping
-   BOTC_RULES_VERSION in assets/rules.js re-prompts everyone.
-
-   Load AFTER assets/rules.js. */
+   Shows a modal with the wiki's rules the first time someone opens an editor,
+   with a checkbox they must tick before continuing. The rules come from
+   /api/rules (they are written on the dashboard). What is stored, per browser,
+   is the version agreed to, so a save there with "Ask everyone to agree again"
+   brings this back for everybody. If the rules cannot be read nobody is held
+   up by it. */
 (function () {
   'use strict';
 
   var ACK_KEY = 'botc_rules_ack';
-  var version = window.BOTC_RULES_VERSION || '';
 
   function ackedVersion() {
     try { return localStorage.getItem(ACK_KEY) || ''; } catch (e) { return ''; }
   }
-  function setAcked() {
+  function setAcked(version) {
     try { localStorage.setItem(ACK_KEY, version); } catch (e) {}
   }
-
-  // Nothing to show if rules.js failed to load, or they already agreed to
-  // this exact version.
-  if (!version || typeof window.renderRulesHTML !== 'function') return;
-  if (ackedVersion() === version) return;
 
   // ROOT mirrors site.js: '' on root pages, '../' on server-rendered pages.
   var ROOT = window.BotcData.root();
 
-  function build() {
+  function build(rules) {
     var overlay = document.createElement('div');
     overlay.className = 'rules-modal open';
     overlay.id = 'rules-modal';
@@ -40,7 +34,7 @@
         '<p class="rules-modal-intro">Please read the wiki rules. You only need to ' +
           'do this once. They are always on the ' +
           '<a href="' + ROOT + 'rules">rules page</a>.</p>' +
-        window.renderRulesHTML() +
+        rules.html +
         '<label class="rules-agree"><input type="checkbox" id="rules-agree-box">' +
           '<span>I have read and agree to follow these rules.</span></label>' +
         '<div class="rules-modal-actions">' +
@@ -55,7 +49,7 @@
     box.addEventListener('change', function () { go.disabled = !box.checked; });
     go.addEventListener('click', function () {
       if (!box.checked) return;
-      setAcked();
+      setAcked(rules.version);
       overlay.remove();
       document.body.classList.remove('rules-modal-lock');
     });
@@ -64,9 +58,7 @@
     box.focus();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', build);
-  } else {
-    build();
-  }
+  fetch('/api/rules').then(function (r) { return r.ok ? r.json() : null; }).then(function (rules) {
+    if (rules && rules.version && ackedVersion() !== rules.version) build(rules);
+  }).catch(function () {});
 })();

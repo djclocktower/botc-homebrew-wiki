@@ -153,7 +153,7 @@
 
     function logRow(cls, name, note){
       var li = document.createElement('li');
-      li.innerHTML = '<span class="' + cls + '">' + (cls === 'ok' ? '✓' : cls === 'skip' ? '–' : '✕') + '</span>' +
+      li.innerHTML = '<span class="' + cls + '">' + (cls === 'skip' ? '–' : '<span class="ico ico-' + (cls === 'ok' ? 'check' : 'x') + '" aria-hidden="true"></span>') + '</span>' +
         '<span><strong>' + esc(name) + '</strong>' + (note ? ' — ' + esc(note) : '') + '</span>';
       $('log').appendChild(li);
       $('log').scrollTop = $('log').scrollHeight;

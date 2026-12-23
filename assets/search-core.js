@@ -201,6 +201,16 @@
     return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
   }
 
+  // encodeURIComponent throws on half a surrogate pair, and one odd name must
+  // not take the whole index down.
+  function encURI(s) {
+    s = String(s);
+    try { return encodeURIComponent(s); } catch (e) {
+      return encodeURIComponent(s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g,
+        function (m) { return m.length > 1 ? m : '\ufffd'; }));
+    }
+  }
+
   /* ── building the index ──
      data: {characters, scripts, collections, extra: {creators, users, pages,
      news}}; any of them may be missing. root: the link prefix (BotcData.root). */
@@ -294,6 +304,7 @@
 
     // fields: [text, weight, typo?, compact?]
     function add(item, fields) {
+      item.name = String(item.name);
       item.fields = fields;
       stamp(item);
       items.push(item);
@@ -303,10 +314,10 @@
       if (!c || !c.name) return;
       var sets = [];
       if (c.appearsIn) sets.push(c.appearsIn);
-      (c.appearsInFrom || []).forEach(function (f) { if (f && f.name) sets.push(f.name); });
+      (Array.isArray(c.appearsInFrom) ? c.appearsInFrom : []).forEach(function (f) { if (f && f.name) sets.push(f.name); });
       add({
         // An official character's page is the official wiki, an absolute URL.
-        type: 'character', name: c.name, href: /^https?:/i.test(c.page || '') ? c.page : root + (c.page || ('c/' + encodeURIComponent(c.slug || ''))),
+        type: 'character', name: c.name, href: /^https?:/i.test(c.page || '') ? c.page : root + (c.page || ('c/' + encURI(c.slug || ''))),
         data: c, curata: !!c.curata, partial: c.classification === 'partial' && !c.curata
       }, [
         [c.name, 10, true, true],
@@ -323,7 +334,7 @@
     (data.scripts || []).forEach(function (s) {
       if (!s || !s.slug) return;
       add({
-        type: 'script', name: s.name || s.slug, href: root + 's/' + encodeURIComponent(s.slug),
+        type: 'script', name: s.name || s.slug, href: root + 's/' + encURI(s.slug),
         data: s, curata: !!s.curata
       }, [
         [s.name || s.slug, 10, true, true],
@@ -337,7 +348,7 @@
       if (!c || !(c.id || c.slug)) return;
       var name = c.displayName || c.name || c.slug;
       add({
-        type: 'collection', name: name, href: root + 'collection/' + encodeURIComponent(c.id || c.slug),
+        type: 'collection', name: name, href: root + 'collection/' + encURI(c.id || c.slug),
         data: c, curata: !!c.curata
       }, [
         [name, 10, true, true],
@@ -351,8 +362,8 @@
       if (!c || !c.name) return;
       add({
         type: 'creator', name: c.name,
-        href: c.username ? root + 'u/' + encodeURIComponent(c.username)
-          : root + 'author?a=' + encodeURIComponent(c.name),
+        href: c.username ? root + 'u/' + encURI(c.username)
+          : root + 'author?a=' + encURI(c.name),
         data: c
       }, [
         [c.name, 10, true, true],
@@ -364,7 +375,7 @@
       if (!u || !u.username) return;
       add({
         type: 'user', name: u.displayName || u.username,
-        href: root + 'u/' + encodeURIComponent(u.username), data: u
+        href: root + 'u/' + encURI(u.username), data: u
       }, [
         [u.username, 10, true, true],
         [u.displayName || '', 10, true, true]
@@ -373,7 +384,7 @@
     (extra.pages || []).forEach(function (p) {
       if (!p || !p.slug) return;
       add({
-        type: 'wikipage', name: p.title || p.slug, href: root + 'p/' + encodeURIComponent(p.slug), data: p
+        type: 'wikipage', name: p.title || p.slug, href: root + 'p/' + encURI(p.slug), data: p
       }, [
         [p.title || '', 10, true, true],
         [p.subtitle || '', 4, false],
@@ -385,7 +396,7 @@
     (extra.news || []).forEach(function (n) {
       if (!n || !n.slug) return;
       add({
-        type: 'news', name: n.title || n.slug, href: root + 'news/' + encodeURIComponent(n.slug), data: n
+        type: 'news', name: n.title || n.slug, href: root + 'news/' + encURI(n.slug), data: n
       }, [
         [n.title || '', 10, true, true],
         [n.summary || '', 2, false]
@@ -403,7 +414,7 @@
     });
     Object.keys(tagCount).sort().forEach(function (t) {
       add({
-        type: 'tag', name: t, href: root + 'tag?t=' + encodeURIComponent(t),
+        type: 'tag', name: t, href: root + 'tag?t=' + encURI(t),
         data: { kind: 'tag', count: tagCount[t] }
       }, [[t, 10, true, true]]);
     });

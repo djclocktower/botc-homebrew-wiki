@@ -18,7 +18,11 @@
      either.
    - Nested style rules are dropped: native nesting lets `&` stand anywhere
      in a selector (`.topbar:not(&)`), which would undo the scoping above.
-     For the same reason `&` is refused in a top-level selector.
+     For the same reason `&` is refused in a top-level selector and in a
+     value.
+   - Brackets must close inside the selector, value or at-rule condition that
+     opened them, or it is dropped: one left open runs on into whatever is
+     printed next and changes what the browser sees as a rule.
    - Only `url()` may fetch anything, and only an https:// address (never an
      /api/ path), a site path under /assets/, a #fragment or a data:image.
      image-set(), src(), image(), cross-fade(), element() and friends are
@@ -195,6 +199,20 @@
     return parts;
   }
 
+  /* Whether every ( and [ in a piece is closed, in order, inside that piece.
+     One left open would carry on into whatever is printed after it, and the
+     browser would then read a different structure from the one parsed here. */
+  function balanced(t) {
+    var stack = [];
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i];
+      if (c === '(' || c === '[') stack.push(c);
+      else if (c === ')' || c === ']') { if (stack.pop() !== (c === ')' ? '(' : '[')) return false; }
+    }
+    return !stack.length;
+  }
+  var UNBALANCED = 'Something with a missing or extra bracket was removed.';
+
   function scopeOne(sel) {
     var rest = sel, isRoot = false, m;
     for (;;) {
@@ -216,6 +234,7 @@
       if (!s) return;
       if (s.indexOf(BAD) >= 0) return;
       if (s.indexOf('&') >= 0) { warn('"&" is not allowed in a selector ("' + s.slice(0, 40) + '").'); return; }
+      if (!balanced(s)) { warn(UNBALANCED); return; }
       if (/[;{}]/.test(s)) return;
       out.push(scopeOne(s));
     });
@@ -320,7 +339,9 @@
       if (BAD_PROPS[prop]) { self.warn('"' + prop + '" is not allowed.'); return; }
       if (value.indexOf(BAD) >= 0) return;
       if (!value && !custom) return;
-      if (/[{}]/.test(value)) return;
+      if (!balanced(value)) { self.warn(UNBALANCED); return; }
+      if (value.indexOf('&') >= 0) { self.warn('"&" is only allowed inside quotes.'); return; }
+      if (/[;{}]/.test(value)) return;
       if (fontFace && prop === 'font-family') {
         var name = self.unq(value);
         if (!name) return;
@@ -373,7 +394,8 @@
         var inner = t.slice(k + 1, end);
         pos = end + 1;
         if (GROUP_AT[name] && depth < MAX_DEPTH) {
-          if (prelude.indexOf(BAD) >= 0 || /[{}]/.test(prelude)) continue;
+          if (prelude.indexOf(BAD) >= 0 || /[;{}&]/.test(prelude)) continue;
+          if (!balanced(prelude)) { self.warn(UNBALANCED); continue; }
           var body = self.rules(inner, depth + 1);
           if (body) out += '@' + name + ' ' + prelude + '{' + body + '}';
         } else if (name === 'keyframes' || name === '-webkit-keyframes') {

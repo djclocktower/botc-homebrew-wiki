@@ -131,7 +131,7 @@
       var row = el('div', 'we-box-row');
       var head = el('div', 'we-box-head');
       var t = el('input', 'we-box-title');
-      t.type = 'text';
+      t.type = 'text'; t.maxLength = 120;
       t.placeholder = opts.titlePlaceholder || 'Box title (e.g. Lore)';
       t.value = title || '';
       var del = el('button', 'we-box-del');
@@ -195,9 +195,9 @@
     function addRow(label, value) {
       var row = el('div', 'we-info-row');
       var l = el('input', 'we-info-label');
-      l.type = 'text'; l.placeholder = 'Label'; l.value = label || '';
+      l.type = 'text'; l.maxLength = 60; l.placeholder = 'Label'; l.value = label || '';
       var v = el('input', 'we-info-value');
-      v.type = 'text'; v.placeholder = 'Value'; v.value = value || '';
+      v.type = 'text'; v.maxLength = 300; v.placeholder = 'Value'; v.value = value || '';
       var del = el('button', 'we-box-del');
       del.innerHTML = '<span class="ico ico-x" aria-hidden="true"></span>';
       del.type = 'button'; del.title = 'Remove this row';

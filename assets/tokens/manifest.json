@@ -12,6 +12,7 @@
   "fonts/trade-gothic-lt-std.otf",
   "frame_bare.png",
   "gen.py",
+  "glyphs.py",
   "leaf_gen/leaf-top10.png",
   "leaf_gen/leaf-top11.png",
   "leaf_gen/leaf-top12.png",
@@ -27,5 +28,5 @@
   "reminder_blank.png",
   "web_render.py"
  ],
- "v": "2026-11-08a"
+ "v": "2026-12-21a"
 }

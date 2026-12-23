@@ -375,6 +375,20 @@
   text-align: center; margin: 6px 0 0;
 }
 
+/* Similar characters (ability-match.js) */
+.am-row { display: flex; gap: 10px; padding: 10px 6px; color: var(--ink); text-decoration: none; border-top: 1px solid var(--bd-b4a078-a45); }
+.am-row:first-child { border-top: none; }
+.am-row:hover, .am-row:focus-visible { background: var(--bg-efe7d3); }
+.am-ico { width: 48px; height: 48px; object-fit: contain; flex: none; }
+.am-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.am-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--maroon); }
+.am-tag {
+  font-family: 'Roboto',sans-serif; font-weight: 600; font-size: .7rem;
+  color: var(--fg-f3ead4); background: var(--maroon-bg); padding: 1px 7px;
+}
+.am-meta { display: block; font-size: .8rem; color: var(--fg-6b5640); }
+.am-ability { display: block; margin-top: 2px; font-size: .92rem; line-height: 1.45; }
+
 @media (max-width: 600px) {
   .gf-card { padding: 15px 14px 14px; }
   .gf-meter { justify-content: flex-start; }
@@ -545,6 +559,13 @@
       </div>
     </section>
 
+    <!-- ── SIMILAR CHARACTERS (assets/ability-match.js) ─────── -->
+    <section class="landing-section">
+      <h2 class="type-header">Similar Characters</h2>
+      <div class="type-rule"></div>
+      <div class="gf-card" id="gf-similar"><p class="gf-hint" style="margin:0">Characters with a similar ability will appear here.</p></div>
+    </section>
+
     <!-- ── SCAN A WHOLE SET ─────────────────────────────────── -->
     <section class="landing-section">
       <h2 class="type-header">Scan a Script or Collection</h2>
@@ -589,6 +610,7 @@
   <p class="gf-foot-note">Grimoire Forge by Ma'ayan · rules drawn from the official cards, the Main Rulebook and the Homebrewer's Field Guide</p>
 
   <script src="assets/grimforge.js"></script>
+  <script src="assets/ability-match.js"></script>
   <!-- resolveCollectionMembers(): the one rule for what a collection contains -->
   <script src="assets/render-page.js"></script>
   <script>
@@ -646,6 +668,10 @@
     var highlightBox = $('gf-highlight');
     var nameBox = $('gf-name');
     var teamBox = $('gf-team');
+    // run() refreshes it: every change to the ability goes through there.
+    var similar = window.AbilityMatch ? window.AbilityMatch.mount({
+      input: input, name: nameBox, team: teamBox, out: $('gf-similar')
+    }) : { refresh: function () {} };
 
     /* Text: ?a= from the character editor wins, otherwise whatever was left
        here last time. */
@@ -850,6 +876,7 @@
       renderCounts();
       renderFindings();
       renderButtons();
+      similar.refresh();
       save(TEXT_KEY, text);
     }
 
@@ -1086,15 +1113,16 @@
         draftMsg('', 'Saving draft…');
         $('gf-draft').disabled = true;
         return fetch('/api/slug-check?type=character&name=' + encodeURIComponent(name), { credentials: 'same-origin' })
-          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (r) { return r.json(); })
           .catch(function () { return null; })
           .then(function (j) {
             // `mine` means saving here updates one of your own pages. That is
             // exactly the overwrite being avoided, so unlike create.html this
             // takes the free address in that case too — a syntax-checker
             // scratchpad should never be able to eat a finished page.
-            if (j && !j.error && j.taken && j.suggestion) return j.suggestion;
-            return slug;
+            // A check that failed is not a yes: nothing is saved.
+            if (!j || j.error || (j.taken && !j.suggestion)) throw new Error((j && j.error) || 'Could not check the page address, so nothing was saved. Try again.');
+            return j.taken ? j.suggestion : slug;
           });
       }).then(function (finalSlug) {
         slug = finalSlug;

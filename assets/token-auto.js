@@ -24,11 +24,12 @@
                    uploaded by hand this visit)
      apply(url) -> take the rendered token as if it had been uploaded
      hint(text) -> the slot's status line
-   and gets back { poke, manual }:
+   and gets back { poke, manual, drawn }:
      poke()   — call whenever the form or the art changed (the editors call
                 it from update(), so it is debounced and keyed here: a poke
                 that changes nothing on the token renders nothing).
      manual() — the reader uploaded their own file; stop regenerating over it.
+     drawn()  — whether the token in the slot is one this drew.
    ============================================================================ */
 (function () {
   'use strict';
@@ -135,6 +136,10 @@
     var tick = document.getElementById('tokenArt');
     if (!tick) return null;
     var busy = false, again = false, auto = false, lastKey = null, timer = null;
+    // Moves on whenever the person takes the slot over. A drawing started
+    // before that is thrown away: it takes seconds, and it used to land on
+    // top of the token they had just uploaded.
+    var turn = 0;
 
     function payloadKey(entry, art) {
       return JSON.stringify([
@@ -167,14 +172,21 @@
       if (k === lastKey) return;
       if (busy) { again = true; return; }
       busy = true; lastKey = k;
+      var mine = turn;
       opts.hint(worker ? 'Drawing the default token…' : 'Drawing the default token… (the first one takes a moment)');
       render(entry, art).then(function (url) {
-        busy = false; auto = true;
-        opts.apply(url);
-        opts.hint('Default token. It updates as you edit and saves with the character.');
+        busy = false;
+        if (mine === turn && tick.checked) {
+          auto = true;
+          opts.apply(url);
+          opts.hint('Default token. It updates as you edit and saves with the character.');
+        } else {
+          lastKey = null;
+        }
         if (again) { again = false; maybe(); }
       }, function (e) {
         busy = false;
+        if (mine !== turn) { if (again) { again = false; maybe(); } return; }
         again = false;
         opts.hint('Could not draw a token: ' + ((e && e.message) || 'drawing failed.') + ' You can upload a token image instead.');
       });
@@ -188,7 +200,9 @@
 
     return {
       poke: poke,
-      manual: function () { auto = false; lastKey = null; }
+      manual: function () { auto = false; lastKey = null; turn++; },
+      // Whether the token in the slot is one this drew, not somebody's own.
+      drawn: function () { return auto; }
     };
   }
 

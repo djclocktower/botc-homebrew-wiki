@@ -193,3 +193,12 @@ test('importer: a page of yours with the same name but another character is not 
     ['Gorgon', 'update', '', 'gorgon-x']]);
   assert.match(rows[0].note, /different Gremlin/);
 });
+
+test('importer: a set page takes the name typed on the form over the source\'s', async () => {
+  const I = await load();
+  const bundle = { meta: { name: '' }, characters: [] };
+  assert.equal(I.setPage(bundle, { destination: 'script', setName: 'Face Your Fears' }, 'face-your-fears', [], {}).name, 'Face Your Fears');
+  const coll = I.setPage({ meta: { name: 'Src' } }, { destination: 'collection', setName: 'Mine' }, 'mine', [], {});
+  assert.equal(coll.name, 'Mine'); assert.equal(coll.displayName, 'Mine');
+  assert.equal(I.setPage({ meta: { name: 'Src' } }, { destination: 'script' }, 'src', [], {}).name, 'Src');
+});
