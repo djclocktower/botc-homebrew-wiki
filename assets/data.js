@@ -152,6 +152,21 @@
     }
     return mePromise;
   }
+  /* Something only the browser sees, counted towards a badge (worker/badges.js).
+     Signed-in readers only; once it is earned this browser stops reporting. */
+  function badgeEvent(id) {
+    me().then(function (m) {
+      if (!(m && m.loggedIn)) return;
+      var key = 'botc_badge:' + id + ':' + (m.username || '');
+      try { if (localStorage.getItem(key)) return; } catch (e) {}
+      return fetch('/api/badge-event', {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ badge: id })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.done) try { localStorage.setItem(key, '1'); } catch (e) {}
+      });
+    }).catch(function () {});
+  }
   // Forget the answer (the logout button, a page restored from the
   // back/forward cache). The next me() asks again.
   function forgetMe() {
@@ -347,7 +362,7 @@
 
   window.BotcData = {
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
-    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint,
+    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent,
     fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };

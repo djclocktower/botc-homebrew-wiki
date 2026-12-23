@@ -416,24 +416,24 @@
   --fg-b3a68c:#b3a68c; --fg-b7e0b7:#b7e0b7; --fg-c8b98a-a50:rgba(200,185,138,.5);
   --fg-c8b98a-a55:rgba(200,185,138,.55); --fg-d6c496-a75:rgba(214,196,150,.75); --fg-d98:#d98; --fg-e6a:#e6a;
   --fg-e79aa0:#e79aa0; --fg-e8a79b:#e8a79b; --fg-e8c98a:#e8c98a; --fg-e8dcc0:#e8dcc0; --fg-e8e2d0:#e8e2d0;
-  --fg-eaf0fc:#eaf0fc; --fg-eafaee:#eafaee; --fg-ecd9a8:#ecd9a8; --fg-ece1c8-a42:rgba(236,225,200,.42);
-  --fg-ece1c8-a45:rgba(236,225,200,.45); --fg-ece1c8-a50:rgba(236,225,200,.5);
-  --fg-ece1c8-a55:rgba(236,225,200,.55); --fg-ece1c8-a60:rgba(236,225,200,.6);
-  --fg-ece1c8-a62:rgba(236,225,200,.62); --fg-ece1c8-a65:rgba(236,225,200,.65);
-  --fg-ece1c8-a70:rgba(236,225,200,.7); --fg-ece1c8-a72:rgba(236,225,200,.72);
-  --fg-ece1c8-a75:rgba(236,225,200,.75); --fg-ece1c8-a78:rgba(236,225,200,.78);
-  --fg-ece1c8-a80:rgba(236,225,200,.8); --fg-ece1c8-a82:rgba(236,225,200,.82);
-  --fg-ece1c8-a85:rgba(236,225,200,.85); --fg-ece1c8-a88:rgba(236,225,200,.88);
-  --fg-ece1c8-a90:rgba(236,225,200,.9); --fg-ece1c8-a92:rgba(236,225,200,.92); --fg-efe3c6:#efe3c6;
-  --fg-f0d4d4:#f0d4d4; --fg-f0d79a:#f0d79a; --fg-f0e0b8:#f0e0b8; --fg-f0e6cd:#f0e6cd; --fg-f0e8d5:#f0e8d5;
-  --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd; --fg-f3ead4:#f3ead4; --fg-f4ead2:#f4ead2; --fg-f5ecd7:#f5ecd7;
-  --fg-f6ead2:#f6ead2; --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f6efe2:#f6efe2; --fg-f7ecd0:#f7ecd0;
-  --fg-ff9d9d:#ff9d9d; --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad; --fg-fff:#fff;
-  --sh-b3902f-a55:rgba(179,144,47,.55); --sh-b3902f-a65:rgba(179,144,47,.65);
-  --sh-b79c6f-a75:rgba(183,156,111,.75); --sh-d8b24a-a25:rgba(216,178,74,.25);
-  --sh-f3ead4-a35:rgba(243,234,212,.35); --sh-fff-a20:rgba(255,255,255,.2);
-  --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3); --sh-fff-a35:rgba(255,255,255,.35);
-  --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
+  --fg-eaf0fc:#eaf0fc; --fg-eafaee:#eafaee; --fg-ecd9a8:#ecd9a8; --fg-ece1c8:#ece1c8;
+  --fg-ece1c8-a42:rgba(236,225,200,.42); --fg-ece1c8-a45:rgba(236,225,200,.45);
+  --fg-ece1c8-a50:rgba(236,225,200,.5); --fg-ece1c8-a55:rgba(236,225,200,.55);
+  --fg-ece1c8-a60:rgba(236,225,200,.6); --fg-ece1c8-a62:rgba(236,225,200,.62);
+  --fg-ece1c8-a65:rgba(236,225,200,.65); --fg-ece1c8-a70:rgba(236,225,200,.7);
+  --fg-ece1c8-a72:rgba(236,225,200,.72); --fg-ece1c8-a75:rgba(236,225,200,.75);
+  --fg-ece1c8-a78:rgba(236,225,200,.78); --fg-ece1c8-a80:rgba(236,225,200,.8);
+  --fg-ece1c8-a82:rgba(236,225,200,.82); --fg-ece1c8-a85:rgba(236,225,200,.85);
+  --fg-ece1c8-a88:rgba(236,225,200,.88); --fg-ece1c8-a90:rgba(236,225,200,.9);
+  --fg-ece1c8-a92:rgba(236,225,200,.92); --fg-efe3c6:#efe3c6; --fg-f0d4d4:#f0d4d4; --fg-f0d79a:#f0d79a;
+  --fg-f0e0b8:#f0e0b8; --fg-f0e6cd:#f0e6cd; --fg-f0e8d5:#f0e8d5; --fg-f2e6cc:#f2e6cc; --fg-f2e7cd:#f2e7cd;
+  --fg-f3ead4:#f3ead4; --fg-f4ead2:#f4ead2; --fg-f5ecd7:#f5ecd7; --fg-f6ead2:#f6ead2;
+  --fg-f6ebd0-a92:rgba(246,235,208,.92); --fg-f6efe2:#f6efe2; --fg-f7ecd0:#f7ecd0; --fg-ff9d9d:#ff9d9d;
+  --fg-ffb3a6:#ffb3a6; --fg-ffe9ad:#ffe9ad; --fg-fff:#fff; --sh-b3902f-a55:rgba(179,144,47,.55);
+  --sh-b3902f-a65:rgba(179,144,47,.65); --sh-b79c6f-a75:rgba(183,156,111,.75);
+  --sh-d8b24a-a25:rgba(216,178,74,.25); --sh-f3ead4-a35:rgba(243,234,212,.35);
+  --sh-fff-a20:rgba(255,255,255,.2); --sh-fff-a28:rgba(255,255,255,.28); --sh-fff-a30:rgba(255,255,255,.3);
+  --sh-fff-a35:rgba(255,255,255,.35); --sh-fff-a40:rgba(255,255,255,.4); --sh-fff-a50:rgba(255,255,255,.5);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -5169,6 +5169,26 @@ body.theme-accent .home-hero h1.prof-name { color: var(--pg-accent); }
   -webkit-text-stroke: 3px var(--pg-edge); paint-order: stroke fill;
   text-shadow: 0 1px 2px var(--pg-edge), 0 0 8px var(--pg-edge);
 }
+
+/* ─── Badge gallery (badge-gallery.js) ──────────────────────── */
+.bg-box { box-sizing: border-box; width: min(420px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0; border: 1px solid var(--bd-cdbfa0); background: var(--bg-fffdf8) var(--tex-parch) center/cover; color: var(--fg-241a12); font-family: 'TradeGothicLT','Libre Franklin',sans-serif; }
+.bg-box::backdrop { background: rgba(0,0,0,.75) /*keep*/; }
+.bg-in { display: flex; flex-direction: column; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.bg-strip { flex: 1 1 auto; min-height: 0; display: flex; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
+.bg-strip::-webkit-scrollbar { display: none; }
+.bg-slide { box-sizing: border-box; flex: 0 0 100%; min-width: 0; padding: 16px 16px 4px; overflow-y: auto; text-align: center; scroll-snap-align: start; scroll-snap-stop: always; }
+.bg-slide img { display: block; width: min(380px, 100%, 58vh); height: auto; aspect-ratio: 1; margin: 0 auto; user-select: none; -webkit-user-drag: none; }
+@media (max-height: 520px) { .bg-slide { padding-top: 10px; } .bg-slide img { width: 44vh; } }
+.bg-slide h2 { font-family: 'Dumbledor2',serif; font-weight: 400; font-size: 1.6rem; margin: 10px 0 2px; overflow-wrap: anywhere; }
+.bg-slide p { margin: 6px 0 0; font-size: .95rem; overflow-wrap: anywhere; }
+.bg-slide .bg-when { font-size: .82rem; opacity: .75; }
+.bg-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 12px 16px 16px; }
+.bg-bar button { min-height: 44px; font: inherit; font-size: .9rem; color: inherit; background: none; border: 1px solid var(--bd-cdbfa0); cursor: pointer; }
+.bg-bar button:disabled { opacity: .35; cursor: default; }
+.bg-arrow { width: 44px; padding: 0; line-height: 0; }
+.bg-count { min-width: 62px; text-align: center; font-size: .9rem; }
+.bg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bg-close { margin-left: auto; padding: 8px 18px; }
 
 /* ─── Dark theme ────────────────────────────────────────────────
    Dark mode is the colour table near the top of this file: every colour on

@@ -277,6 +277,12 @@
   .top-note.err { background: var(--bg-9a2c2c-a10); color: var(--fg-7a2325); border: 1px solid var(--bd-9a2c2c-a40); }
   .panel-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
   @media (min-width: 760px) { .panel-grid { grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; } .panel-grid .panel { margin-bottom: 0; } }
+  .badge-list { list-style: none; margin: 0; padding: 0; }
+  .badge-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; }
+  .badge-list li::before { content: none; }
+  .badge-open { flex: none; padding: 0; border: 0; background: none; line-height: 0; cursor: pointer; }
+  .badge-text { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .92rem; }
+  .badge-list label { display: flex; align-items: center; gap: 8px; font-size: .9rem; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -352,6 +358,13 @@
         <h3>Your Creator Mark</h3>
         <p class="acct-body" style="font-size:.88rem;opacity:.85;margin:0 0 12px">A symbol that is yours alone, shown beside your name on your pages, comments and creator page, and listed on <a href="creators" style="color:var(--maroon);font-weight:700">Creators</a>. Script makers can put it after your characters' names too.</p>
         <div id="mark-editor"></div>
+      </div>
+
+      <!-- badges an admin gave this account -->
+      <div class="panel" id="badges-panel" style="display:none">
+        <h3>Your Badges</h3>
+        <ul class="badge-list" id="badge-list" data-user-content></ul>
+        <div class="inline-msg" id="badge-msg"></div>
       </div>
 
       <!-- drafts -->
@@ -1573,6 +1586,41 @@
         });
     });
 
+    /* Your badges, each with a tick for showing it on the profile. */
+    var badgesLoaded = false;
+    function loadBadges() {
+      badgesLoaded = true;
+      fetch('/api/account/badges', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) {
+        var list = d.badges || [];
+        if (!list.length) return;
+        $('badge-list').innerHTML = list.map(function (b, i) {
+          return '<li><button type="button" class="badge-open" data-i="' + i + '" aria-label="See ' + esc(b.name) + ' large"><img src="' + esc(b.image) + '" alt="" width="64" height="64" loading="lazy" decoding="async"></button>' +
+            '<span class="badge-text"><strong>' + esc(b.name) + ', ' + esc(b.level) + '</strong>' +
+            (b.reason ? '<br>' + esc(b.reason) : '') + '</span>' +
+            '<label><input type="checkbox" data-badge="' + esc(b.id) + '"' + (b.hidden ? '' : ' checked') + '> Show on my profile</label></li>';
+        }).join('');
+        $('badge-list').addEventListener('click', function (e) {
+          var btn = e.target.closest('.badge-open');
+          if (btn) window.BotcData.script('badge-gallery.js').then(function () { window.BadgeGallery.open(list, btn.getAttribute('data-i')); }).catch(function () { /* the next tap tries again */ });
+        });
+        $('badges-panel').style.display = '';
+      }).catch(function () { /* the panel stays away */ });
+    }
+    $('badge-list').addEventListener('change', function (e) {
+      var box = e.target, id = box.getAttribute('data-badge');
+      if (!id) return;
+      box.disabled = true;
+      function said(ok, text) {
+        box.disabled = false;
+        if (!ok) box.checked = !box.checked;
+        $('badge-msg').className = 'inline-msg ' + (ok ? 'ok' : 'err');
+        $('badge-msg').textContent = text;
+      }
+      postJSON('/api/account/badges', { id: id, hidden: !box.checked }).then(function (res) {
+        said(res.ok, res.ok ? 'Saved.' : (res.body && res.body.error) || 'Could not save.');
+      });
+    });
+
     var markMounted = false;
     function load() {
       fetch('/api/account', { credentials: 'same-origin' })
@@ -1586,6 +1634,7 @@
           $('acct').style.display = 'block';
           renderProfile(data.profile);
           renderLists(data);
+          if (!badgesLoaded) loadBadges();
           // Once: load() runs again after every save on this page.
           if (!markMounted && window.MarkEditor) {
             markMounted = true;
