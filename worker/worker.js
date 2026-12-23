@@ -2391,7 +2391,7 @@ const FIELD_LABELS = {
   jinxes: 'jinxes', reminders: 'reminders',
   remindersGlobal: 'global reminders', firstNight: 'first-night order',
   otherNight: 'other-nights order', firstNightReminder: 'first-night reminder',
-  otherNightReminder: 'other-nights reminder', setup: 'setup flag',
+  otherNightReminder: 'other-nights reminder', nightMore: 'extra night actions', setup: 'setup flag',
   special: 'special properties', customBoxes: 'side boxes', customJson: 'custom JSON',
   related: 'related pages', almanacAlt: 'Alternate Almanac',
   appearsIn: 'appears in', pronunciation: 'pronunciation', ipa: 'IPA',
@@ -4297,6 +4297,8 @@ function characterShape(d) {
     if (!d.customBoxes.length) delete d.customBoxes;
   }
   if (d.special != null && !Array.isArray(d.special)) delete d.special;
+  d.nightMore = Render.nightMore(d);
+  if (!d.nightMore.length) delete d.nightMore;
   return d;
 }
 
@@ -7266,7 +7268,7 @@ const SCRIPT_CHARACTERS_MAX = 200;
 function sanitizeNightOrder(o) {
   if (!o || typeof o !== 'object') return null;
   const list = v => Array.isArray(v)
-    ? [...new Set(v.slice(0, 210).map(x => String(x).slice(0, 80)).filter(Boolean))]
+    ? [...new Set(v.slice(0, 400).map(x => String(x).slice(0, 80)).filter(Boolean))]
     : [];
   const out = { first: list(o.first), other: list(o.other) };
   if (!out.first.length) delete out.first;
@@ -10703,7 +10705,8 @@ async function pageJsonResponse(env, ctx, request, url) {
     // The whole row would drag a SCRIPT's _meta fields (background, hideTitle,
     // almanac, the night order) onto a page that has none of them.
     text = PageRender.buildPageExport(name, d.author, d.logo || d.header, entries,
-      isScript ? d : { id: d.id, slug: d.slug, name, exportIds: d.exportIds });
+      isScript ? d : { id: d.id, slug: d.slug, name, exportIds: d.exportIds },
+      { nightMore: url.searchParams.get('nights') === '1' });
   }
   const file = (isScript ? d.slug : (d.id || d.slug) || 'page').replace(/[^a-z0-9._-]+/gi, '-');
   return new Response(text, {

@@ -832,6 +832,39 @@
     return out;
   }
 
+  /* ── acting more than once a night ───────────────────────────
+     `nightMore`: the actions after a character's own firstNight / otherNight,
+     as {night: 'first'|'other', at: position, text: reminder}. The one owner
+     of the shape: the save, the editors and the night lists all ask it. */
+  var NIGHT_MORE_MAX = 6;
+  function nightMore(d) {
+    var list = d && d.nightMore;
+    return (Array.isArray(list) ? list : []).map(function (m) {
+      var at = Number(m && m.at);
+      return m && at > 0 && isFinite(at)
+        ? { night: m.night === 'first' ? 'first' : 'other', at: at, text: String(m.text || '').trim().slice(0, 500) } : null;
+    }).filter(Boolean).slice(0, NIGHT_MORE_MAX);
+  }
+
+  /* A night position as the official script tool reads it. Its sheet is a
+     numbered list: dusk is 1, and dawn comes right after 77 on the first
+     night and 97 on the others. Here dusk is 0 and dawn 9999, so a page set
+     "after dusk" (0.xxxx) or "before dawn" (9998.xxxx) landed on the wrong
+     side of both. Squeezed into the room the official list has, in the same
+     order. Those two numbers only grow as characters are added to the game,
+     so an old value stays before dawn. */
+  var NIGHT_LAST = { firstNight: 77, otherNight: 97 };
+  function exportNight(n, key) {
+    n = Number(n) || 0;
+    var last = NIGHT_LAST[key];
+    if (n <= 0 || (n >= 2 && n < last) || n >= 9999) return n;
+    var to = n < 1 ? 1 + n / 2
+      : n < 2 ? 1.5 + (n - 1) / 2
+      : n < 9998 ? last + (n - last) / (9998 - last) / 2
+      : last + 0.5 + (n - 9998) / 2;
+    return Math.round(to * 1e8) / 1e8;
+  }
+
   /* ── the id a character exports under ────────────────────────
      The official schema's `id` is how every tool tells two characters apart,
      and it allows small letters and digits only, 50 at most. The default is
@@ -1016,10 +1049,28 @@
     // export carried that stale line while the page showed the new one.
     var fl = d.quote || d.flavor;
     if (fl) o.flavor = plainText(String(fl).replace(/^["']|["']$/g, ''));
-    o.firstNight = Number(d.firstNight) || 0;
-    if (d.firstNightReminder) o.firstNightReminder = d.firstNightReminder;
-    o.otherNight = Number(d.otherNight) || 0;
-    if (d.otherNightReminder) o.otherNightReminder = d.otherNightReminder;
+    // The schema has one position and one reminder a night, so a character
+    // acting again carries every reminder in the one (500 characters at
+    // most) and is listed again in the script's order (nightSequences). Our
+    // own tools ask for the actions themselves with opts.nightMore.
+    var more = nightMore(d);
+    [['firstNight', 'first'], ['otherNight', 'other']].forEach(function (p) {
+      var key = p[0], n = Number(d[key]) || 0, text = d[key + 'Reminder'];
+      if (!opts || !opts.nightMore) {
+        more.filter(function (m) { return m.night === p[1]; }).forEach(function (m) {
+          if (!(n > 0)) { n = m.at; text = m.text; return; }
+          var both = [text, m.text].filter(Boolean).join(' ');
+          if (both.length <= 500) text = both;
+        });
+      }
+      o[key] = d.official ? n : exportNight(n, key);
+      if (text) o[key + 'Reminder'] = text;
+    });
+    if (opts && opts.nightMore && more.length) {
+      o.nightMore = more.map(function (m) {
+        return { night: m.night, at: exportNight(m.at, m.night + 'Night'), text: m.text };
+      });
+    }
     if (d.reminders && d.reminders.length) o.reminders = d.reminders;
     if (d.remindersGlobal && d.remindersGlobal.length) o.remindersGlobal = d.remindersGlobal;
     if (d.setup) o.setup = true;
@@ -1857,6 +1908,7 @@
     window.creditsByCreator = creditsByCreator;
     window.CREDITS_FABLED_ID = CREDITS_FABLED_ID;
     window.sanitizeSpecial = sanitizeSpecial;
+    window.nightMore = nightMore;
     window.SPECIAL_TYPES = SPECIAL_TYPES;
     window.SPECIAL_TIMES = SPECIAL_TIMES;
     window.slugId = slugId;
@@ -1909,6 +1961,7 @@
       buildSchema: buildSchema, schemaJSON: schemaJSON,
       buildCreditsFabled: buildCreditsFabled, creditsByCreator: creditsByCreator,
       CREDITS_FABLED_ID: CREDITS_FABLED_ID,
+      nightMore: nightMore, exportNight: exportNight,
       sanitizeSpecial: sanitizeSpecial, sanitizeAlmanacAlt: sanitizeAlmanacAlt,
       SPECIAL_TYPES: SPECIAL_TYPES, SPECIAL_TIMES: SPECIAL_TIMES,
       slugId: slugId, TEAM_LABEL: TEAM_LABEL, TEAM_COLOR: TEAM_COLOR,

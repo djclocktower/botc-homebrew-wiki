@@ -24,7 +24,7 @@
   if (!first && !other) return;
 
   var nameField = document.getElementById('name');
-  var DATA = null;
+  var DATA = null, FAILED = false;
   var pickers = [];
 
   function esc(s) {
@@ -91,12 +91,12 @@
     row.parentNode.removeChild(row);
   })();
 
-  function makePicker(field, key) {
+  function makePicker(field, key, id) {
     if (!field) return null;
     var fld = field.closest ? field.closest('.fld') : null;
     if (!fld) return null;
 
-    var listId = key + '-after-list';
+    var listId = (id || key) + '-after-list';
     var wrap = document.createElement('div');
     wrap.className = 'no-pick';
     wrap.innerHTML =
@@ -145,14 +145,14 @@
       if (!DATA) return;
       var q = p.search.value.trim().toLowerCase();
       var hits = DATA
-        .filter(function (c) { return (c[key] > 0 || c[key] === -1) && (!q || c.name.toLowerCase().indexOf(q) !== -1); })
-        .sort(function (a, b) { return a[key] - b[key]; });
+        .filter(function (c) { return (c[p.key] > 0 || c[p.key] === -1) && (!q || c.name.toLowerCase().indexOf(q) !== -1); })
+        .sort(function (a, b) { return a[p.key] - b[p.key]; });
 
       p.rows = [];
       p.drop.innerHTML = '';
       if (!hits.length) {
         p.drop.innerHTML = '<p class="no-empty">No official character by that name wakes ' +
-          (key === 'firstNight' ? 'on the first night.' : 'on other nights.') + '</p>';
+          (p.key === 'firstNight' ? 'on the first night.' : 'on other nights.') + '</p>';
       }
       hits.forEach(function (c, i) {
         var el = document.createElement('button');
@@ -164,7 +164,7 @@
         el.innerHTML =
           '<span class="no-opt-name">' + esc(c.before ? 'Just before ' + c.name : c.name) + '</span>' +
           '<span class="no-opt-meta">' + esc(TEAM_LABEL[c.team] || c.team || '') +
-          ' &middot; ' + pos(c, key) + '</span>';
+          ' &middot; ' + pos(c, p.key) + '</span>';
         el.addEventListener('mousedown', function (e) { e.preventDefault(); pick(c); });
         p.drop.appendChild(el);
         p.rows.push({ el: el, c: c });
@@ -176,7 +176,7 @@
 
     /* ---- choosing one ---- */
     function pick(c) {
-      var value = pos(c, key) + '.' + fraction();
+      var value = pos(c, p.key) + '.' + fraction();
       p.field.value = value;
       p.field.dispatchEvent(new Event('input', { bubbles: true }));
       p.field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -189,7 +189,7 @@
       if (!c) { p.result.hidden = true; p.result.innerHTML = ''; return; }
       p.result.innerHTML =
         (c.before ? 'Acts last, just before <b>' + esc(c.name) + '</b>'
-                  : 'Acts directly after ' + (c.step ? '' : 'the ') + '<b>' + esc(c.name) + '</b> (' + pos(c, key) + ')') +
+                  : 'Acts directly after ' + (c.step ? '' : 'the ') + '<b>' + esc(c.name) + '</b> (' + pos(c, p.key) + ')') +
         ', so its ' +
         'night order is <b>' + esc(value) + '</b>. ' +
         '<button type="button" class="no-clear">clear</button>';
@@ -212,7 +212,7 @@
       var base = Math.floor(v);
       var match = null;
       for (var i = 0; i < DATA.length; i++)
-        if (pos(DATA[i], key) === base && (DATA[i][key] > 0 || DATA[i][key] === -1)) { match = DATA[i]; break; }
+        if (pos(DATA[i], p.key) === base && (DATA[i][p.key] > 0 || DATA[i][p.key] === -1)) { match = DATA[i]; break; }
       showResult(match, p.field.value);
     };
 
@@ -232,6 +232,9 @@
     });
     p.field.addEventListener('input', function () { p.sync(); });
 
+    // An extra action's row can move to the other night (night-more.js).
+    p.setKey = function (k) { p.key = k; close(); p.sync(); };
+
     return p;
   }
 
@@ -246,6 +249,24 @@
   paintSentence();
   if (nameField) nameField.addEventListener('input', paintSentence);
 
+  // More of them after load: a row for each extra action (night-more.js).
+  function noData(p) {
+    p.search.disabled = true;
+    p.search.placeholder = 'Official night order unavailable. Type a number below';
+  }
+  window.NightOrderPicker = {
+    add: function (field, key, id) {
+      var p = makePicker(field, key, id);
+      if (!p) return null;
+      pickers.push(p);
+      p.sentence.innerHTML = SENTENCE.replace('to act directly', 'to act again directly');
+      paintWho(p.sentence);
+      if (FAILED) noData(p); else p.sync();
+      return p;
+    },
+    remove: function (p) { pickers = pickers.filter(function (x) { return x !== p; }); }
+  };
+
   window.refreshNightOrderPickers = function () {
     paintSentence();
     pickers.forEach(function (p) { p.sync(); });
@@ -258,9 +279,7 @@
       pickers.forEach(function (p) { p.sync(); });
     })
     .catch(function () {
-      pickers.forEach(function (p) {
-        p.search.disabled = true;
-        p.search.placeholder = 'Official night order unavailable. Type a number below';
-      });
+      FAILED = true;
+      pickers.forEach(noData);
     });
 })();

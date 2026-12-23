@@ -232,7 +232,7 @@ export async function loadWikiScript(slug, keepDesign, type) {
   try {
     const q = '?type=' + t + '&slug=' + encodeURIComponent(slug);
     const [r, saved] = await Promise.all([
-      fetch('/api/page-json' + q),
+      fetch('/api/page-json' + q + '&nights=1'),
       fetch('/api/fancy-design' + q).then((x) => (x.ok ? x.json() : null)).catch(() => null),
     ]);
     if (!r.ok) throw new Error('Could not load that ' + t + ' (HTTP ' + r.status + ').');

@@ -1615,6 +1615,9 @@ export function parseScript(json, proxyIcons) {
       id: uid, name, team, ability, icon, jinxIcons, jinxList,
       isOfficial: !!official,
       firstNight, otherNight, firstNightReminder, otherNightReminder,
+      nightMore: (Array.isArray(entry.nightMore) ? entry.nightMore : [])
+        .filter((m) => m && num(m.at) > 0)
+        .map((m) => ({ night: m.night === 'first' ? 'first' : 'other', at: num(m.at), text: String(m.text || '') })),
       reminders: Array.isArray(entry.reminders) ? entry.reminders.map(String)
         : ((official && official.reminders) || []),
       setup: entry.setup != null ? !!entry.setup : !!(official && official.setup),
@@ -1760,9 +1763,13 @@ export function nightLists(script, night) {
     const items = [];
     for (const c of script.characters) {
       const n = num(c[field]);
-      if (n <= 0) continue;
-      items.push({ kind: 'char', id: c.id, name: c.name, team: c.team, icon: c.icon,
-        color: c.color || '', text: c[remField] || '', n });
+      const row = { kind: 'char', id: c.id, name: c.name, team: c.team, icon: c.icon, color: c.color || '' };
+      if (n > 0) items.push({ ...row, text: c[remField] || '', n });
+      // acting again the same night: 'id#2', as the wiki's arrangement has it
+      let k = 1;
+      for (const m of c.nightMore || []) {
+        if (m.night === which) items.push({ ...row, id: c.id + '#' + (++k), text: m.text, n: m.at });
+      }
     }
     const steps = [];
     if (opts.showMeta !== false) {
@@ -1785,9 +1792,12 @@ export function nightLists(script, night) {
       for (const st of steps) byId.set(st.id, st);
       const out = [];
       const used = new Set();
-      for (const id of seq) {
+      for (const listed of seq) {
+        // the file lists a character again for its next action
+        let id = listed;
+        for (let k = 2; used.has(id); k++) id = listed + '#' + k;
         const it = byId.get(id);
-        if (it && !used.has(id)) { out.push(it); used.add(id); }
+        if (it) { out.push(it); used.add(id); }
       }
       // anything the sequence left out slots in by its number, after the
       // last listed item that acts before it

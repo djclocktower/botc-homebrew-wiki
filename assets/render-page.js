@@ -1272,7 +1272,11 @@
      NIGHT_META is set, as items with `mark` set and a pseudo-character whose
      slug is '@' + id (no identity has an '@', so the arrangement can store
      them beside the characters and an owner can put a character either side
-     of one). Without NIGHT_META they are simply absent. */
+     of one). Without NIGHT_META they are simply absent.
+
+     A character acting again the same night (`nightMore`, Render.nightMore)
+     is another item of the same character. Every item has `k`, its key in
+     the arrangement: the slug, then 'slug#2', 'slug#3' for the rest. */
   /* ':reminder:' marks where the official app places a reminder token. A
      list has no token to place, so it is dropped — in any case, because
      homebrew text writes ':Reminder:' and it was printed as words. */
@@ -1280,20 +1284,25 @@
     return String(t || '').replace(/:reminder:/gi, '').replace(/\s{2,}/g, ' ').trim();
   }
   function nightItems(entries, order) {
-    var buildSchema = dep('buildSchema');
-    if (!buildSchema) return { first: [], other: [] };
+    var more = dep('nightMore');
     var first = [], other = [];
+    // The characters' own numbers, not the exported ones (exportNight).
     (entries || []).forEach(function (c) {
-      var s;
-      try { s = buildSchema(c); } catch (e) { return; }
-      if (s.firstNight > 0) first.push({ c: c, n: s.firstNight, r: listReminder(s.firstNightReminder) });
-      if (s.otherNight > 0) other.push({ c: c, n: s.otherNight, r: listReminder(s.otherNightReminder) });
+      if (!c) return;
+      var again = more ? more(c) : [];
+      [[first, 'firstNight', 'first'], [other, 'otherNight', 'other']].forEach(function (p) {
+        var n = Number(c[p[1]]) || 0, k = 1;
+        if (n > 0) p[0].push({ c: c, k: c.slug, n: n, r: listReminder(c[p[1] + 'Reminder']) });
+        again.forEach(function (m) {
+          if (m.night === p[2]) p[0].push({ c: c, k: c.slug + '#' + (++k), n: m.at, r: listReminder(m.text) });
+        });
+      });
     });
     (NIGHT_META || []).forEach(function (m) {
       var t = NIGHT_MARK_TEXT[m.id] || { name: m.id, r: '' };
       [[first, 'firstNight'], [other, 'otherNight']].forEach(function (p) {
         var n = m[p[1]] == null ? NaN : Number(m[p[1]]);
-        if (isFinite(n)) p[0].push({ c: { slug: '@' + m.id, name: t.name }, n: n, r: t.r, mark: m.id });
+        if (isFinite(n)) p[0].push({ c: { slug: '@' + m.id, name: t.name }, k: '@' + m.id, n: n, r: t.r, mark: m.id });
       });
     });
     order = order || {};
@@ -1308,11 +1317,11 @@
     (Array.isArray(orderList) ? orderList : []).forEach(function (slug, i) {
       if (idx[slug] == null) idx[slug] = i;
     });
-    var arranged = items.filter(function (it) { return idx[it.c.slug] != null; })
-      .sort(function (a, b) { return idx[a.c.slug] - idx[b.c.slug]; });
+    var arranged = items.filter(function (it) { return idx[it.k] != null; })
+      .sort(function (a, b) { return idx[a.k] - idx[b.k]; });
     var keyed = arranged.map(function (it, i) { return { it: it, key: i }; });
     items.forEach(function (it) {
-      if (idx[it.c.slug] != null) return;
+      if (idx[it.k] != null) return;
       var key = -0.5;                    // acts before everything arranged
       for (var i = 0; i < arranged.length; i++) {
         if (arranged[i].n <= it.n) key = i + 0.5;
@@ -1324,6 +1333,16 @@
         (b.it.mark ? 1 : 0) - (a.it.mark ? 1 : 0) ||
         String(a.it.c.name || '').localeCompare(String(b.it.c.name || ''));
     }).map(function (x) { return x.it; });
+  }
+
+  /* A file's night list as this wiki arranges one: a character listed again
+     is its next action, 'slug#2'. */
+  function nightKeys(slugs) {
+    var seen = Object.create(null);
+    return (slugs || []).map(function (s) {
+      seen[s] = (seen[s] || 0) + 1;
+      return seen[s] > 1 ? s + '#' + seen[s] : s;
+    });
   }
 
   /* The night order is a side box, always open: names only, the two nights
@@ -1551,7 +1570,8 @@
 
   /* _meta.firstNight / _meta.otherNight: the night as a list of ids, which is
      how the official app is told a script's own order. Only written for a
-     script whose owner arranged one. Left out, the app reads each character's
+     script whose owner arranged one, or that has a character acting twice in
+     a night (listed twice: a number cannot say it). Left out, the app reads each character's
      own number and reaches the same answer.
 
      The night is not only characters: dusk opens it, dawn closes it, and the
@@ -1563,12 +1583,14 @@
   var NIGHT_META = null;
   function setNightMeta(list) { NIGHT_META = Array.isArray(list) ? list : null; }
 
-  function nightSequences(entries, nightOrder, xo) {
-    if (!nightOrder || (!(nightOrder.first || []).length && !(nightOrder.other || []).length)) return null;
+  function nightSequences(entries, nightOrder, xo, keyed) {
+    var more = dep('nightMore'), no = nightOrder || {};
+    if (!(no.first || []).length && !(no.other || []).length &&
+      !(more && entries.some(function (c) { return more(c).length; }))) return null;
     if (!NIGHT_META || !NIGHT_META.length) return null;
     var lists = nightItems(entries, nightOrder);
     function seq(which) {
-      return lists[which].map(function (it) { return it.mark || exportId(it.c, xo); });
+      return lists[which].map(function (it) { return it.mark || exportId(it.c, xo) + (keyed ? it.k.slice(String(it.c.slug).length) : ''); });
     }
     return { first: seq('first'), other: seq('other') };
   }
@@ -1603,6 +1625,9 @@
        official character normally exports as a bare id, but if this script
        gives it a jinx the bare id has nowhere to carry it, so that one is
        written out in full.
+     - `opts.nightMore` keeps a character's extra night actions as a field of
+       their own, and 'id#2' in the night lists, for Fancy Scripts. The official schema refuses fields it
+       does not know, so a file somebody downloads never has it.
      - `opts.credits` appends one extra entry at the very end — the
        botchomebrew.wiki credits Fabled (buildCreditsFabled in render.js). Only
        the Script Builder passes it: a published page's JSON box is the
@@ -1658,6 +1683,7 @@
       if (writer) src.jinxes = own || exportedJinxes(c, writer(c));
       // The ids are this file's already.
       var o = buildSchema(src, { ids: xo.ids, mode: xo.mode, prefix: xo.prefix, suffix: xo.suffix, set: xo.set,
+        nightMore: opts.nightMore,
         jinxId: writer ? function (j) { return j.id; } : undefined });
       // The script asked for its creators' marks on the names: the official
       // app prints names as text, so this is the mark's glyph.
@@ -1665,7 +1691,7 @@
       if (nwm && o && o.name) o.name = nwm(o.name, c.creator);
       arr.push(o);
     });
-    var seq = nightSequences(entries, sc.nightOrder, xo);
+    var seq = nightSequences(entries, sc.nightOrder, xo, opts.nightMore);
     if (seq) { meta.firstNight = seq.first; meta.otherNight = seq.other; }
     // Last, so it reads as the script's footer and never joins a night list.
     if (opts.credits) arr.push(opts.credits);
@@ -2041,6 +2067,7 @@
     setCardActions: setCardActions, setScriptTags: setScriptTags,
     sheetBanner: sheetBanner, scriptSheets: scriptSheets, sheetSig: sheetSig, sheetsStale: sheetsStale, savedDate: savedDate, SHEETS_MAX: SHEETS_MAX,
     nightItems: nightItems,
+    nightKeys: nightKeys,
     filterBoxHTML: filterBoxHTML,
     scriptJinxes: scriptJinxes,
     jinxKey: jinxKey,

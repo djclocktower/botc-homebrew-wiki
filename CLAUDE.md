@@ -939,6 +939,9 @@ assets/
   almanac-alt.js       "Alternate Almanac" in Advanced Options on
                        create.html + edit.html. See "The Alternate
                        Almanac" below.
+  night-more.js        "Acts again the same night" on create.html + edit.html:
+                       a row per later action, each with the picker above.
+                       See "Night order (script pages)".
   special-editor.js    The `special[]` repeater on create.html + edit.html — the
                        official schema's per-character behaviour flags ("cannot
                        go in the bag", "show the Storyteller the grimoire"), of
@@ -2021,6 +2024,22 @@ is not dumped at the end: `sortNightItems()` slots it in after the last
 arranged character that acts before it does. An untouched script stores no key
 and keeps following the characters' own numbers, so fixing a character's wake
 position still moves it everywhere that never overrode it.
+
+**A character can act again the same night**: `nightMore: [{night, at, text}]`
+on the character (at most 6, shape owned by `Render.nightMore()`, edited with
+`assets/night-more.js`). Each is one more item of the same character, keyed
+`slug#2`, `slug#3` (`it.k`, which is what an arrangement stores; never key a
+night row on `it.c.slug`). The script page, Fancy Scripts and the Grimoire draw
+each with its own reminder. The official schema has one number and one reminder
+a night and refuses unknown fields, so a downloaded file lists the id twice in
+`_meta.otherNight` and joins the reminders. Only the hand-off to Fancy Scripts
+(`opts.nightMore`, `/api/page-json?nights=1`) carries the field itself.
+
+**Exported night numbers are not the wiki's** (`Render.exportNight()`). The
+official script tool counts dusk as 1 and puts dawn right after 77 (first
+night) or 97 (other nights); ours are 0 and 9999, so 0.xxxx landed before its
+dusk and 9998.xxxx after its dawn. They are squeezed in on the way out, order
+kept. The wiki's own lists read the page's numbers.
 
 ## Jinxes on one script
 

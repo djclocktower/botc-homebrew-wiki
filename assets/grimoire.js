@@ -88,10 +88,12 @@
      list a script page prints, so a script's hand-arranged night order is the
      order here and the info steps sit where the wiki's data puts them. The
      rules then only ever compare numbers. */
+  var again = { first: [], other: [] };   // a character's later actions of one night
   function rankNights() {
     var PR = window.PageRender;
     var all = Object.keys(byId).map(function (k) { return byId[k]; });
     info = [];
+    again = { first: [], other: [] };
     if (!PR || !PR.nightItems) return;
     var lists;
     try { lists = PR.nightItems(all.map(function (r) { return r.src; }), script.nightOrder || null); }
@@ -107,9 +109,31 @@
           return;
         }
         var role = byId[it.c.slug];
-        if (role) { role[k[1]] = i + 1; if (it.r) role[k[2]] = it.r; }
+        if (!role) return;
+        if (role[k[1]]) { again[k[0]].push({ id: role.id + '#' + (i + 1), role: role, n: i + 1, r: it.r }); return; }
+        role[k[1]] = i + 1;
+        if (it.r) role[k[2]] = it.r;
       });
     });
+  }
+  /* The night sheets: the rules' own list, plus the later actions of a
+     character that acts more than once. Those rows have an id of their own
+     (each is ticked off by itself) and `of`, the character. */
+  function nightSheets(players) {
+    var out = L.nightSheet(script.roles, players, S.fabled, info);
+    [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
+      var rows = out[p[0]];
+      again[p[0]].forEach(function (a) {
+        var base = rows.filter(function (r) { return r.id === a.role.id; })[0];
+        if (!base) return;
+        var row = Object.assign({}, base, { id: a.id, of: a.role.id });
+        row[p[1]] = a.n;
+        row[p[1] + 'Reminder'] = a.r;
+        rows.push(row);
+      });
+      rows.sort(function (x, y) { return x[p[1]] - y[p[1]]; });
+    });
+    return out;
   }
   function setScript(next) {
     script = next;
@@ -158,7 +182,7 @@
         id = L.cleanId(id);
         return /^(dusk|minioninfo|demoninfo|dawn)$/.test(id) ? '@' + id : slugOf[id];
       }).filter(Boolean);
-      if (order.length) night[p[0]] = order;
+      if (order.length) night[p[0]] = window.PageRender ? window.PageRender.nightKeys(order) : order;
     });
     return {
       kind: 'custom', json: entries,
@@ -1595,7 +1619,7 @@
       html += '<img class="gm-garland" src="' + ART + 'garland-v1.webp" alt="">';
     } else {
       var first = sheet.id === 'first', key = first ? 'firstNightReminder' : 'otherNightReminder';
-      var rows = L.nightSheet(script.roles, S.players, S.fabled, info)[first ? 'first' : 'other'];
+      var rows = nightSheets(S.players)[first ? 'first' : 'other'];
       var step = nightStep();
       function row(id, cls, icon, name, who, text) {
         return '<li class="' + cls + (ticks[sheet.id + id] ? ' done' : '') + (step && step.id === id ? ' now' : '') + '" style="--i:' + Math.min(nth++, 24) +
@@ -1606,7 +1630,7 @@
       html += '<h2>' + (first ? 'First Night' : 'Other Nights') + '</h2>' + ORN + '<ul class="gm-list">' +
         row('@dusk', '', nightArt('dusk'), 'Dusk', '', 'Check that every player has their eyes closed.') +
         rows.map(function (r) {
-          var held = (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === r.id; });
+          var held = (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === (r.of || r.id); });
           return row(r.id, 'gm-li-' + esc(r.team) + (dealt && !held ? ' out' : ''), r.id === '@minioninfo' ? nightArt('minion') : r.id === '@demoninfo' ? nightArt('demon') : sicon(r), r.name, grim ? seatChips(r.players) : '', r[key]);
         }).join('') +
         row('@dawn', '', nightArt('dawn'), 'Dawn', '', 'Wait a moment, then call for eyes open and say who died.') + '</ul>';
@@ -1621,10 +1645,10 @@
      Its row is marked and its seats glow on the table. */
   function nightRows() {
     if (sheet.id !== 'first' && sheet.id !== 'other') return [];
-    var rows = L.nightSheet(script.roles, S.players, S.fabled, info)[sheet.id];
+    var rows = nightSheets(S.players)[sheet.id];
     var dealt = !S.isPublic && hasRoles();
     return [{ id: '@dusk', players: [] }].concat(rows.filter(function (r) {
-      return !dealt || (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === r.id; });
+      return !dealt || (r.players || []).length || r.id.charAt(0) === '@' || S.fabled.some(function (f) { return f.id === (r.of || r.id); });
     }), [{ id: '@dawn', players: [] }]);
   }
   // Pointing at a row of a sheet lights the seats holding that character.
@@ -2192,7 +2216,7 @@
   function printSheets() {
     var el = $('gm-print');
     if (!el) { el = document.createElement('div'); el.id = 'gm-print'; document.body.appendChild(el); }
-    var sheets = L.nightSheet(script.roles, [], S.fabled, info);
+    var sheets = nightSheets([]);
     var teams = [['townsfolk', 'Townsfolk'], ['outsider', 'Outsiders'], ['minion', 'Minions'], ['demon', 'Demons'], ['traveller', 'Travellers']];
     var all = script.roles.concat(S.fabled);
     var named = { '@dusk': 'Dusk', '@dawn': 'Dawn' };
