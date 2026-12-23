@@ -1249,8 +1249,8 @@ tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
                        bloodstar,jinxes,creators}.webp (the Starlit team's
                        art, trimmed to the drawing, 300px; bloodstar.webp is
                        Mass Import's, which took the Bloodstar importer in;
-                       fancyscripts.webp is a small picture of a finished
-                       sheet, taken from the tool itself, not Starlit art).
+                       grimoire.webp and fancyscripts-v2.webp are the
+                       owner's own, a horned door knocker and a ram skull).
                        The same picture
                        sits beside each tool page's title (.tool-hero-row /
                        .tool-hero-icon in styles.css; Grimoire Forge keeps its
@@ -1258,6 +1258,8 @@ tools.html             /tools — the toolbox hub: Script Builder, Token Tool,
                        titles are their teams' lettering, and the Script
                        Builder and Token Tool, which have no hero: theirs is
                        a small one at the start of the bar (.sbx-tool-ico).
+                       The Grimoire has neither, so its loading screen shows
+                       it. A changed icon takes a new filename (cached a year).
                        The Galleries card (still starlit.webp) goes to
                        /galleries.
 starlit.html           Every gallery's page: served as itself at /starlit
