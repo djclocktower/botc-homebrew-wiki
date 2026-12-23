@@ -608,7 +608,7 @@ export const DEFAULT_APP = {
   showDividers: true,
   dividerStrength: 1,
   nameSpacing: 0, // em
-  sidebarContrast: 1,
+  sidebarContrast: 0.75,
   fontFootnote: 'trade',
   showSkull: false,
   bg: { ...DEFAULT_BG, mode: 'parchment' },
@@ -815,12 +815,12 @@ export const DEFAULT_OPTIONS = {
   sidebarColor: SIDEBAR_BASE.hex,
   sidebarMode: 'damask', // damask | flat | none
   // how much of the parchment frame's shading is laid over the ribbon.
-  // 0 = a solid, even strip (the default); 1 = the old baked-in blend,
-  // which puts a strong left-to-right lightness ramp through it.
-  sidebarShade: 0,
+  // 0 = a solid, even strip; 1 = the old baked-in blend, which puts a
+  // strong left-to-right lightness ramp through it.
+  sidebarShade: 0.35,
   // how strong the damask pattern reads: 1 is the art as drawn, lower lays
   // the ribbon's own colour over it (the printed sheets' pattern is soft)
-  sidebarContrast: 1,
+  sidebarContrast: 0.75,
   // the ribbon's width, as a share of the reference's (the printed edition
   // sheets measure about 0.79). The paper's edge comes in with it.
   sidebarWidth: 1,
@@ -2099,6 +2099,9 @@ export function normalizeOptions(o) {
   for (const k of RETIRED_ELEMENTS) delete out.el[k];
   // the script sheet is always one page now: its multi-sheet settings went
   for (const k of ['paginate', 'minFit', 'repeatHeader', 'showPageNumbers']) delete out[k];
+  // a design saved before Pattern strength existed was drawn at full strength
+  if (src.sidebarShade != null && src.sidebarContrast == null) out.sidebarContrast = 1;
+  if (src.sidebarShade != null && !(isObj(src.app) && src.app.sidebarContrast != null)) out.app.sidebarContrast = 1;
   // 'Jinxes' was the stored default before the title named itself
   if (out.jinxPage.title === 'Jinxes') out.jinxPage.title = '';
   // the old purple default, saved into designs, follows the new black one

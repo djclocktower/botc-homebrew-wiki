@@ -279,9 +279,9 @@ export function appendRibbon(sheet, r, ctx) {
   // softer pattern: a wash of the ribbon's own colour over the damask
   const soften = 1 - clamp(r.contrast == null ? 1 : Number(r.contrast), 0, 1);
   if (soften > 0) sheet.append(el('div', { ...style, background: r.color || SIDEBAR_BASE.hex, opacity: String(soften * Number(opacity)) }));
-  // only fetched when it is actually asked for — it is a 1.6 MB overlay
+  // only fetched when it is asked for: a 0.5 MB overlay
   const shadeAmt = clamp(Number(r.shade) || 0, 0, 1);
-  if (shadeAmt > 0) sheet.append(img(ART + 'sidebar-shade.png', { ...style, opacity: String(shadeAmt) }));
+  if (shadeAmt > 0) sheet.append(img(ART + 'sidebar-shade.webp', { ...style, opacity: String(shadeAmt) }));
 }
 
 /* title in the swash face: the default keeps the reference's exact
@@ -799,12 +799,12 @@ export function renderSheetPage(script, options, layout, pageIndex, ctx) {
      the ribbon was recoloured. sidebarX/sidebarW still position the LABELS.
 
      The art is FLAT damask, and the parchment frame's shading is a
-     SEPARATE overlay (sidebar-shade.png: black, alpha = 1 - the parchment
+     SEPARATE overlay (sidebar-shade.webp: black, alpha = 1 - the parchment
      column's normalized luminance) drawn over it at `sidebarShade`. Baking
      that shading into the ribbon put a hard left-to-right lightness ramp
      through it — barely readable in navy, an obvious band in any other
-     colour — so the default is 0 (a solid, even ribbon) and the slider
-     dials the old blend back in; at 1 it reproduces the baked composite
+     colour — so the default is a light 0.35 and the slider
+     sets the rest; at 1 it reproduces the baked composite
      exactly, because opacity over black IS the multiply that baked it. */
   const sbT = elGet(options, 'sidebar');
   if (!sbT.hidden) {

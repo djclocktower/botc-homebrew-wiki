@@ -335,8 +335,8 @@ export function buildColorsCard() {
   makeSelect(rb, 'Ribbon', [['damask', 'Damask art (tinted)'], ['flat', 'Flat colour'], ['none', 'No ribbon']], bindLook('sidebarMode'));
   const sb = makeRow(rb, 'fs-colors');
   makeColor(sb, 'Ribbon colour', bindLook('sidebarColor'));
-  makeSlider(styleGroup(rb, 'front', 'classic'), 'Ribbon shading', 0, 1, 0.01, pct, bindPath('sidebarShade'), { reset: 0 });
-  makeSlider(rb, 'Pattern strength', 0, 1, 0.01, pct, bindLook('sidebarContrast'), { reset: 1 });
+  makeSlider(styleGroup(rb, 'front', 'classic'), 'Ribbon shading', 0, 1, 0.01, pct, bindPath('sidebarShade'), { reset: 0.35 });
+  makeSlider(rb, 'Pattern strength', 0, 1, 0.01, pct, bindLook('sidebarContrast'), { reset: 0.75 });
   makeSlider(styleGroup(rb, 'front', ['classic', 'columns']), 'Ribbon width', 0.6, 1.4, 0.01, pct, bindLook('sidebarWidth'), { reset: 1 });
   makeToggle(styleGroup(rb, 'front', 'classic'), 'Gold edge beside the ribbon', bindPath('ribbonEdge'));
   // the app view's ribbon art is an element of its own
