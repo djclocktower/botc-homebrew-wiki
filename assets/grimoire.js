@@ -269,7 +269,7 @@
         v: 1,
         script: { kind: script.kind, id: script.id, slug: script.slug, name: script.name, json: script.json, chars: script.chars, meta: script.meta },
         players: S.players.map(function (p) {
-          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '',
+          return { k: p.k, name: p.name, pronouns: p.pronouns, note: p.note || '', role: p.role ? p.role.id : '', claim: p.claim ? p.claim.id : '', cause: p.cause ? p.cause.id : '',
             reminders: p.reminders.map(function (r) { return r.until ? { k: r.k, role: r.role, name: r.name, until: r.until, at: r.at || 0 } : { k: r.k, role: r.role, name: r.name }; }),
             isDead: p.isDead, isVoteless: p.isVoteless };
         }),
@@ -314,6 +314,7 @@
       q.note = String(p.note || '').slice(0, NOTE_MAX);
       q.role = byId[p.role && p.role.id ? p.role.id : p.role] || null;
       q.claim = byId[p.claim && p.claim.id ? p.claim.id : p.claim] || null;
+      q.cause = p.isDead ? byId[p.cause && p.cause.id ? p.cause.id : p.cause] || null : null;
       q.reminders = (Array.isArray(p.reminders) ? p.reminders : []).filter(function (r) { return r && r.name; })
         .map(function (r) {
           var x = keyed({ role: String(r.role || 'custom'), name: String(r.name) }, own(r.k));
@@ -358,6 +359,7 @@
         note(p.name + ' was executed.');
       } else note(p.name + ' died.');
     } else if (!p.isDead && was) {
+      p.cause = null;
       if (S.exec && S.exec.k === p.k && S.exec.day === S.day) S.exec = null;
       note(p.name + ' is alive again.');
     } else if (p.isVoteless && !ghost) note(p.name + ' used their last vote.');
@@ -600,7 +602,7 @@
     } catch (e) { return null; }
   }
   // Where the drawing goes: on a token, a box above the name; elsewhere, the middle.
-  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { x: 50, y: 40, w: 52, h: 44 }, 'gm-sicon': { w: 96, h: 96 } };
+  var SPOT = { 'gm-ticon': { x: 50, y: 42, w: 60, h: 50 }, 'gm-ricon': { x: 50, y: 40, w: 52, h: 44 }, 'gm-sicon': { w: 96, h: 96 }, 'gm-cicon': { x: 50, y: 50, w: 74, h: 74 } };
   function fitStyle(f, cls) {
     var s = SPOT[cls];
     if (!f || !s) return '';
@@ -682,7 +684,12 @@
   var sheet = { id: '', full: false };   // the paper from the right: chars | first | other
   var tray = '';                         // the tray from the left: bluffs | fabled
   var ticks = {};                        // night sheet rows ticked off, this phase
-  var sweep = null;                      // {k, timer}: the clock hand going round a vote
+  var sweep = null;                      // {k, n, paused, done, timer}: the clock hand going round a vote
+  // How long the hand rests on each seat, the Storyteller's choice per browser.
+  var SPEEDS = [[2000, '2 seconds a seat'], [1000, '1 second a seat'], [500, 'Half a second a seat']], speed = 1;
+  try { var sp = localStorage.getItem('botc_grimoire_speed'); if (sp === '0' || sp === '2') speed = +sp; } catch (e) {}
+  // The hand is going round (the count of three before it is over).
+  function sweeping() { return !!sweep && !sweep.n; }
   function wide() { return $('gm-app').clientWidth >= 900; }
 
   var ART = ROOT + 'assets/grimoire/';
@@ -989,14 +996,17 @@
         '<p class="gm-prompt"><b data-user-content>' + esc(a.name) + '</b> nominates <b data-user-content>' + esc(b.name) + '</b>.<br>Majority is ' +
         need + (need === 1 ? ' vote.' : ' votes.') + '</p>' +
         (!exile && today('bk', b.k) ? '<p class="gm-aside">Already nominated today.</p>' : '') +
-        '<div class="gm-big' + (count >= need ? ' pass' : '') + '" data-key="n' + count + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>' +
+        (sweep && sweep.n ? '<div class="gm-big gm-three" data-key="c' + sweep.n + '">' + sweep.n + '</div>'
+          : '<div class="gm-big' + (count >= need ? ' pass' : '') + '" data-key="n' + count + '">' + count + (count === 1 ? ' vote' : ' votes') + '</div>') +
         // One pip per vote the majority needs, filled as hands go up.
         '<div class="gm-pips' + (count >= need ? ' pass' : '') + '" aria-hidden="true">' + Array.apply(null, Array(Math.min(Math.max(need, count), 24))).map(function (_, k) {
           return '<i class="' + (k < count ? 'on' : '') + (k >= need ? ' over' : '') + '"></i>';
         }).join('') + '</div>' +
-        '<div class="gm-acts">' + (sweep ? btn('resetvote', 'Reset', 'gm-purple') : btn('startvote', 'Start', 'gm-gold')) +
+        (sweep ? '' : '<button type="button" class="gm-speed" data-act="votespeed" title="Change the speed">' + SPEEDS[speed][1] + '</button>') +
+        '<div class="gm-acts">' + (!sweep ? btn('startvote', 'Start', 'gm-gold')
+          : (sweep.done ? '' : btn('pausevote', sweep.paused ? 'Resume' : 'Pause', sweep.paused ? 'gm-gold' : 'gm-purple')) + btn('resetvote', 'Reset', sweep.done ? 'gm-purple' : '')) +
         (exile ? '' : btn('block', marked ? 'Unmark' : 'Mark', 'gm-purple' + (marked ? ' on' : ''), ' aria-pressed="' + marked + '"')) +
-        btn('finish', 'Close', sweep ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>' };
+        btn('finish', 'Close', sweep && sweep.done ? 'gm-gold' : '') + btn('novote', 'Cancel') + '</div>' };
     }
     if (!S.isPublic && !S.day && !S.isNight && !hasRoles()) {
       var enough = L.nonTravellers(S.players) >= 5;
@@ -1055,7 +1065,7 @@
     var grim = !S.isPublic;
     var nominee = S.nomination ? S.players[S.nomination[1]] : null;
     var passed = {}, wakes = grim ? nightStep() : null, lit = hoverRole ? litSeats(hoverRole) : null;
-    if (sweep && S.nomination) sweepOrder().forEach(function (i, k) { if (k < sweep.k) passed[i] = true; });
+    if (sweeping() && S.nomination) sweepOrder().forEach(function (i, k) { if (k < sweep.k) passed[i] = true; });
     var html = '';
     // Reminders already placed for earlier seats: a run stops short of them.
     var placed = [];
@@ -1071,7 +1081,7 @@
         if (S.votes[i]) cls.push('hand');
         if (S.nomination[1] === i) cls.push('nominee');
         if (!L.canVote(p, nominee)) cls.push('cantvote');
-        if (sweep && sweepOrder()[sweep.k] === i) cls.push('swept');
+        if (sweeping() && sweepOrder()[sweep.k] === i) cls.push('swept');
       }
       var label = esc(p.name) + (state.length ? ', ' + state.join(', ') : '');
       html += '<div class="' + cls.join(' ') + '" data-key="s' + p.k + '" style="left:' + at.x.toFixed(1) + 'px;top:' + at.y.toFixed(1) +
@@ -1086,7 +1096,8 @@
         '<button type="button" class="gm-shroud" data-act="shroud" data-i="' + i + '" aria-label="' +
         (p.isDead ? (S.isPublic && !p.isVoteless ? 'Vote token used' : 'Bring back to life') : 'Mark as dead') + '" title="' +
         (p.isDead ? (p.isVoteless ? 'dead without vote' : 'dead with vote') : 'Mark as dead') + '"><i></i>' +
-        (p.isDead && !p.isVoteless ? '<b></b>' : '') + '</button>' +
+        (p.isDead && !p.isVoteless ? '<b></b>' : '') +
+        (grim && causes && p.isDead && p.cause ? '<em class="gm-cause" data-key="cause" title="Died to the ' + esc(p.cause.name) + '">' + iconImg(p.cause, 'gm-cicon') + '</em>' : '') + '</button>' +
         (grim && S.numbers && n.first ? '<span class="gm-n gm-n1" data-key="n1" title="First night">' + n.first + '</span>' : '') +
         (grim && S.numbers && n.other ? '<span class="gm-n gm-n2" data-key="n2" title="Other nights">' + n.other + '</span>' : '') +
         '<button type="button" class="gm-name" data-act="seat" data-i="' + i + '" aria-label="Rename ' + esc(p.name) + '"><span class="gm-plate"><span data-user-content>' + esc(p.name) + '</span>' +
@@ -1431,8 +1442,15 @@
      asked for: pointing at a seat shows that seat's lines, and "Show
      effect lines" (menu) shows them all. Never in the Town Square,
      never during a vote. Under the tokens, and it takes no clicks. */
-  var links = false, linkSeat = -1;
-  try { links = localStorage.getItem('botc_grimoire_links') === '1'; } catch (e) {}
+  var links = false, linksOff = false, linkSeat = -1;
+  try { links = localStorage.getItem('botc_grimoire_links') === '1'; linksOff = localStorage.getItem('botc_grimoire_links') === '0'; } catch (e) {}
+  // A colour of its own for each character on the script, spread round the
+  // wheel so two characters in one game are told apart.
+  function linkHue(id) {
+    var k = script.roles.indexOf(byId[id]);
+    if (k < 0) { k = 0; for (var c = 0; c < id.length; c++) k = (k * 31 + id.charCodeAt(c)) % 997; }
+    return Math.round((k * 137.508) % 360);
+  }
   function linkPairs() {
     var out = [];
     S.players.forEach(function (p, j) {
@@ -1440,7 +1458,7 @@
       p.reminders.forEach(function (r) {
         if (!byId[r.role] || seen[r.role]) return;
         seen[r.role] = true;
-        S.players.forEach(function (q, i) { if (i !== j && q.role && q.role.id === r.role) out.push([i, j]); });
+        S.players.forEach(function (q, i) { if (i !== j && q.role && q.role.id === r.role) out.push([i, j, r.role]); });
       });
     });
     return out;
@@ -1449,7 +1467,7 @@
     var layer = $('gm-links');
     if (!layer) return;
     var html = '';
-    if (!S.isPublic && !S.nomination && (links || linkSeat >= 0) && geo.d) {
+    if (!S.isPublic && !S.nomination && !linksOff && (links || linkSeat >= 0) && geo.d) {
       linkPairs().forEach(function (pr) {
         var near = pr[0] === linkSeat || pr[1] === linkSeat;
         if (!links && !near) return;
@@ -1459,8 +1477,9 @@
         var x1 = a.x + dx / len * r, y1 = a.y + dy / len * r, x2 = b.x - dx / len * r, y2 = b.y - dy / len * r;
         // A slight bow towards the middle, so two lines along one edge part.
         var mx = (x1 + x2) / 2 + (geo.cx - (x1 + x2) / 2) * 0.12, my = (y1 + y2) / 2 + (geo.cy - (y1 + y2) / 2) * 0.12;
-        html += '<path' + (near ? ' class="near"' : '') + ' d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"/>' +
-          '<circle' + (near ? ' class="near"' : '') + ' cx="' + x2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="3"/>';
+        var tint = ' style="--lc:hsl(' + linkHue(pr[2]) + ' 85% 70%)"';
+        html += '<path' + tint + (near ? ' class="near"' : '') + ' d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"/>' +
+          '<circle' + tint + (near ? ' class="near"' : '') + ' cx="' + x2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="3"/>';
       });
     }
     if (layer.innerHTML !== html) layer.innerHTML = html;
@@ -1470,7 +1489,7 @@
     if (S.nomination && S.players.length) {
       var box = $('gm-board').querySelector('.gm-centre:not([data-gone])');
       var bw = box.offsetWidth / 2 + 10, bh = box.offsetHeight / 2 + 10;
-      [['short', S.nomination[1], 0.7], ['long', sweep ? sweepOrder()[sweep.k] : S.nomination[0], 1]].forEach(function (k) {
+      [['short', S.nomination[1], 0.7], ['long', sweeping() ? sweepOrder()[sweep.k] : S.nomination[0], 1]].forEach(function (k) {
         var to = seatXY(k[1]);
         var hx = to.x - geo.cx, hy = to.y - geo.cy, dist = Math.sqrt(hx * hx + hy * hy) || 1;
         var ux = hx / dist, uy = hy / dist;
@@ -1798,14 +1817,26 @@
     if (g) { pending = { kind: 'give', from: target, role: p.role.id, name: g.reminder, left: g.n, until: g.until, say: g.prompt }; changed(); }
   }
   function openClaim(index) {
-    target = index; claiming = true;
+    target = index; claiming = true; causing = false;
     var now = S.players[index].claim || null;
     openPicker(S.players[index].name + ' claims to be', [{ label: 'Characters', items: script.roles }, { label: 'Other Travellers', items: otherTravellers }],
       function (r) { return pickHTML(r, 'setrole', r === now); }, roleText,
       now ? '<p class="gm-foot">' + btn('setrole', 'No claim', '', ' data-id=""') + '</p>' : '');
   }
+  /* What killed a player, when an ability did: the Storyteller's own mark,
+     drawn as that character's icon on top of the shroud (Grimoire view only).
+     Help only: nothing sets it but the Storyteller, and the menu can hide it. */
+  var causing = false, causes = true;
+  try { causes = localStorage.getItem('botc_grimoire_causes') !== '0'; } catch (e) {}
+  function openCause(index) {
+    target = index; claiming = false; causing = true;
+    var now = S.players[index].cause || null, play = inPlay();
+    openPicker(S.players[index].name + ' died to', [{ label: 'In play', items: play }, { label: 'All characters', items: script.roles.concat(script.fabled) }],
+      function (r) { return pickHTML(r, 'setrole', r === now); }, roleText,
+      now ? '<p class="gm-foot">' + btn('setrole', 'No cause', '', ' data-id=""') + '</p>' : '');
+  }
   function openRolePicker(index) {
-    target = index; claiming = false;
+    target = index; claiming = false; causing = false;
     if (pass) pass.pick = -1;
     var roles = script.roles;
     // RoleModal.vue: a bluff is never a character a player already holds.
@@ -1839,6 +1870,7 @@
     // Who this is: the character's token and name, over what can be done.
     var who = grim && p.role ? '<div class="gm-who ' + teamClass(p.role) + '"><span class="gm-token gm-small">' + tokenHTML(p.role) + '</span><div><b>' + esc(p.role.name) + '</b>' +
       '<small>' + (p.isDead ? (p.isVoteless ? 'Dead, vote used' : 'Dead, vote unused') : 'Alive') + '</small></div></div>' : '';
+    if (grim && p.cause) who += '<p class="gm-claim">Died to the <b data-user-content>' + esc(p.cause.name) + '</b>.</p>';
     if (grim && p.claim) who += '<p class="gm-claim">Claims to be the <b data-user-content>' + esc(p.claim.name) + '</b>' + (p.role && p.claim !== p.role ? '' : p.role ? ' (true)' : '') + '.</p>';
     if (grim && p.note) who += '<p class="gm-note" data-user-content>' + esc(p.note) + '</p>';
     if (grim) who += hintHTML(index);
@@ -1850,6 +1882,7 @@
         grim ? it('m-rem', 'rem', 'Add a reminder') : '', grim ? it('m-claim', 'pronouns', p.claim ? 'Change the claim' : 'Record a claim') : '', grim ? it('m-note', 'rename', p.note ? 'Edit the note' : 'Write a note') : '',
         grim ? it('m-card', 'card', 'Show a message') : ''],
       [it('m-dead', p.isDead ? 'alive' : 'dead', p.isDead ? 'Bring back to life' : 'Mark as dead'),
+        grim && p.isDead ? it('m-cause', 'dead', p.cause ? 'Change the cause of death' : 'Cause of death') : '',
         p.isDead ? it('m-ghost', 'vote', p.isVoteless ? 'Give back the vote token' : 'Vote token used') : '',
         !S.nomination && many ? it('m-nominate', 'nominate', 'Nominate') : ''],
       [it('m-rename', 'name', 'Rename'), it('m-pronouns', 'pronouns', 'Pronouns'), many ? it('m-move', 'move', 'Move to a seat') + it('m-swap', 'swap', 'Swap seats') : ''],
@@ -1910,7 +1943,28 @@
       (role.href ? '<p><a href="' + esc(role.href) + '" target="_blank" rel="noopener">Open its page</a></p>' : '') + '</div>', 'gm-narrow');
   }
 
-  var selection = null, multiple = false;
+  var selection = null, multiple = false, locking = false;
+  function locked() {
+    return !!selection && Object.keys(selection).some(function (t) { return selection[t].some(function (e) { return e.locked && e.selected; }); });
+  }
+  /* Shuffle with locks: the locked characters stay, the rest are drawn
+     again. The counts are the ones for this many players; a team with more
+     locked than its count keeps them all and Townsfolk give up the room
+     (then Outsiders, Minions, the Demon). */
+  function reroll() {
+    var count = L.nonTravellers(S.players), row = L.composition(count) || {};
+    var order = ['townsfolk', 'outsider', 'minion', 'demon'], need = {}, held = {}, over = -count;
+    order.forEach(function (t) {
+      held[t] = (selection[t] || []).reduce(function (a, e) { return a + (e.locked ? e.selected : 0); }, 0);
+      need[t] = Math.max(selection[t] ? row[t] || 0 : 0, held[t]); over += need[t];
+    });
+    order.forEach(function (t) { while (over > 0 && need[t] > held[t]) { need[t]--; over--; } });
+    Object.keys(selection).forEach(function (t) {
+      var free = selection[t].filter(function (e) { if (!e.locked) e.selected = 0; return !e.locked; });
+      for (var x = (need[t] || 0) - (held[t] || 0); x > 0 && free.length; x--) free.splice(Math.floor(Math.random() * free.length), 1)[0].selected = 1;
+    });
+  }
+  var LOCK = '<span class="gm-lock" title="Locked"><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8"/><path d="M7 9V6.5a3 3 0 016 0V9"/></svg></span>';
   function openAssign() {
     var count = L.nonTravellers(S.players);
     if (count < 5) { openModal('Characters', '<p>A game needs at least 5 players. Add more seats first.</p><p class="gm-foot">' + btn('add', 'Add seat', 'gm-gold') + '</p>', 'gm-narrow'); return; }
@@ -1930,15 +1984,17 @@
       var picked = mine.reduce(function (a, e) { return a + e.selected; }, 0);
       return '<div class="gm-teamrow gm-team-' + t[0] + '"><div class="gm-count">' + picked + (want[t[0]] != null ? '/' + want[t[0]] : '') +
         '<small>' + t[1] + '</small></div><div class="gm-grid">' + mine.map(function (e) {
-          return pickHTML(e.role, 'sel', e.selected, e.selected > 1 ? '<span class="gm-times">' + e.selected + '</span>' : '');
+          return pickHTML(e.role, 'sel', e.selected, (e.selected > 1 ? '<span class="gm-times">' + e.selected + '</span>' : '') + (e.locked && e.selected ? LOCK : ''));
         }).join('') + '</div></div>';
     }).join('');
     body += (ws && ws.mods.length ? worksheetHTML(row, ws, got)
       : '<p class="gm-warn"' + (L.hasSetupRoles(selection) ? '' : ' hidden') + '>' + ICON.warn + '<span>A selected character changes the setup. The counts do not allow for it.</span></p>') +
       '<p class="gm-warn"' + (total > count ? '' : ' hidden') + '>' + ICON.warn + '<span>' + total + ' characters for ' + count + ' players. Take some out.</span></p>' +
       '<div class="gm-foot">' + btn('deal', 'Assign ' + total + ' characters', 'gm-gold', !total || total > count ? ' disabled' : '') +
-      btn('reshuffle', 'Shuffle', 'gm-purple') +
-      '<label class="gm-check"><input type="checkbox" data-act="multi"' + (multiple ? ' checked' : '') + '> Allow duplicates</label></div>';
+      btn('reshuffle', locked() ? 'Shuffle the rest' : 'Shuffle', 'gm-purple') +
+      btn('locking', 'Lock', locking ? 'gm-gold on' : '', ' aria-pressed="' + locking + '"') +
+      '<label class="gm-check"><input type="checkbox" data-act="multi"' + (multiple ? ' checked' : '') + '> Allow duplicates</label></div>' +
+      (locking ? '<p class="gm-aside">Tap a character to lock it. Shuffle changes the rest.</p>' : '');
     var m = $('gm-modal'), top = m ? m.querySelector('.gm-win').scrollTop : 0;
     openModal('Characters for ' + count + ' players', body);
     $('gm-modal').querySelector('.gm-win').scrollTop = top;
@@ -2053,8 +2109,42 @@
       return '<li class="' + (p.isDead ? 'dead ' : '') + (r ? teamClass(r) : '') + '"><span class="gm-token gm-small">' + (r ? tokenHTML(r) : '') + '</span><div><b data-user-content>' + esc(p.name) + '</b>' +
         '<small data-user-content>' + (r ? esc(r.name) : 'No character') + (p.isDead ? ' (dead)' : '') + '</small></div></li>';
     }).join('') + '</ul>' + (S.bluffs.some(Boolean) ? '<p class="gm-revbluffs" data-user-content>Bluffs: ' + esc(S.bluffs.filter(Boolean).map(function (r) { return r.name; }).join(', ')) + '</p>' : '') +
-      '<p class="gm-foot">' + btn('x-copyreveal', 'Copy as text', '', side ? ' data-id="' + side + '"' : '') + '</p>';
+      '<p class="gm-foot">' + btn('x-copyreveal', 'Copy as text', '', side ? ' data-id="' + side + '"' : '') + '</p>' +
+      '<h3 class="gm-ab-h">Reveal one by one</h3><p class="gm-foot gm-revside">' + CER_ORDERS.map(function (o, k) {
+        return btn('x-ceremony', o, k ? '' : 'gm-gold', ' data-id="' + k + '"');
+      }).join('') + '</p>';
+    revSide = side || '';
     openModal('The game is over', body);
+  }
+  /* The reveal, one seat at a time, for the table to watch: every seat face
+     down, Next turns the next one over (or tap any seat). The order is the
+     Storyteller's pick. Nothing of it is saved. */
+  var CER_ORDERS = ['Round the table', 'Evil last', 'Demon last'], revSide = '', cer = null;
+  function startCeremony(kind) {
+    var idx = S.players.map(function (_, i) { return i; });
+    var rank = function (i) {
+      var t = S.players[i].role ? S.players[i].role.team : '';
+      return kind === 2 ? (t === 'demon' ? 1 : 0) : kind === 1 ? (t === 'demon' ? 2 : t === 'minion' ? 1 : 0) : 0;
+    };
+    idx.sort(function (a, b) { return rank(a) - rank(b) || a - b; });
+    cer = { side: revSide, order: idx, shown: {}, now: -1 };
+    drawCeremony();
+  }
+  function cerNext() { return cer.order.filter(function (i) { return !cer.shown[i]; })[0]; }
+  function drawCeremony() {
+    var left = cer.order.filter(function (i) { return !cer.shown[i]; }).length;
+    var p = S.players[cer.now], r = p && p.role;
+    var body = '<div class="gm-cerstage">' + (p
+      ? '<span class="gm-token gm-cerbig ' + (r ? teamClass(r) : '') + '" data-key="big' + cer.now + '">' + tokenHTML(r) + '</span>' +
+        '<b data-user-content>' + esc(p.name) + '</b><span class="gm-passname ' + (r ? teamClass(r) : '') + '" data-user-content>' + (r ? esc(r.name) : 'No character') + '</span>'
+      : '<span class="gm-passname">' + (cer.side ? cer.side + ' wins' : 'The reveal') + '</span>') + '</div>' +
+      '<div class="gm-cergrid">' + S.players.map(function (q, i) {
+        var on = cer.shown[i];
+        return '<button type="button" class="gm-cerseat' + (on ? ' on ' + (q.role ? teamClass(q.role) : '') : '') + (i === cer.now ? ' now' : '') + (q.isDead ? ' dead' : '') + '" data-key="cs' + i + (on ? 'o' : '') + '" data-act="x-cerpick" data-i="' + i + '"' + (on ? ' disabled' : '') + '>' +
+          '<span class="gm-token gm-small">' + tokenHTML(on ? q.role : null, !on) + '</span><span data-user-content>' + esc(q.name) + '</span></button>';
+      }).join('') + '</div>' +
+      '<p class="gm-foot">' + (left ? btn('x-cernext', 'Next', 'gm-gold') + btn('x-cerall', 'Show all') : '') + btn('x-cerback', left ? 'Back' : 'Done', left ? '' : 'gm-gold') + '</p>';
+    openModal(cer.side ? cer.side + ' wins' : 'The reveal', body, 'gm-cer');
   }
   function revealText(side) {
     var lines = [script.name + (side ? ': ' + side + ' wins' : '')];
@@ -2163,7 +2253,8 @@
         L.nonTravellers(S.players) >= 5 ? it('assign', 'deal', 'Assign characters') : '', n > 2 ? it('x-shuffle', 'shuffle', 'Shuffle seats') : ''],
       [!S.isPublic && hasRoles() ? it('x-pass', 'show', 'Pass the phone round') : '', !S.isPublic && hasRoles() ? it('x-end', 'vote', 'End the game') : ''],
       [!S.isPublic ? it('m-card', 'card', 'Show a message') : '', it('x-timer', 'timer', 'Timer'), it('x-numbers', 'numbers', S.numbers ? 'Hide night numbers' : 'Show night numbers'),
-        !S.isPublic && hasRoles() ? it('x-links', 'swap', links ? 'Hide effect lines' : 'Show effect lines') : '',
+        !S.isPublic && hasRoles() ? it('x-links', 'swap', 'Effect lines: ' + (linksOff ? 'off' : links ? 'always' : 'on hover')) : '',
+        !S.isPublic && S.players.some(function (q) { return q.cause; }) ? it('x-causes', 'dead', 'Causes of death: ' + (causes ? 'shown' : 'hidden')) : '',
         S.history.length ? it('x-log', 'log', 'Vote log') : '', S.log.length ? it('x-gamelog', 'log', 'Game log') : '', stamps.length ? it('x-stamps', 'log', 'Go back to') : ''],
       [n ? it('x-copy', 'copy', 'Copy the Town Square as text') + it('x-copygrim', 'copy', 'Copy the Grimoire as text') : '',
         n ? it('x-savefile', 'save', 'Save the game to a file' + (unsaved ? '<small> (not kept by this browser)</small>' : '')) : '', it('x-loadfile', 'open', 'Open a game file'), it('x-shelf', 'save', 'Saved games'), script.roles.length ? it('x-print', 'script', 'Print the sheets') : ''],
@@ -2258,6 +2349,7 @@
       var bits = [p.isDead ? (p.isVoteless ? 'dead, no vote' : 'dead, has vote') : 'alive'];
       if (grim && p.role) bits.unshift(p.role.name);
       if (grim && p.reminders.length) bits.push(p.reminders.map(function (r) { return r.name; }).join(', '));
+      if (grim && p.cause) bits.push('died to the ' + p.cause.name);
       if (grim && p.claim) bits.push('claims ' + p.claim.name);
       if (grim && p.note) bits.push('note: ' + p.note.replace(/\s+/g, ' '));
       lines.push((i + 1) + '. ' + p.name + (S.marked === i ? ' [marked]' : '') + ' (' + bits.join('; ') + ')');
@@ -2280,7 +2372,26 @@
   }
 
   /* ── actions ── */
-  function stopSweep() { if (sweep) clearInterval(sweep.timer); sweep = null; }
+  function stopSweep() { if (sweep) clearTimeout(sweep.timer); sweep = null; }
+  // One beat of a vote: the count of three, then a seat at a time.
+  function sweepTick() {
+    if (!S.nomination || !sweep) return stopSweep();
+    if (sweep.paused) return;
+    if (sweep.n) sweep.n--;
+    else if (sweep.k >= S.players.length - 1) { sweep.done = true; drawBoard(); return; }
+    else sweep.k++;
+    if (!sweep.n && sweep.k >= S.players.length - 1) sweep.done = true;
+    drawBoard();
+    if (!sweep.done) sweep.timer = setTimeout(sweepTick, sweep.n ? 1000 : SPEEDS[speed][0]);
+  }
+  function pauseSweep(on) {
+    if (!sweep || sweep.done || sweep.paused === on) return;
+    sweep.paused = on; clearTimeout(sweep.timer);
+    if (!on) sweep.timer = setTimeout(sweepTick, sweep.n ? 1000 : SPEEDS[speed][0]);
+    drawBoard();
+  }
+  // A vote left running behind another tab would be over on return.
+  document.addEventListener('visibilitychange', function () { if (document.hidden) pauseSweep(true); });
   function endVote() { stopSweep(); S.nomination = null; S.votes = []; pending = null; }
   function seatTapped(i) {
     if (pending) {
@@ -2359,6 +2470,7 @@
     setrole: function (el) {
       var role = byId[el.dataset.id] || null;
       if (pass && pass.pick >= 0) { if (role) pass.as[S.players[pass.pick].k] = role; pass.pick = -1; return openPassPrep(); }
+      if (causing && target >= 0) { causing = false; S.players[target].cause = role; closeModal(); return changed(); }
       if (claiming && target >= 0) { claiming = false; S.players[target].claim = role; closeModal(); return changed(); }
       if (target < 0) S.bluffs[-target - 1] = role; else S.players[target].role = role;
       closeModal(); changed();
@@ -2390,13 +2502,16 @@
       Object.keys(selection).forEach(function (team) {
         selection[team].forEach(function (e) {
           if (e.role.id !== el.dataset.id) return;
+          if (locking) { e.locked = !(e.locked && e.selected); if (!e.selected) e.selected = 1; return; }
           e.selected = multiple ? (e.selected >= 3 ? 0 : e.selected + 1) : (e.selected ? 0 : 1);
+          if (!e.selected) e.locked = false;
         });
       });
       openAssign();
     },
     multi: function (el) { multiple = el.checked; },
-    reshuffle: function () { selection = null; openAssign(); },
+    reshuffle: function () { if (locked()) reroll(); else selection = null; openAssign(); },
+    locking: function () { locking = !locking; openAssign(); },
     deal: function () { if (L.assignRoles(S.players, selection)) { closeModal(); changed(); toast('Characters assigned.'); } },
     // An edge tab: closed, then the short index, then in full, then closed.
     sheet: function (el) {
@@ -2439,14 +2554,18 @@
     undo: function () { travel(undos, redos); },
     redo: function () { travel(redos, undos); },
     block: function () { S.marked = S.marked === S.nomination[1] ? -1 : S.nomination[1]; changed(); },
-    // Start: the hand goes round from the seat after the nominee, a second a seat.
+    // Start: a count of three, then the hand goes round from the seat after
+    // the nominee.
     startvote: function () {
       stopSweep();
-      sweep = { k: 0, timer: setInterval(function () {
-        if (!S.nomination || !sweep) return stopSweep();
-        if (sweep.k >= S.players.length - 1) { clearInterval(sweep.timer); return; }
-        sweep.k++; drawBoard();
-      }, 1000) };
+      sweep = { k: 0, n: 3, paused: false, done: false };
+      sweep.timer = setTimeout(sweepTick, 1000);
+      drawBoard();
+    },
+    pausevote: function () { if (sweep) pauseSweep(!sweep.paused); },
+    votespeed: function () {
+      speed = (speed + 1) % SPEEDS.length;
+      try { localStorage.setItem('botc_grimoire_speed', speed); } catch (e) {}
       drawBoard();
     },
     resetvote: function () { stopSweep(); S.votes = []; changed(); },
@@ -2462,6 +2581,12 @@
     clearlog: function () { S.history = []; closeModal(); changed(); },
     'm-role': function () { openRolePicker(target); },
     'm-rem': function () { openReminders(target); },
+    'm-cause': function () { openCause(target); },
+    'x-causes': function () {
+      causes = !causes;
+      try { if (causes) localStorage.removeItem('botc_grimoire_causes'); else localStorage.setItem('botc_grimoire_causes', '0'); } catch (e) {}
+      draw(); openMore();
+    },
     'm-dead': function () {
       setStatus(target, false);
       closeModal(); changed();
@@ -2481,6 +2606,11 @@
     'x-close': function () { closeModal(); },
     'x-end': function () { openReveal(''); },
     'x-reveal': function (el) { openReveal(el.dataset.id); },
+    'x-ceremony': function (el) { startCeremony(+el.dataset.id || 0); },
+    'x-cernext': function () { var i = cer ? cerNext() : null; if (i != null) { cer.shown[i] = true; cer.now = i; drawCeremony(); } },
+    'x-cerpick': function (el) { var i = +el.dataset.i; if (cer && !cer.shown[i]) { cer.shown[i] = true; cer.now = i; drawCeremony(); } },
+    'x-cerall': function () { if (!cer) return; cer.order.forEach(function (i) { cer.shown[i] = true; }); cer.now = -1; drawCeremony(); },
+    'x-cerback': function () { var side = cer ? cer.side : ''; cer = null; openReveal(side); },
     'x-copyreveal': function (el) { copy(revealText(el.dataset.id || '')); },
     'm-about': function () { openAbout(S.players[target].role, target); },
     'm-back': function () { openSeat(target); },
@@ -2514,10 +2644,11 @@
       try { if (plain) localStorage.setItem('botc_grimoire_plain', '1'); else localStorage.removeItem('botc_grimoire_plain'); } catch (e) {}
       draw();
     },
+    // On hover, then always, then off.
     'x-links': function () {
-      links = !links; closeModal();
-      try { if (links) localStorage.setItem('botc_grimoire_links', '1'); else localStorage.removeItem('botc_grimoire_links'); } catch (e) {}
-      drawLinks();
+      if (linksOff) linksOff = false; else if (links) { links = false; linksOff = true; } else links = true;
+      try { if (links) localStorage.setItem('botc_grimoire_links', '1'); else if (linksOff) localStorage.setItem('botc_grimoire_links', '0'); else localStorage.removeItem('botc_grimoire_links'); } catch (e) {}
+      drawLinks(); openMore();
     },
     'm-rename': function () {
       var p = S.players[target];
