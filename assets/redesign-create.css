@@ -249,3 +249,10 @@ html.create-redesign #preview {
   font: inherit; color: var(--fg-726348); text-decoration: underline;
 }
 .no-clear:hover { color: var(--maroon); }
+
+/* A later action of the same night (assets/night-more.js). */
+.nm-row { padding-top: 12px; border-top: 1px dashed var(--bd-d8caa8); }
+.nm-top { display: flex; gap: 8px; margin-bottom: 8px; }
+.nm-top select { flex: 1; min-width: 0; }
+.nm-top .nm-del { width: auto; }
+.nm-row .nm-text { margin-top: 8px; }

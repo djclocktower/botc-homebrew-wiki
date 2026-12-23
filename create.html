@@ -423,6 +423,8 @@
           <label for="onReminder">Other-nights reminder</label>
           <textarea id="onReminder"></textarea>
         </div>
+        <div id="nightmore"></div>
+        <p><button type="button" class="btn btn-ghost btn-sm" id="addnight">+ Acts again the same night</button></p>
         <div class="fld">
           <label for="reminders">Reminder tokens <span class="hint">(one per line, e.g. Poisoned)</span></label>
           <textarea id="reminders"></textarea>
@@ -526,6 +528,7 @@
   <script src="assets/redesign-create.js"></script>
   <!-- "acts directly after" search over the official night order -->
   <script src="assets/night-order-picker.js"></script>
+  <script src="assets/night-more.js"></script>
   <script src="assets/special-editor.js"></script>
   <script src="assets/grim-editor.js"></script>
   <script src="assets/creators.js"></script>
@@ -790,6 +793,7 @@
     // Special properties (assets/special-editor.js): the official schema's
     // per-character behaviour flags. Shared with edit.html.
     var specialUI = window.SpecialEditor.mount($('specials'), $('addspecial'), { onChange: update });
+    var nightUI = window.NightMore.mount($('nightmore'), $('addnight'), { onChange: function () { schedule(); } });
     var grimUI = window.GrimEditor ? window.GrimEditor.mount($('grimsteps'), $('addgrimstep'), { onChange: update }) : null;
 
     // Related pages (assets/related-editor.js): the ribbon cards after the
@@ -866,6 +870,7 @@
         firstNightReminder: $('fnReminder').value.trim(),
         otherNight: Number($('otherNight').value) || 0,
         otherNightReminder: $('onReminder').value.trim(),
+        nightMore: nightUI ? nightUI.gather() : [],
         reminders: lines('reminders'),
         remindersGlobal: lines('remindersGlobal'),
         setup: $('setup').checked,
@@ -1245,6 +1250,7 @@
       set('otherNight', obj.otherNight != null ? obj.otherNight : 0);
       set('fnReminder', obj.firstNightReminder || '');
       set('onReminder', obj.otherNightReminder || '');
+      if (nightUI) nightUI.set(window.nightMore(obj));
       set('reminders',       (obj.reminders       || []).join('\n'));
       set('remindersGlobal', (obj.remindersGlobal || []).join('\n'));
       $('setup').checked = !!obj.setup;
@@ -1483,7 +1489,7 @@
             typeName: d.typeName, exportTeam: d.exportTeam,
             artScale: d.artScale, grimPick: d.grimPick,
             firstNight: d.firstNight, firstNightReminder: d.firstNightReminder,
-            otherNight: d.otherNight, otherNightReminder: d.otherNightReminder,
+            otherNight: d.otherNight, otherNightReminder: d.otherNightReminder, nightMore: d.nightMore,
             reminders: d.reminders, remindersGlobal: d.remindersGlobal,
             setup: d.setup, special: d.special, jinxes: d.jinxes,
             jinxDisplay: d.jinxDisplay, customBoxes: d.customBoxes,

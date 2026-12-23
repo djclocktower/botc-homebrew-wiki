@@ -2005,14 +2005,14 @@ window.BotcData.toolSession().then(function (session) {
      downloads there cannot drift apart. The one thing only the builder adds
      is the credits Fabled — a published page's JSON is its author's own
      script and never carries the wiki's signature. */
-  function buildExport() {
+  function buildExport(forFancy) {
     var m = getMeta();
     // Logo and background typed in Export win over a published page's own.
     var sc = m.exportBg ? Object.assign({}, m, { theme: Object.assign({}, m.theme, { background: m.exportBg }) }) : m;
     return window.PageRender.buildPageExport(
       (m.name || '').trim() || 'My Homebrew Script',
       (m.author || '').trim(), m.exportLogo || m.logo || m.header || '', withAbilities(rosterChars()), sc,
-      { credits: creditsFabled() });
+      { credits: creditsFabled(), nightMore: forFancy });
   }
   /* What Download and Copy write. */
   function paintJsonPreview() {
@@ -2136,7 +2136,7 @@ window.BotcData.toolSession().then(function (session) {
     // still finds it.
     var hid = m.libId || m.handoffId;
     if (!hid) { hid = uid(); patchMeta(function (mm) { mm.handoffId = hid; }, 'silent'); }
-    try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: hid, script: JSON.parse(buildExport()) })); }
+    try { localStorage.setItem(session.key('botc_fancy_incoming'), JSON.stringify({ id: hid, script: JSON.parse(buildExport(true)) })); }
     catch (e) { alert('Could not open Fancy Scripts. The browser blocked storage.'); return; }
     window.open('fancyscripts?from=builder', '_blank');
   }
@@ -2263,10 +2263,11 @@ window.BotcData.toolSession().then(function (session) {
     [['first', 'firstNight'], ['other', 'otherNight']].forEach(function (p) {
       if (!Array.isArray(meta[p[1]])) return;
       var list = meta[p[1]].map(function (nid) {
-        var k = String(nid).toLowerCase();
-        return /^(dusk|minioninfo|demoninfo|dawn)$/.test(k) ? '@' + k : slugOfId[k];
+        // 'id#2' is a character's second action (Fancy Scripts hands it back).
+        var part = /^(.*?)(#\d+)?$/.exec(String(nid).toLowerCase()), k = part[1];
+        return /^(dusk|minioninfo|demoninfo|dawn)$/.test(k) ? '@' + k : slugOfId[k] && slugOfId[k] + (part[2] || '');
       }).filter(Boolean);
-      if (list.length) night[p[0]] = list;
+      if (list.length) night[p[0]] = window.PageRender.nightKeys(list);
     });
     if (night.first || night.other) m.nightOrder = night;
   }

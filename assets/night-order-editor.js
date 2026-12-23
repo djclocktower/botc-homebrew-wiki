@@ -58,7 +58,7 @@
       var now = lists();
       var out = { first: [], other: [] };
       COLS.forEach(function (c) {
-        out[c[0]] = c[0] === which ? slugs : now[c[0]].map(function (it) { return it.c.slug; });
+        out[c[0]] = c[0] === which ? slugs : now[c[0]].map(function (it) { return it.k; });
       });
       setOrder((out.first.length || out.other.length) ? out : null);
       render();
@@ -89,7 +89,7 @@
         var which = c[0], items = L[which];
         var rows = chars(items)
           ? items.map(function (it, i) {
-            return '<div class="no-row' + (it.mark ? ' no-step' : '') + '" data-slug="' + esc(it.c.slug) + '" data-i="' + i + '">' +
+            return '<div class="no-row' + (it.mark ? ' no-step' : '') + '" data-slug="' + esc(it.k) + '" data-i="' + i + '">' +
               '<span class="no-grip" aria-hidden="true" title="Drag to move"><span class="ico ico-grip" aria-hidden="true"></span></span>' +
               '<span class="no-pos">' + (i + 1) + '</span>' +
               (icons && !it.mark ? '<img class="no-ico" loading="lazy" decoding="async" src="' + esc(opts.artOf(it.c)) +
