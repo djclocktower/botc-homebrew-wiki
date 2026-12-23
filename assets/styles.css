@@ -3492,26 +3492,27 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 .sv-view-strip button { flex: 0 0 auto; padding: 0; border: 2px solid transparent/*keep*/; background: none; cursor: pointer; opacity: .6; border-radius: 0; }
 .sv-view-strip button[aria-current="true"] { border-color: #ffe9ad/*keep*/; opacity: 1; }
 .sv-view-strip img { display: block; height: 72px; width: auto; }
-/* the strip: counts and sections */
+/* the strip: counts and sections, on the same paper and in the same lettering
+   as the team headings it leads to */
 .sv-jump {
   position: sticky; top: var(--bar-h, 56px); z-index: 12; display: flex; overflow-x: auto; scrollbar-width: none;
-  margin: 0 0 var(--sv-gap); background: #1c0b19/*keep*/; border: 1px solid rgba(214,196,150,.28)/*keep*/;
+  margin: 0 0 var(--sv-gap); border: 2px solid var(--parch-frame); box-shadow: 0 3px 8px rgba(40,12,30,.32);
+  background-color: var(--parch); background-image: var(--tex-parch); background-size: cover;
 }
 .sv-jump::-webkit-scrollbar { display: none; }
 .sv-jump-i {
-  flex: 0 0 auto; padding: 9px 13px 7px; border-bottom: 3px solid transparent;
-  font: 500 .82rem/1.2 'Roboto', sans-serif; color: rgba(240,232,213,.82)/*keep*/; text-decoration: none; white-space: nowrap;
+  flex: 0 0 auto; padding: 8px 14px 6px; border-right: 1px solid var(--bd-b4a078-a45);
+  font: 400 1rem/1.2 'Dumbledor2', serif; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--maroon); text-decoration: none; white-space: nowrap;
 }
-.sv-jump-i b { font-weight: 700; color: #fff/*keep*/; font-size: .95rem; margin-right: 1px; }
-.sv-jump-i:hover, .sv-jump-i.here { color: #fff/*keep*/; background: rgba(240,232,213,.1)/*keep*/; }
-.sv-jump-i[data-team="townsfolk"] { border-color: #2c7bd0/*keep*/; }
-.sv-jump-i[data-team="outsider"] { border-color: #2aa3c4/*keep*/; }
-.sv-jump-i[data-team="minion"] { border-color: #d4622f/*keep*/; }
-.sv-jump-i[data-team="demon"] { border-color: #c4262c/*keep*/; }
-.sv-jump-i[data-team="traveller"] { border-color: #8a5bd0/*keep*/; }
-.sv-jump-i[data-team="fabled"] { border-color: #d2a22a/*keep*/; }
-.sv-jump-i[data-team="loric"] { border-color: #4b9c5d/*keep*/; }
-.sv-jump-i[data-team="other"] { border-color: #a07ba6/*keep*/; }
+.sv-jump-i:last-child { border-right: 0; }
+.sv-jump-i[data-team] { color: var(--evil); }
+.sv-jump-i.good { color: var(--good-name); }
+.sv-jump-i.other { color: var(--other); }
+.sv-jump-i b { font-weight: 400; margin-right: 1px; }
+.sv-jump-i:hover { background: var(--bg-5b1f21-a08); }
+.sv-jump .sv-jump-i.here { background: var(--maroon-bg); color: var(--parch-fg); }
+@media (max-width: 640px) { .sv-jump-i { font-size: .92rem; padding: 8px 11px 6px; } }
 .sv-page :is(.script-team-group, .sv-section, .gen-sech-wrap, .card)[id] { scroll-margin-top: calc(var(--bar-h, 56px) + 52px); }
 /* the two columns */
 :where(.sv-page) .script-view-layout { grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 400px); gap: var(--sv-gap); }
@@ -5335,6 +5336,17 @@ input.rt-num:disabled { opacity: .5; }
 .theme-accent .filter-chip.active {
   background: var(--pg-accent); border-color: var(--pg-accent); color: var(--pg-panel, var(--parch));
 }
+
+/* A script page's strip: the panel's colours, the headings' lettering */
+.page-themed .sv-jump-i { font-family: var(--pg-font, 'Dumbledor2', serif); }
+.theme-panel .sv-jump { background-image: none; background-color: var(--pg-panel); }
+.theme-text .sv-jump-i:where(:not([data-team])) { color: var(--pg-text); }
+.theme-border .sv-jump { border-color: var(--pg-border, var(--parch-frame)); }
+.theme-heading .sv-jump-i { color: var(--pg-heading); }
+.tt-font .sv-jump-i { font-family: var(--pg-team-font); }
+.tt-color .sv-jump-i { color: var(--pg-team-color); }
+.tt-case-none .sv-jump-i { text-transform: none; }
+.theme-accent .sv-jump .sv-jump-i.here { background: var(--pg-accent); color: var(--pg-panel, var(--parch)); }
 
 /* ── Theme kit: text on the background ──
    What a page draws straight on its background rather than in a box: the

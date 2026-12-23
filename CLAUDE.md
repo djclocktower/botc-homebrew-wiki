@@ -1931,6 +1931,8 @@ lot in a little room:
 - **The strip** under it (`.sv-jump`) sticks to the top bar: team counts and
   sections, each a link. `pageview.js` sets `--bar-h` and marks where the
   reader is.
+  It is drawn as the wiki's paper with the team headings' lettering and
+  colours, and follows a page's theme like the panels do.
 - **Main column**: characters first, then jinxes, bootlegger, synopsis,
   gameplay, pages. **Side column**: night order (always open; a tick shows the
   reminders), credits, custom boxes, the JSON.

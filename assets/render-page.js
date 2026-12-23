@@ -1836,7 +1836,7 @@
     TEAMS.forEach(function (t) {
       var grp = cfg.entries.filter(function (c) { return teamOf(c) === t[0]; });
       if (!grp.length) return;
-      items += '<a class="sv-jump-i" data-team="' + t[0] + '" href="#team-' + t[0] + '"><b>' + grp.length + '</b> ' +
+      items += '<a class="sv-jump-i' + teamCls(t[0]) + '" data-team="' + t[0] + '" href="#team-' + t[0] + '"><b>' + grp.length + '</b> ' +
         esc(grp.length > 1 && PLURAL[t[0]] ? PLURAL[t[0]] : groupLabel(t[0], t[1], grp)) + '</a>';
     });
     secs.forEach(function (s) {
