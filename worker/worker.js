@@ -8740,7 +8740,8 @@ const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
-const FEED_FORMAT_V = 6;
+// 7: `classification` looks past invisible characters.
+const FEED_FORMAT_V = 7;
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
@@ -17306,7 +17307,7 @@ const app = {
            for a page with no name yet. */
         c.name = typeof c.name === 'string' ? c.name.trim() : '';
         c.ability = typeof c.ability === 'string' ? c.ability : '';
-        if (c.status !== 'draft' && (!c.name || !c.ability.trim())) {
+        if (c.status !== 'draft' && (!Classify.hasText(c.name) || !Classify.hasText(c.ability))) {
           return jsonResponse({
             error: 'A character needs a name and an ability to be published. Save it as a draft to finish it later.'
           }, { status: 400 });

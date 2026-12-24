@@ -46,6 +46,17 @@ test('an unfinished character cannot be published', async t => {
   assert.equal(r.status, 400);
   assert.equal(row(f, 'blank'), undefined);
 
+  // Invisible characters (the Hangul filler, zero-width marks) are not a name or an ability.
+  for (const [name, ability] of [['\u3164', 'Does a thing.'], ['Blank', '\u3164'], ['\u200b', '\u2060']]) {
+    r = await post(f, '/api/character', { slug: 'unseen', name, team: 'townsfolk', ability, art: 'art/unseen.png' });
+    assert.equal(r.status, 400);
+    assert.equal(row(f, 'unseen'), undefined);
+  }
+  await post(f, '/api/character', { slug: 'unseen', name: '\u3164', team: 'townsfolk', ability: '\u3164', art: 'art/unseen.png', status: 'draft' });
+  r = await post(f, '/api/publish', { type: 'character', slug: 'unseen', status: 'published' });
+  assert.equal(r.status, 400);
+  assert.equal(row(f, 'unseen').status, 'draft');
+
   // ...and a draft without them cannot be pushed live through /api/publish.
   await post(f, '/api/character', { slug: 'half', team: 'townsfolk', status: 'draft' });
   r = await post(f, '/api/publish', { type: 'character', slug: 'half', status: 'published' });
