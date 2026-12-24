@@ -279,8 +279,10 @@ function findInkBox(data, w, h, key, chroma) {
   if (maxX < 0) return null;
   return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
-/** Rasterize the source into a padded square working canvas of side W. */
-function prepSource(source, W, opts) {
+/** Rasterize the source into a padded square working canvas of side W.
+ *  `measured` keeps where the ink sits between calls: finding it reads every
+ *  pixel of the artwork. Only the box is kept, not a copy of the artwork. */
+function prepSource(source, W, opts, measured = {}) {
   const sw =
     source instanceof HTMLCanvasElement ? source.width : source.naturalWidth || source.width;
   const sh =
@@ -296,7 +298,10 @@ function prepSource(source, W, opts) {
   actx.imageSmoothingQuality = 'high';
   actx.drawImage(source, 0, 0, aw, ah);
   let box = { x: 0, y: 0, w: aw, h: ah };
-  if (opts.trim) {
+  const inkKey = `${objId(source)}|${pickOpts(opts, ['removeWhiteBg', 'chromaKey'])}`;
+  if (opts.trim && measured.key === inkKey) {
+    box = measured.box;
+  } else if (opts.trim) {
     const data = actx.getImageData(0, 0, aw, ah).data;
     const found = findInkBox(
       data,
@@ -314,6 +319,8 @@ function prepSource(source, W, opts) {
         h: Math.min(ah, found.h + margin * 2),
       };
     }
+    measured.key = inkKey;
+    measured.box = box;
   }
   const out = makeCanvas(W);
   const ctx = ctx2d(out);
@@ -1281,11 +1288,15 @@ function downscale(master, target) {
   }
   return cur;
 }
+/** Is this grade the texture as it comes? */
+function ungraded(sat, bright, vib, grad) {
+  return sat === 1 && bright === 1 && vib === 0 && grad === 0;
+}
 /** Per-pixel texture grade: saturation, brightness, vibrance (boosts dull
  *  pixels more than vivid ones) and a top-light gradient. Skipped entirely
  *  when everything is at its default. */
 function adjustField(field, sat, bright, vib, grad) {
-  if (sat === 1 && bright === 1 && vib === 0 && grad === 0) return field;
+  if (ungraded(sat, bright, vib, grad)) return field;
   const W = field.width;
   const ctx = ctx2d(field);
   const img = ctx.getImageData(0, 0, W, W);
@@ -1449,8 +1460,10 @@ function objId(o) {
   }
   return id;
 }
-function newPipelineCache() {
+function newPipelineCache(measured = {}) {
   return {
+    measured,
+    flat: null,
     prep: null,
     masks: null,
     border: null,
@@ -1462,16 +1475,54 @@ function newPipelineCache() {
     hatch: null,
   };
 }
+/** The preview draws a quick pass and a crisp one, over and over. */
+const KEPT_SIZES = 2;
+/** The canvas render() returns is the renderer's own: read it, never draw on
+ *  it. */
 export function createIconRenderer() {
-  let cache = newPipelineCache();
+  // One cache per size, or the two passes throw out each other's masks and
+  // every change redoes everything, twice.
+  let caches = new Map();
+  let measured = {};
+  let artId = 0;
   return {
     render(source, opts, tex, outputSize, supersample = 2) {
+      if (objId(source) !== artId) {
+        artId = objId(source);
+        caches.forEach(dropArtwork);
+      }
+      const size = `${outputSize}|${supersample}`;
+      const cache = caches.get(size) || newPipelineCache(measured);
+      caches.delete(size);
+      caches.set(size, cache); // last used goes last
+      if (caches.size > KEPT_SIZES) caches.delete(caches.keys().next().value);
       return renderCached(source, opts, tex, outputSize, supersample, cache);
     },
+    /** Is this icon drawn already, give or take a turn or a mirror? */
+    finished(source, opts, tex, outputSize, supersample = 2) {
+      const flat = caches.get(`${outputSize}|${supersample}`)?.flat;
+      return !!flat && flat.key === flatKey(source, opts, tex);
+    },
     clear() {
-      cache = newPipelineCache();
+      caches = new Map();
+      measured = {};
     },
   };
+}
+/** New artwork: let go of everything drawn from the old one, before the new
+ *  one is built. Emptied by hand, because a phone counts a canvas against its
+ *  limit until the browser gets round to collecting it. */
+function dropArtwork(cache) {
+  const m = cache.masks?.masks;
+  for (const c of [cache.prep?.canvas, cache.border?.canvas, m?.color, m?.white, m?.union, m?.shade, m?.hatch]) {
+    if (c) c.width = c.height = 0;
+  }
+  cache.prep = cache.masks = cache.border = cache.flat = null;
+}
+/** Everything the icon is drawn from except how it is turned. */
+function flatKey(source, opts, tex) {
+  const ids = [source, tex.color, tex.white, tex.color2].map((o) => (o ? objId(o) : 0));
+  return JSON.stringify([ids, { ...opts, flipH: false, rotate: 0 }]);
 }
 function cloneCanvas(src) {
   const out = makeCanvas(src.width, src.height);
@@ -1485,13 +1536,16 @@ function pickOpts(opts, keys) {
 function renderCached(source, opts, tex, outputSize, supersample, cache) {
   const ss = supersample;
   const W = outputSize * ss;
+  // Turning and mirroring come last, so they start from the finished icon.
+  const drawnKey = flatKey(source, opts, tex);
+  if (cache.flat && cache.flat.key === drawnKey) return turned(cache.flat.canvas, opts, outputSize);
   // -- Stage 1: fitted source + masks (the expensive pixel work) ---------
   const prepKey = `${objId(source)}|${W}|${pickOpts(opts, ['trim', 'padding', 'removeWhiteBg', 'chromaKey'])}`;
   let fitted;
   if (cache.prep && cache.prep.key === prepKey) {
     fitted = cache.prep.canvas;
   } else {
-    fitted = prepSource(source, W, opts);
+    fitted = prepSource(source, W, opts, cache.measured);
     cache.prep = { key: prepKey, canvas: fitted };
   }
   const maskKey = `${prepKey}|${ss}|${pickOpts(opts, MASK_OPTS)}|${JSON.stringify(opts.bucketFills)}`;
@@ -1500,6 +1554,7 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     masks = cache.masks.masks;
   } else {
     masks = buildMasks(fitted, opts, ss);
+    masks.open = masks.exterior = undefined; // only probeBucket reads these
     cache.masks = { key: maskKey, masks };
   }
   const borderKey = `${maskKey}|${opts.borderWidth}|${opts.borderEdge}`;
@@ -1531,12 +1586,19 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     cache.rawWhite = { key: rawWhiteKey, canvas: rawWhite };
   }
   const splitOn = tex.color2 != null;
+  // Two sizes are kept now, so nothing is held for a style that is off.
+  if (!splitOn) cache.rawColor2 = null;
+  if (opts.hatchIntensity <= 0.001) cache.hatch = null;
   const divX = Math.round((W * opts.splitPosition) / 100);
   const divHalf = Math.max(0, (opts.splitThickness * ss) / 2);
   const colorFieldKey = `${rawColorKey}|${splitOn ? `${objId(tex.color2)}|${opts.splitPosition}|${opts.splitThickness}` : ''}|${opts.colorSat}|${opts.colorBright}|${opts.colorVib}|${opts.colorGrad}`;
   let colorFieldCached;
   if (cache.colorField && cache.colorField.key === colorFieldKey) {
     colorFieldCached = cache.colorField.canvas;
+  } else if (!splitOn && ungraded(opts.colorSat, opts.colorBright, opts.colorVib, opts.colorGrad)) {
+    // The field as it is: share it, and hold one canvas instead of two.
+    colorFieldCached = rawColor;
+    cache.colorField = { key: colorFieldKey, canvas: rawColor };
   } else {
     const field = adjustField(
       cloneCanvas(rawColor),
@@ -1579,6 +1641,9 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
   let whiteFieldCached;
   if (cache.whiteField && cache.whiteField.key === whiteFieldKey) {
     whiteFieldCached = cache.whiteField.canvas;
+  } else if (ungraded(opts.whiteSat, opts.whiteBright, opts.whiteVib, opts.whiteGrad)) {
+    whiteFieldCached = rawWhite;
+    cache.whiteField = { key: whiteFieldKey, canvas: rawWhite };
   } else {
     whiteFieldCached = adjustField(
       cloneCanvas(rawWhite),
@@ -1681,11 +1746,15 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     mctx.drawImage(line, 0, 0);
   }
   const out = downscale(master, outputSize);
-  // Orientation: mirror and/or rotate the finished sticker. Applied last, on
-  // the downscaled output, so it stays crisp and never touches the caches.
+  cache.flat = { key: drawnKey, canvas: out };
+  return turned(out, opts, outputSize);
+}
+/** Orientation: mirror and/or rotate the finished sticker. Applied last, on
+ *  the downscaled output, so it stays crisp and never touches the caches. */
+function turned(out, opts, outputSize) {
   if (opts.flipH || Math.abs(opts.rotate) > 0.001) {
-    const turned = makeCanvas(outputSize);
-    const tctx = ctx2d(turned);
+    const spun = makeCanvas(outputSize);
+    const tctx = ctx2d(spun);
     tctx.translate(outputSize / 2, outputSize / 2);
     tctx.rotate((opts.rotate * Math.PI) / 180);
     // Shrink just enough that the square sticker's corners stay on-canvas
@@ -1696,7 +1765,7 @@ function renderCached(source, opts, tex, outputSize, supersample, cache) {
     tctx.imageSmoothingEnabled = true;
     tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(out, -outputSize / 2, -outputSize / 2);
-    return turned;
+    return spun;
   }
   return out;
 }
