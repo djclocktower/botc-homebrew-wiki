@@ -5843,7 +5843,8 @@ HTML/data files and legacy `characters/` redirect stubs) enter the build.
 Worker source, tests, archives, git metadata and docs are excluded.
 
 **The hashed copies are minified; the plain ones never are.**
-`migration/minify.mjs` (no dependencies — the deploy has no npm install)
+`migration/minify.mjs` (no dependencies: the deploy's `npm ci` installs
+wrangler, pinned in package.json + package-lock.json, and nothing else)
 removes comments and whitespace and nothing else: no renaming, and the inside
 of a string, template, regex or `url()` is never touched, because site.js's
 text overrides match wording that comes out of string literals. styles.css
