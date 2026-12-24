@@ -1287,7 +1287,7 @@ grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        asked). Both layers must keep identical font/padding/
                        wrapping metrics or the marks drift off the text. A name
                        field with a Check Name button looks the name up in
-                       characters.json against the picked type (same-type
+                       the grid feed (one minute old at most) against the picked type (same-type
                        clash first, other types listed after) and against the
                        official roster (red warning — reusing an official name
                        is a mistake), and
