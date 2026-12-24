@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Pins the wrangler that Cloudflare deploys with, so its builds cache it. The site itself has no dependencies.",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

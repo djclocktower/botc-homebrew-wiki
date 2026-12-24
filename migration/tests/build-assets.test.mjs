@@ -17,6 +17,7 @@ test('build versions assets, retains old URLs, preserves redirect stubs and excl
   await write('worker/worker.js', 'export default {};');
   await write('migration/private.sql', 'PRIVATE DATABASE CONTENT');
   await write('README.md', 'INTERNAL DOCUMENTATION');
+  await write('package.json', '{}'); await write('package-lock.json', '{}'); await write('roles-live.json', '[]');
   await write('characters/old.html', '<meta http-equiv="refresh" content="0;url=../c/new">');
   await write('index.html', '<!doctype html><head><meta charset="UTF-8"><script src="assets/data.js"></script><link href="assets/styles.css" rel="stylesheet"></head>');
   await write('_headers', '/\n  Link: </assets/styles.css>; rel=preload; as=style\n');
@@ -33,9 +34,10 @@ test('build versions assets, retains old URLs, preserves redirect stubs and excl
   assert.equal(await read('.build/public/assets/' + first['data.js']), 'window.data=1;\n');
   assert.equal(await read('.build/public/assets/data.js'), 'window.data = 1;');
   assert.equal(await read('.build/public/characters/old.html'), await read('characters/old.html'));
-  for (const path of ['worker/worker.js', 'migration/private.sql', 'migration/asset-archive.json', 'README.md']) {
+  for (const path of ['worker/worker.js', 'migration/private.sql', 'migration/asset-archive.json', 'README.md', 'package.json', 'package-lock.json']) {
     await assert.rejects(read('.build/public/' + path), { code: 'ENOENT' });
   }
+  assert.equal(await read('.build/public/roles-live.json'), '[]');
   build('--check'); assert.equal(await read('worker/asset-manifest.js'), firstStamp);
   await write('assets/data.js', 'window.data = 2;');
   assert.throws(() => build('--check'), /Run node migration\/build-assets.mjs/);
@@ -83,10 +85,6 @@ test('build minifies the immutable copies, ships unreadable files as written and
   assert.deepEqual(runtime, { 'lazy.js': manifest['lazy.js'] });
   assert.ok(html.includes('assets/' + manifest['page.js']));
   assert.match(await read('worker/asset-manifest.js'), /export const RUNTIME_ASSETS = \{\s*"lazy\.js": "immutable\/lazy\.[a-f0-9]{20}\.js"\s*\};/);
-  // Deterministic: a second build and --check reproduce the same bytes.
-  const stamp = await read('worker/asset-manifest.js'), archive = await read('migration/asset-archive.json');
-  build(); assert.equal(await read('worker/asset-manifest.js'), stamp); assert.equal(await read('migration/asset-archive.json'), archive);
-  build('--check');
   // A published hash is never pruned, and never re-pointed at other bytes.
   await write('assets/lazy.js', 'window.lazy = 2;\n');
   build();

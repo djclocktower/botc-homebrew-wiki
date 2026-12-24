@@ -129,6 +129,7 @@ function replacePaths(text) {
 }
 const bootstrap = '<script>window.BOTC_ASSETS=' + JSON.stringify(runtime) + ';</script>';
 for (const file of await readdir(root)) {
+  if (/^package(-lock)?\.json$/.test(file)) continue;   // the deploy's own tooling, not a page
   if (!/\.(html|json|txt|xml|ico|png|webmanifest)$/.test(file) && !['_headers', '_redirects'].includes(file)) continue;
   const body = await readFile(resolve(root, file));
   let output = body;
