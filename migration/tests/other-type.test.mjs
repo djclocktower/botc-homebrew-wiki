@@ -31,7 +31,6 @@ test('an Other character keeps its type name, shows it, and exports as Loric', a
   const d = { name: 'Wolf', team: 'other', typeName: 'Lycan', ability: 'Howl.' };
   const html = Render.renderCharacter(d, '', '');
   assert.match(html, /<dd>Lycan<span class="type-note">/);
-  assert.match(html, /type-note/);
   assert.equal(Render.buildSchema(d).team, 'loric');
   assert.equal(Render.buildSchema({ name: 'Imp', team: 'demon', ability: 'x' }).team, 'demon');
 

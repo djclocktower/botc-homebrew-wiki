@@ -99,7 +99,6 @@ function document_public(html) { return !/gm-b-note|gm-rem /.test(html); }
   await page.keyboard.press('Escape');
   await page.keyboard.press('?');
   await page.waitForSelector('.gm-keys');
-  check('keys: ? lists the shortcuts', true);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
 

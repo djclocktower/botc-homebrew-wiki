@@ -45,6 +45,7 @@ const SCRIPTS = Array.from({ length: 70 }, (_, i) => ({ slug: 'script-' + i, nam
 const COLLECTIONS = [{ id: 'a-set', slug: 'a-set', displayName: 'A Set', author: 'Ann', match: [], include: ['char-3', 'char-4'], exclude: [] }];
 const PAGE_JSON = [{ id: '_meta', name: 'Moonfall', author: 'Ann' }, ...[1, 2].map(i => ({ id: 'char' + i, name: 'Char ' + i, team: CHARS[i].team, ability: CHARS[i].ability })), 'imp'];
 
+const PICTURE = new RegExp('^/assets/(thumb|art)/(' + CHARS.map(c => c.slug).join('|') + ')\\.png(\\.webp)?$');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
 const server = http.createServer((q, s) => {
   const u = new URL(q.url, B);
@@ -58,6 +59,9 @@ const server = http.createServer((q, s) => {
   let p = decodeURIComponent(u.pathname);
   if (p === '/') p = '/index';
   if (!path.extname(p)) p += '.html';
+  // Everyone has a picture. A missing one is swapped for the fallback whenever
+  // it fails, and in Chrome that ends the undo step of a word being typed.
+  if (PICTURE.test(p)) p = '/assets/icons-sm/imp.webp';
   const f = path.normalize(ROOT + p);
   if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(404, 'text/plain', '');
   send(200, TYPES[path.extname(f)] || 'application/octet-stream', fs.readFileSync(f));

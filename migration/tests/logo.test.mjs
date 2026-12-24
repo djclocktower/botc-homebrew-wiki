@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
 import { fixture } from './worker-fixture.mjs';
 
 // A PNG header carrying its size, which is all the Worker reads of one.
@@ -139,18 +138,4 @@ test('a stored row nobody should trust is read as Classic', async t => {
   }));
   assert.equal((await (await f.request('/api/boot')).json()).logo, '');
   assert.deepEqual(await bytes('/assets/logo/mark.webp'), await bytes('/assets/logo/classic/mark.webp'));
-});
-
-test('no page or script still names the old logo files', async () => {
-  const root = new URL('../../', import.meta.url);
-  const old = /assets\/(logo_skull|wiki-skull|headertext|favicon\.png)/;
-  const files = (await readdir(root)).filter(n => n.endsWith('.html'))
-    .concat((await readdir(new URL('assets/', root))).filter(n => /\.(js|css)$/.test(n)).map(n => 'assets/' + n))
-    .concat(['worker/home-page.js', 'worker/list-pages.js']);
-  for (const file of files) {
-    assert.ok(!old.test(await readFile(new URL(file, root), 'utf8')), file);
-  }
-  // The Worker names them once, on purpose: the old addresses it still answers.
-  const worker = await readFile(new URL('worker/worker.js', root), 'utf8');
-  assert.equal(worker.split('LOGO_OLD_NAMES = {')[1].split('};')[0].match(/'[^']+':/g).length, 6);
 });

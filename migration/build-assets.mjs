@@ -1,6 +1,6 @@
 // Run before committing: node migration/build-assets.mjs
 // Wrangler runs --check: a deploy must include the archive of every hash it serves.
-import { readdir, readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, rm, link, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { resolve, dirname } from 'node:path';
@@ -115,10 +115,21 @@ if (check) {
 const out = resolve(root, '.build/public');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
+// 290 MB of pictures nothing here changes, so each is linked, not copied: the
+// same file under a second name. Never write to one of them under .build.
+async function linkTree(from, to) {
+  await mkdir(to, { recursive: true });
+  for (const entry of await readdir(from, { withFileTypes: true })) {
+    const source = resolve(from, entry.name), target = resolve(to, entry.name);
+    if (entry.isDirectory()) { await linkTree(source, target); continue; }
+    try { await link(source, target); }
+    catch { await copyFile(source, target); }   // another disk, or no links there
+  }
+}
 // Explicit public inputs; Worker source, tests and archives never get uploaded.
-await cp(resolve(root, 'assets'), resolve(out, 'assets'), { recursive: true });
+await linkTree(resolve(root, 'assets'), resolve(out, 'assets'));
 // These three historical character addresses are still public redirect stubs.
-await cp(resolve(root, 'characters'), resolve(out, 'characters'), { recursive: true });
+await linkTree(resolve(root, 'characters'), resolve(out, 'characters'));
 await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
 for (const [name, compressed] of Object.entries(archive)) {
   if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
@@ -129,6 +140,7 @@ function replacePaths(text) {
 }
 const bootstrap = '<script>window.BOTC_ASSETS=' + JSON.stringify(runtime) + ';</script>';
 for (const file of await readdir(root)) {
+  if (/^package(-lock)?\.json$/.test(file)) continue;   // the deploy's own tooling, not a page
   if (!/\.(html|json|txt|xml|ico|png|webmanifest)$/.test(file) && !['_headers', '_redirects'].includes(file)) continue;
   const body = await readFile(resolve(root, file));
   let output = body;

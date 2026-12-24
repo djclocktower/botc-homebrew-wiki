@@ -5841,9 +5841,15 @@ Wrangler runs `node migration/build-assets.mjs --check`; stale or missing
 artifacts stop deployment. Only the explicit public inputs (assets, root
 HTML/data files and legacy `characters/` redirect stubs) enter the build.
 Worker source, tests, archives, git metadata and docs are excluded.
+**`package.json` is there for one thing**: it pins the `wrangler` the deploy
+uses, so Cloudflare installs it in a few seconds instead of working out and
+downloading the newest one each time. `npm install -D wrangler@latest` moves it
+on. The site still has no dependencies; do not add one. The build **links** the
+files of `assets/` into `.build` rather than copying them, so never edit one
+there: it is the original.
 
 **The hashed copies are minified; the plain ones never are.**
-`migration/minify.mjs` (no dependencies — the deploy has no npm install)
+`migration/minify.mjs` (no dependencies: the build uses nothing from npm)
 removes comments and whitespace and nothing else: no renaming, and the inside
 of a string, template, regex or `url()` is never touched, because site.js's
 text overrides match wording that comes out of string literals. styles.css
@@ -6307,7 +6313,8 @@ keeps `content-visibility: auto`.
 
 - `node --check` every `.js` file you touch, and extract+check inline
   `<script>` blocks after editing HTML.
-- `node --test migration/tests/*.test.mjs` (Node 22.13+ or 24)
+- `node --test --test-concurrency=4 migration/tests/*.test.mjs` (Node 22.13+ or
+  24; about 13 seconds)
   checks real Worker routes with SQLite, scoped caching, draft/owner boundaries,
   responsive image replacement/permissions, viewport loading, comment retries,
   search races, export fields and immutable-build retention. It needs no service
@@ -6316,6 +6323,14 @@ keeps `content-visibility: auto`.
   100 bound values or a LIKE pattern over 50 bytes throws, and a test whose
   route swallowed one still fails at `finish()`. Use `instr()` for a long
   literal match.
+  It compiles `worker.js` once per test file and runs it afresh for each
+  `fixture()`, so an import there stays on one line, and `export default` stays
+  the only export; it refuses anything else by name.
+- **What a test is for**: a rule that would hurt somebody if it broke. Not that
+  a removed thing is still gone, not the same check twice, and nothing that
+  cannot fail. In a browser test wait for the thing itself, never a fixed time.
+- **The deploy build runs no tests**, only `build-assets.mjs --check`. Run them
+  before pushing.
 - The Cloudflare dashboard, live site, and D1 are **not reachable from the
   sandbox** in some sessions — if `botchomebrew.wiki` is unreachable, ask the
   user to verify on the live site after deploy instead of guessing.

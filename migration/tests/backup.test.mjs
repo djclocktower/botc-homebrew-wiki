@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './worker-fixture.mjs';
 
+// runBackup() waits between tries, up to a second at a time. The waits are not
+// what these tests are about, so they pass at once.
+function noWaiting(t) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => real(fn, 0, ...args));
+}
+
 // A stand-in R2 bucket: enough of put/get/head/delete/list for runBackup().
 function fakeR2() {
   const objects = new Map();
@@ -21,7 +28,8 @@ function fakeR2() {
   };
 }
 
-test('a backup survives a dropped read, writes a narrow table in few parts, and a re-run leaves no stale parts', async () => {
+test('a backup survives a dropped read, writes a narrow table in few parts, and a re-run leaves no stale parts', async t => {
+  noWaiting(t);
   const f = await fixture();
   const r2 = fakeR2();
   f.env.ART = r2;
@@ -73,7 +81,8 @@ test('a backup survives a dropped read, writes a narrow table in few parts, and 
   }
 });
 
-test('a table that keeps failing is reported with its reason, and the rest still back up', async () => {
+test('a table that keeps failing is reported with its reason, and the rest still back up', async t => {
+  noWaiting(t);
   const f = await fixture();
   f.env.ART = fakeR2();
   const origError = console.error;
