@@ -4954,6 +4954,10 @@ and the Worker (which stamps `classification` + `curata` onto every row in
   (`realText()` / `PLACEHOLDER_RE`): a line needs two letters and must not be
   "TBD", ".", "lorem ipsum", "coming soon" and the like, which were being used
   to get past it. The publish bar is unaffected.
+  **Invisible characters count nowhere**, the publish bar included
+  (`hasText()`: zero-width marks, the Hangul filler U+3164, blank braille).
+  They are looked past, never stripped from what is stored: emoji and some
+  scripts need theirs.
   `hasMechanics()` no longer gates Partial (night order alone is not a
   finished almanac entry) but is still exported and still used to describe a
   page; don't delete it.

@@ -52,8 +52,18 @@
     'summaryBullets', 'howToRun', 'examples', 'tips', 'bluffing', 'fighting'
   ];
 
+  /* Characters that draw nothing: zero-width spaces and joiners, the Hangul
+     filler (U+3164, which is a letter as far as trim() is concerned), blank
+     braille, control codes. A box holding only these is an empty box. They
+     are looked past, never removed from what is stored: an emoji or a Persian
+     word needs its joiner. */
+  var INVISIBLE_RE = /[\p{Default_Ignorable_Code_Point}\u2800\u0000-\u0008\u000e-\u001f\u007f-\u009f]/gu;
+  function visibleText(v) {
+    return typeof v === 'string' ? v.replace(INVISIBLE_RE, '').trim() : '';
+  }
+  var VISIBLE_RE = /[^\s\p{Default_Ignorable_Code_Point}\u2800\u0000-\u0008\u000e-\u001f\u007f-\u009f]/u;
   function nonEmpty(v) {
-    return typeof v === 'string' && v.trim() !== '';
+    return typeof v === 'string' && VISIBLE_RE.test(v);
   }
   /* A list field counts when it holds at least one line with words in it. */
   function listHasText(v) {
@@ -67,8 +77,9 @@
      untouched: this only decides Partial. */
   var PLACEHOLDER_RE = /^(tbd|tba|tbc|todo|to do|wip|w i p|n ?a|none|nil|null|undefined|placeholder|place holder|filler|temp|test|testing|coming soon|soon|later|blank|empty|nothing|idk|i dont know|i don ?t know|no idea|text|text here|words|asdf|qwerty|x+|lorem ipsum.*|lol|\?+)$/;
   function realText(v) {
-    if (!nonEmpty(v)) return false;
-    var plain = v.toLowerCase().replace(/<[^>]*>/g, ' ')
+    var seen = visibleText(v);
+    if (!seen) return false;
+    var plain = seen.toLowerCase().replace(/<[^>]*>/g, ' ')
       .replace(/[^a-z0-9\u00c0-\uffff ]+/g, ' ').replace(/\s+/g, ' ').trim();
     if ((plain.match(/[a-z\u00c0-\uffff]/g) || []).length < 2) return false;
     return !PLACEHOLDER_RE.test(plain);
@@ -120,7 +131,7 @@
 
   function hasTags(d) {
     return !!(d && nonEmpty(d.tags) &&
-      String(d.tags).split(',').some(function (t) { return t.trim(); }));
+      String(d.tags).split(',').some(nonEmpty));
   }
 
   /* ── the two bars ──
@@ -213,10 +224,14 @@
      collection or script does, so passing a collection here can never come
      back true even when the caller forgets to say what type it is. Without
      this guard every collection and script would read as unfinished, because
-     none of them have tags or almanac text. */
+     none of them have tags or almanac text.
+
+     It asks whether there is anything in the field at all, not whether it can
+     be seen: an ability of invisible characters is still a character's, and
+     reading it as "not a character" would call the page finished. */
   function isIncomplete(d) {
     if (!d) return false;
-    if (!nonEmpty(d.ability)) return false;
+    if (typeof d.ability !== 'string' || !d.ability) return false;
     return unmet(d, STANDARD_REQUIREMENTS).length > 0;
   }
 
@@ -386,7 +401,7 @@
     hasIcon: hasIcon, hasAlmanac: hasAlmanac, hasTags: hasTags,
     hasMechanics: hasMechanics,
     needsIcon: needsIcon, isRulesPage: isRulesPage,
-    listHasText: listHasText, listPhrase: listPhrase,
+    hasText: nonEmpty, listHasText: listHasText, listPhrase: listPhrase,
     canPublish: canPublish, missingForPublish: missingForPublish,
     PUBLISH_REQUIREMENTS: PUBLISH_REQUIREMENTS,
     STANDARD_REQUIREMENTS: STANDARD_REQUIREMENTS,
