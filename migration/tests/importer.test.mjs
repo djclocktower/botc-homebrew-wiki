@@ -202,3 +202,71 @@ test('importer: a set page takes the name typed on the form over the source\'s',
   assert.equal(coll.name, 'Mine'); assert.equal(coll.displayName, 'Mine');
   assert.equal(I.setPage({ meta: { name: 'Src' } }, { destination: 'script' }, 'src', [], {}).name, 'Src');
 });
+
+/* The run (settle, writeAll) against a wiki kept in memory: what overlaps is
+   counted, not timed. */
+function counter() {
+  const c = { now: 0, peak: 0, async on(fn) {
+    c.peak = Math.max(c.peak, ++c.now);
+    for (let i = 0; i < 30; i++) await null;
+    try { return await fn(); } finally { c.now--; }
+  } };
+  return c;
+}
+const names = list => list.map((name, i) => ({ id: 'x' + i, name, slug: '' }));
+
+test('importer: identities are asked for together and come out as one at a time gives', async () => {
+  const I = await load();
+  const live = new Set(['imp', 'warden', 'warden-set']);
+  const free = (name, avoid) => {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), used = s => live.has(s) || avoid.includes(s);
+    if (!used(base)) return base;
+    if (!used(base + '-set')) return base + '-set';
+    for (let i = 2; ; i++) if (!used(base + '-' + i)) return base + '-' + i;
+  };
+  // "Owl Set" asks for the name the second Owl is given.
+  const list = ['Warden', 'Owl', 'Warden', 'Owl', 'Owl Set', 'Warden 2', 'Imp', 'Owl', 'Constructor', 'Warden', ...Array.from({ length: 20 }, (_, i) => 'Solo ' + i)];
+  const before = [];
+  for (const n of list) before.push(free(n, ['owl-2', ...before]));
+  const rows = names(list), claimed = ['owl-2'], c = counter();
+  await I.settle(rows, claimed, 6, (r, avoid) => { const seen = [...avoid]; return c.on(() => free(r.name, seen)); });
+  assert.deepEqual(rows.map(r => r.slug), before);
+  assert.equal(new Set(claimed).size, list.length + 1);
+  assert.equal(c.peak, 6);
+});
+
+test('importer: a check that fails stops the run, with nothing left running', async () => {
+  const I = await load(), c = counter(); let asked = 0;
+  await assert.rejects(I.settle(names(Array.from({ length: 40 }, (_, i) => 'N' + i)), [], 6,
+    () => { const n = ++asked; return c.on(() => { if (n === 8) throw new Error('no'); return 's' + n; }); }), /no/);
+  assert.equal(c.now, 0);
+  assert.ok(asked < 20, 'asked ' + asked);
+});
+
+test('importer: characters are written six at a time, those sharing a name or a file in turn', async () => {
+  const I = await load(), c = counter(), busy = new Map(), log = [];
+  const rows = names(['Warden', 'Owl', 'Wárden', 'Warden 2', 'Imp', 'Imp Alt', '太一', '守卫', 'warden', ...Array.from({ length: 12 }, (_, i) => 'Solo' + 'abcdefghijkl'[i])]);
+  ['warden', 'owl', 'warden-set', 'warden-2', 'imp-set', 'imp-set-alt', 'untitled-a', 'untitled-b', 'warden-3'].forEach((s, i) => { rows[i].slug = s; });
+  rows.slice(9).forEach(r => { r.slug = r.name.toLowerCase(); });
+  const group = r => /^warden/.test(r.slug) ? 'warden' : /^imp/.test(r.slug) ? 'imp' : r.slug;
+  await I.writeAll(rows, 6, async r => {
+    const g = group(r);
+    assert.ok(!busy.has(g), r.slug + ' overlaps ' + busy.get(g));
+    busy.set(g, r.slug); log.push(r.slug);
+    await c.on(() => {});
+    busy.delete(g);
+  });
+  assert.equal(log.length, rows.length);
+  assert.deepEqual(log.filter(s => /^warden/.test(s)), ['warden', 'warden-set', 'warden-2', 'warden-3']);
+  assert.ok(log.indexOf('imp-set') < log.indexOf('imp-set-alt'));
+  assert.equal(c.peak, 6);
+});
+
+test('importer: the page runs through them, and asks for nothing new after a 429', async () => {
+  const html = await read('mass-upload.html');
+  assert.match(html, /I\.settle\(/);
+  assert.match(html, /I\.writeAll\(todo, LANES/);
+  assert.match(html, /var LANES = [678];/);
+  const write = html.slice(html.indexOf('function writeCharacter('), html.indexOf('function writeSet('));
+  assert.ok(write.split('unlessHalted()').length - 1 >= 4);
+});

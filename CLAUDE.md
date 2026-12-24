@@ -3779,6 +3779,13 @@ a third host is one row of that map.
   the save), then the set page. A 429 stops the run; rows already done are
   skipped on the next press, and a set page made in this sitting is updated,
   not made again.
+- **Six at a time** (`LANES` in the page; `settle()` and `writeAll()` in
+  importer.js). Identities are asked for together and handed out in file order,
+  so each comes out as one at a time would give. Characters that share a name or
+  an art file are written one after the other (`turnKeys()`): three saves racing
+  for one address leave the last with none. Nothing new is asked after a 429,
+  and the run ends once the icons' copies are in. The order pages arrive in can
+  differ from the file's by a few places.
 - **Art** is read through a canvas and standardized (`art-normalize.js`,
   icons only) before `/api/upload`. When the host will not allow that and the
   image is on Bloodstar, `/api/bloodstar-art` copies it server-side and the

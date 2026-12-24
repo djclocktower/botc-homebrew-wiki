@@ -297,6 +297,60 @@
     };
   }
 
+  /* `one(item)` for every item, `lanes` at a time, started in order. The first
+     failure stops anything new; it is thrown once what was running has ended. */
+  function pool(items, lanes, one) {
+    var next = 0, failed = null, running = [];
+    function lane() {
+      if (failed || next >= items.length) return null;
+      var item = items[next++];
+      return Promise.resolve().then(function () { return one(item); })
+        .then(lane, function (e) { failed = failed || { error: e }; });
+    }
+    while (running.length < lanes) running.push(lane());
+    return Promise.all(running).then(function () { if (failed) throw failed.error; });
+  }
+
+  /* An identity (row.slug) for every row, and each added to `claimed`.
+     `ask(row, avoid)` is the wiki's answer. All are asked at once, then handed
+     out in file order; an answer an earlier row has just taken is asked again,
+     so each row gets what it would have got one at a time. */
+  function settle(rows, claimed, lanes, ask) {
+    var known = claimed.slice(), offers = [];
+    return pool(rows.map(function (r, i) { return i; }), lanes, function (i) {
+      return ask(rows[i], known).then(function (s) { offers[i] = s; });
+    }).then(function () {
+      return rows.reduce(function (before, r, i) {
+        return before.then(function () {
+          return claimed.indexOf(offers[i]) === -1 ? offers[i] : ask(r, claimed);
+        }).then(function (s) { r.slug = s; claimed.push(s); });
+      }, Promise.resolve());
+    });
+  }
+
+  /* What two characters must not share while both are being written. The name,
+     less any number: their addresses come off one ladder (foo, foo-2), and
+     three saves racing up it leave one with no address. And the identity, less
+     an art suffix: "imp-alt" and "imp" would draw one file, and the wiki only
+     refuses the second once the first is saved. */
+  function turnKeys(row) {
+    var name = key(row.name).slice(0, 40), slug = String(row.slug || '');
+    return ['n ' + (name.replace(/\d+$/, '') || name || slug), 's ' + slug.replace(/-(alt2?|token|alm)$/, '')];
+  }
+
+  /* `write(row)` for every row, `lanes` at a time, rows that share a turnKey
+     one after the other in file order. */
+  function writeAll(rows, lanes, write) {
+    var last = table();
+    return pool(rows, lanes, function (r) {
+      var keys = turnKeys(r);
+      var job = Promise.all(keys.map(function (k) { return last[k]; })).then(function () { return write(r); });
+      var over = job.catch(function () {});
+      keys.forEach(function (k) { last[k] = over; });
+      return job;
+    });
+  }
+
   // A row this import writes a page for, and its identity once settled.
   function pageSlug(row) {
     return row && row.include && (row.kind === 'new' || row.kind === 'update') ? (row.slug || '') : '';
@@ -580,7 +634,7 @@
 
   var api = {
     TEAMS: TEAMS, MECHANICS: MECHANICS, IF_PRESENT: IF_PRESENT, FILL_EMPTY: FILL_EMPTY,
-    key: key, nameKey: nameKey, fit: fit, abilityKey: abilityKey, ownIndex: ownIndex, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
+    key: key, nameKey: nameKey, fit: fit, abilityKey: abilityKey, ownIndex: ownIndex, pool: pool, settle: settle, writeAll: writeAll, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
     character: character, merge: merge,
     artPlan: artPlan, rosterSlug: rosterSlug, roster: roster, jinxes: jinxes,
     nightOrder: nightOrder, metaNight: metaNight, setPage: setPage, mergeSetPage: mergeSetPage,

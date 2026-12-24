@@ -640,6 +640,15 @@
         });
     }
 
+    // How many characters are worked on at once.
+    var LANES = 6;
+    // The thumbnails and display copies still being made: never more than a
+    // few behind, and all in before the run says it is finished.
+    var copies = [];
+    // Set by a 429. Nothing new is asked of the wiki after it.
+    var halted = null;
+    function unlessHalted() { if (halted) throw halted; }
+
     /* Art: read through a canvas (so an icon can be put on the wiki's
        standard frame) and uploaded; when the host will not let the page read
        it, Bloodstar images are copied by the Worker instead and read back.
@@ -678,7 +687,7 @@
       }).then(function () {
         // Card thumbnail and display copy for an icon, the resized copies for
         // a logo; a background gets neither.
-        if (window.ArtThumb) ArtThumb.uploadFromUrl(key, null, { media: /-logo\.png$/.test(key) });
+        if (window.ArtThumb) copies.push(ArtThumb.uploadFromUrl(key, null, { media: /-logo\.png$/.test(key) }));
         return true;
       });
     }
@@ -698,9 +707,10 @@
     var SLOTS = [['main', '', 'art', 'image', 'image'], ['alt', '-alt', 'artAlt', 'imageAlt', 'imageAlt'],
                  ['alt2', '-alt2', 'artAlt2', 'imageAlt2', 'imageAlt2']];
     function writeCharacter(r, opts, jinxList) {
+      unlessHalted();
       var type = 'character', slug = r.slug, update = r.kind === 'update';
       var c = I.character(r.entry, opts, rowTags(r));
-      note(I.fit(c, 'character', r.name));
+      r.cuts = I.fit(c, 'character', r.name);
       c.jinxes = jinxList;
       // A night position the source listed it at but gave no number for.
       Object.assign(c, opts.night.positions[r.id] || {});
@@ -713,6 +723,7 @@
           if (!plan[s[0]] || !src) return;
           if (r.linkArt) { art[s[2]] = ''; art[s[3]] = src; return; }
           job = job.then(function () {
+            unlessHalted();
             rowSay(r, 'work', 'copying art&hellip;');
             var key = 'art/' + slug + s[1] + '.png';
             return tryArt(key, src).then(function (ok) {
@@ -723,9 +734,11 @@
           });
         });
         return job.then(function () {
+          unlessHalted();
           // Writing art touches the row, so re-read it for the current stamp.
           return wrote && page ? loadPage(type, slug) : page;
         }).then(function (p) {
+          unlessHalted();
           rowSay(r, 'work', 'saving&hellip;');
           var out = Object.assign(I.merge(p, c, opts), art, { slug: slug });
           return post('/api/character', out);
@@ -780,7 +793,7 @@
 
     /* ── the run ──
        1. settle every identity (a jinx names the other character's)
-       2. write each character, art first
+       2. write the characters, LANES at a time, art first
        3. write the script or collection page, which needs the roster
        A rate limit stops it; rows already done are skipped on the next press. */
     $('go').addEventListener('click', function () {
@@ -811,46 +824,41 @@
       }
       running = true;
       $('go').disabled = $('read-url').disabled = $('read-json').disabled = true;
-      var made = 0, failed = 0, halted = null, setKey = '';
-      shortened = [];
+      var made = 0, failed = 0, started = 0, setKey = '';
+      halted = null; copies = []; shortened = [];
 
-      var claimed = rows.filter(function (r) { return r.done; }).map(function (r) { return r.slug; });
-      var settle = Promise.resolve();
-      todo.forEach(function (r) {
-        if (r.done) return;
-        settle = settle.then(function () {
-          if (r.kind === 'update') r.slug = r.target;
-          // Settled on an earlier press (stopped, or failed): keep it.
-          if (r.slug) { claimed.push(r.slug); return; }
-          rowSay(r, 'work', 'finding an address&hellip;');
-          return freeSlug('character', r.name, opts.appearsIn, claimed).then(function (s) { r.slug = s; claimed.push(s); });
-        });
+      todo.forEach(function (r) { r.cuts = []; if (r.kind === 'update' && !r.done) r.slug = r.target; });
+      // Settled on an earlier press (stopped, or failed): keep it.
+      var claimed = rows.filter(function (r) { return r.slug && (r.done || todo.indexOf(r) !== -1); }).map(function (r) { return r.slug; });
+      var settle = I.settle(todo.filter(function (r) { return !r.slug; }), claimed, LANES, function (r, avoid) {
+        rowSay(r, 'work', 'finding an address&hellip;');
+        return freeSlug('character', r.name, opts.appearsIn, avoid);
       });
       say('run', 'work', 'Working&hellip; leave this page open.');
       settle.then(function () {
         var jx = I.jinxes(bundle, rows, opts.destination, officialNames, wiki);
         opts.night = I.metaNight(bundle, rows, nightKnown);
-        var chain = Promise.resolve();
-        todo.forEach(function (r, n) {
-          chain = chain.then(function () {
-            if (halted) return;
-            if (r.done) { made++; return; }
-            say('run', 'work', 'Character ' + (n + 1) + ' of ' + todo.length + '&hellip; leave this page open.');
-            return writeCharacter(r, opts, jx.byOwner[r.slug] || []).then(function (j) {
-              made++; r.done = true;
-              var href = '/' + String((j && j.page) || ('c/' + r.slug)).replace(/^\//, '');
-              rowSay(r, 'ok', 'done &middot; <a href="' + esc(href) + '" target="_blank">view</a>' + (r.kind === 'update' ? ' (updated)' : ''));
-            }, function (e) {
-              if (e && e.rateLimited) { halted = e; rowSay(r, 'err', 'stopped: hourly limit'); return; }
-              failed++; rowSay(r, 'err', esc(e.message));
-            });
+        return I.writeAll(todo, LANES, function (r) {
+          if (halted) return;
+          started++;
+          if (r.done) { made++; return; }
+          say('run', 'work', 'Character ' + started + ' of ' + todo.length + '&hellip; leave this page open.');
+          return Promise.all(copies.splice(0, copies.length - LANES + 1)).then(function () {
+            return writeCharacter(r, opts, jx.byOwner[r.slug] || []);
+          }).then(function (j) {
+            made++; r.done = true;
+            var href = '/' + String((j && j.page) || ('c/' + r.slug)).replace(/^\//, '');
+            rowSay(r, 'ok', 'done &middot; <a href="' + esc(href) + '" target="_blank">view</a>' + (r.kind === 'update' ? ' (updated)' : ''));
+          }, function (e) {
+            if (e && e.rateLimited) { halted = halted || e; rowSay(r, 'err', 'stopped: hourly limit'); return; }
+            failed++; rowSay(r, 'err', esc(e.message));
           });
-        });
-        return chain.then(function () {
+        }).then(function () {
+          todo.forEach(function (r) { note(r.cuts); });
           if (halted || opts.destination === 'characters') return;
           say('run', 'work', 'Making the ' + opts.destination + ' page&hellip;');
           return writeSet(opts, jx).then(function (k) { setKey = k; });
-        }).then(function () { return jx; });
+        }).then(function () { return halted ? null : Promise.all(copies); }).then(function () { return jx; });
       }).then(function (jx) {
         if (halted) {
           var mins = Math.max(1, Math.round((halted.retryAfter || 3600) / 60));
