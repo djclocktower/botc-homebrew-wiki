@@ -120,3 +120,69 @@ test('site.js: overrides skip what people wrote and only match whole words', asy
   // An edge that is not a letter places no limit on that side.
   assert.equal(rb('x(see)y', '(see)', '[look]'), 'x[look]y');
 });
+
+test('Grimoire Forge loads the small character list, drafts only for an admin, and asks again after a failure', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  for (const [id, name, admin] of [[1, 'member', 0], [2, 'admin', 1]]) {
+    f.db.prepare("INSERT INTO users(id,username,password_hash,is_admin) VALUES(?,?,'',?)").run(id, name, admin);
+    f.state.sessions.set('sess:' + name, { userId: id, username: name, isAdmin: !!admin });
+  }
+  const long = 'x'.repeat(5000);
+  for (const [slug, status] of [['shown', 'published'], ['hidden', 'draft']]) {
+    f.db.prepare("INSERT INTO characters(slug,name,team,status,data) VALUES(?,?,'demon',?,?)").run(slug, slug, status,
+      JSON.stringify({ slug, name: slug, team: 'demon', creator: 'Ann', appearsIn: 'Set', ability: 'Pick a player.', howToRun: [long] }));
+  }
+
+  // The page's own loader, run against the Worker.
+  const html = await readFile(new URL('grimforge.html', root), 'utf8');
+  const from = html.indexOf('    var wikiChars = null;'), to = html.indexOf('    // Credit marks', from);
+  const fn = html.indexOf('function loadWikiChars('), end = html.indexOf('function showNameResult(', fn);
+  assert.ok(from > 0 && to > from && fn > 0 && end > fn);
+  const loader = who => {
+    const box = { asked: [], bytes: 0, now: 1e6, broken: false };
+    const ctx = vm.createContext({
+      Date: { now: () => box.now }, Error, Array, Infinity,
+      BotcData: { me: async () => { if (who === 'unknown') throw new Error('503'); return { loggedIn: !!who, isAdmin: who === 'admin' }; } },
+      fetch: async path => {
+        box.asked.push(path);
+        if (box.broken) return new Response('{"error":"down"}', { status: 503 });
+        const cookie = who === 'unknown' ? 'admin' : who;
+        const text = await (await f.request('/' + path, cookie ? { headers: { Cookie: 'botc_session=' + cookie } } : {})).text();
+        box.bytes += text.length;
+        return new Response(text);
+      }
+    });
+    vm.runInContext(html.slice(from, to) + html.slice(fn, end), ctx);
+    box.load = () => vm.runInContext('loadWikiChars()', ctx);
+    return box;
+  };
+
+  for (const who of ['', 'member']) {
+    const page = loader(who);
+    const list = await page.load();
+    assert.deepEqual([...list].map(c => c.slug), ['shown']);
+    assert.equal(list[0].status, undefined);
+    // Everything Check Name and Scan read, and none of the almanac.
+    for (const k of ['slug', 'page', 'name', 'team', 'creator', 'appearsIn', 'ability']) assert.ok(list[0][k], k);
+    assert.ok(page.bytes < long.length, 'the whole almanac came down: ' + page.bytes);
+    // The address Similar Characters loads: the browser keeps one copy.
+    assert.deepEqual(page.asked, ['characters.json?fields=grid']);
+  }
+  // An admin sees drafts, marked; so does an admin whose /api/me failed.
+  for (const who of ['admin', 'unknown']) {
+    const list = await loader(who).load();
+    assert.deepEqual([...list].map(c => [c.slug, c.status]), [['shown', 'published'], ['hidden', 'draft']]);
+  }
+
+  const page = loader('');
+  page.broken = true;
+  await assert.rejects(page.load(), /503/);
+  page.broken = false;
+  assert.equal((await page.load()).length, 1);          // not remembered
+  await Promise.all([page.load(), page.load()]);
+  assert.equal(page.asked.length, 2);                   // kept for a minute
+  page.now += 61000;
+  await Promise.all([page.load(), page.load()]);
+  assert.equal(page.asked.length, 3);                   // then asked again, once
+});
