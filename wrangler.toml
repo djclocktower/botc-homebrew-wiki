@@ -10,6 +10,9 @@ name = "botc-homebrew-wiki"
 main = "worker/worker.js"
 compatibility_date = "2026-06-15"
 
+# The wrangler version is pinned in package.json + package-lock.json, so a
+# deploy installs that one instead of looking up and downloading the newest.
+# To update it: npm install --save-dev wrangler@latest, and commit both files.
 [build]
 command = "node migration/build-assets.mjs --check"
 watch_dir = ["assets", "worker"]

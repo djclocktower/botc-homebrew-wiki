@@ -17,6 +17,7 @@ test('build versions assets, retains old URLs, preserves redirect stubs and excl
   await write('worker/worker.js', 'export default {};');
   await write('migration/private.sql', 'PRIVATE DATABASE CONTENT');
   await write('README.md', 'INTERNAL DOCUMENTATION');
+  for (const file of ['package.json', 'package-lock.json']) await write(file, '{}');
   await write('characters/old.html', '<meta http-equiv="refresh" content="0;url=../c/new">');
   await write('index.html', '<!doctype html><head><meta charset="UTF-8"><script src="assets/data.js"></script><link href="assets/styles.css" rel="stylesheet"></head>');
   await write('_headers', '/\n  Link: </assets/styles.css>; rel=preload; as=style\n');
@@ -33,7 +34,7 @@ test('build versions assets, retains old URLs, preserves redirect stubs and excl
   assert.equal(await read('.build/public/assets/' + first['data.js']), 'window.data=1;\n');
   assert.equal(await read('.build/public/assets/data.js'), 'window.data = 1;');
   assert.equal(await read('.build/public/characters/old.html'), await read('characters/old.html'));
-  for (const path of ['worker/worker.js', 'migration/private.sql', 'migration/asset-archive.json', 'README.md']) {
+  for (const path of ['worker/worker.js', 'migration/private.sql', 'migration/asset-archive.json', 'README.md', 'package.json', 'package-lock.json']) {
     await assert.rejects(read('.build/public/' + path), { code: 'ENOENT' });
   }
   build('--check'); assert.equal(await read('worker/asset-manifest.js'), firstStamp);

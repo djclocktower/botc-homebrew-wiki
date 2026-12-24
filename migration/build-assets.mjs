@@ -129,6 +129,8 @@ function replacePaths(text) {
 }
 const bootstrap = '<script>window.BOTC_ASSETS=' + JSON.stringify(runtime) + ';</script>';
 for (const file of await readdir(root)) {
+  // They pin the deploy tool (wrangler) and are nobody's business but the build's.
+  if (file === 'package.json' || file === 'package-lock.json') continue;
   if (!/\.(html|json|txt|xml|ico|png|webmanifest)$/.test(file) && !['_headers', '_redirects'].includes(file)) continue;
   const body = await readFile(resolve(root, file));
   let output = body;
