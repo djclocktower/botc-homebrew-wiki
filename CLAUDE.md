@@ -6319,6 +6319,10 @@ keeps `content-visibility: auto`.
 - The Cloudflare dashboard, live site, and D1 are **not reachable from the
   sandbox** in some sessions — if `botchomebrew.wiki` is unreachable, ask the
   user to verify on the live site after deploy instead of guessing.
+- **Never sit in a `sleep` loop for a deploy, a Cloudflare build or CI.** A
+  watched PR reports its own checks. To confirm something is live after a
+  merge, run the loop with `run_in_background` (or a scheduled check-in) and
+  carry on or end the turn; it wakes you when it is done.
 - D1 is SQLite, so local `sqlite3` is an accurate way to sanity-check SQL.
 - Two node self-tests cover the pure halves of the two big tools and run in
   a second: `node migration/fancyscripts-test.mjs` (the Fancy Scripts
