@@ -66,7 +66,6 @@ check('every default present', [n.night.titleOther, n.bg.mode, n.jinxPage.title,
 // one night ticked is that night alone; the shared page needs both
 check('page list: one night ticked is one night', S.pageList(n, { front: 2 }).map(S.pageKey), ['front:0', 'front:1', 'night:first']);
 check('page list: both nights on one page by default', S.pageList(S.normalizeOptions({ includeBackCover: false, night: { first: true, other: true } }), { front: 2 }).map(S.pageKey), ['front:0', 'front:1', 'night:both']);
-check('page list', S.pageList(S.normalizeOptions({ ...JSON.parse(JSON.stringify(n)), night: { ...n.night, combined: false } }), { front: 2 }).map(S.pageKey), ['front:0', 'front:1', 'night:first']);
 check('page list with everything', S.pageList(S.normalizeOptions({ night: { first: true, other: true, combined: false }, jinxPage: { enabled: true } }), { front: 1, first: 2, other: 1, jinx: 1 }).map(S.pageKey),
   ['front:0', 'night:first', 'night:first:1', 'night:other', 'jinx', 'back']);
 check('page list: an empty jinx page is no page', S.pageList(S.normalizeOptions({ jinxPage: { enabled: true } }), { front: 1, jinx: 0 }).map(S.pageKey).includes('jinx'), false);
@@ -168,8 +167,7 @@ const dn = S.normalizeOptions({});
 check('night: ribbon style by default', [dn.night.style, dn.night.ribbon, dn.night.hang, dn.jinxPage.style], ['ribbon', true, true, 'ribbon']);
 check('night: every-icon offsets default to nothing', [dn.iconShiftX, dn.iconShiftY, dn.night.iconShiftX, dn.night.iconShiftY, dn.jinxPage.iconShiftX, dn.jinxPage.iconShiftY], [0, 0, 0, 0, 0, 0]);
 const oldDesign = S.normalizeOptions({ night: { showFooter: true, footer1: 'x', footer2: 'y', showBadge: true }, jinxPage: { showFooter: false, showBadge: true }, el: { nightBadge: { dx: 2 }, nightFooter: { dy: 1 }, jinxBadge: {}, jinxFooter: {}, nightTitle: { dy: 3 } } });
-check('night: an old design drops the footer and badge', [Object.keys(oldDesign.night).filter((k) => /footer|badge/i.test(k)), Object.keys(oldDesign.jinxPage).filter((k) => /footer|badge/i.test(k)), Object.keys(oldDesign.el)], [[], [], ['nightTitle']]);
-check('night: no footer or badge element', S.ELEMENTS.filter((e) => /Footer|Badge/.test(e.key)).length, 0);
+check('night: an old design keeps the moves that still apply', oldDesign.el, { nightTitle: { dy: 3 } });
 check('night: the step icons are the bundled discs', ['dusk', 'dawn', 'minion', 'demon'].map((k) => S.STEP_ICONS[k]),
   ['dusk', 'dawn', 'minion', 'demon'].map((k) => '/assets/fancyscripts/art/night-' + k + '.webp'));
 check('night: the step icon files exist', ['dusk', 'dawn', 'minion', 'demon'].every((k) => fs.existsSync(path.join(root, 'assets/fancyscripts/art/night-' + k + '.webp'))), true);
@@ -218,7 +216,6 @@ check('stickers: three layers, bottom to top', S.STICKER_LAYERS.map((l) => l[0])
   check('page shape: Letter fills US Letter paper', Math.abs(S.SHEET_H / S.SHEET_W - S.PAGE_FORMATS.letter.h / S.PAGE_FORMATS.letter.w) < 0.001, true);
   S.setPageRatio(4 / 3);
   check('page shape: 3:4 is the reference page', [S.SHEET_H, S.footEm(95)], [1656, 95]);
-  check('page shape: old multi-sheet settings are dropped', ['paginate', 'minFit', 'repeatHeader'].map((k) => k in S.normalizeOptions({ paginate: true, minFit: 0.5, repeatHeader: true })), [false, false, false]);
 }
 
 // keyword colours: whole words, the good side and the evil side

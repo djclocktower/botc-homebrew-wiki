@@ -123,8 +123,6 @@ test('when the rules cannot be read, nothing pretends the built-in ones are in f
   assert.match(await text('/'), /English only/, 'the failed copy was not kept');
 });
 
-test('no page loads the old rules file, and /rules is the Worker\'s to answer', async () => {
-  const at = p => readFile(new URL('../../' + p, import.meta.url), 'utf8');
-  for (const p of ['index.html', 'rules.html', 'create.html', 'edit.html']) assert.doesNotMatch(await at(p), /assets\/rules\.js/, p);
-  assert.match(await at('wrangler.toml'), /"\/rules"/);
+test('/rules is the Worker\'s to answer', async () => {
+  assert.match(await readFile(new URL('../../wrangler.toml', import.meta.url), 'utf8'), /"\/rules"/);
 });

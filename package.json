@@ -1,4 +1,5 @@
 {
+  "name": "botc-homebrew-wiki-deploy",
   "private": true,
   "description": "Pins the wrangler that Cloudflare deploys with, so its builds install it quickly. The site itself has no dependencies.",
   "devDependencies": {

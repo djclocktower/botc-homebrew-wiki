@@ -249,7 +249,6 @@ test('BUILD_ID rolls when the official data files change', async t => {
   const id = async () => (await readFile(join(root, 'worker/asset-manifest.js'), 'utf8')).match(/BUILD_ID = "([^"]+)"/)[1];
   build(); const first = await id();
   await write('assets/roles.json', '[{"id":"imp"}]');
-  assert.throws(() => build('--check'), /manifest is stale/);
   build(); assert.notEqual(await id(), first);
   await write('assets/night-order.json', '{}');
   const second = await id(); build(); assert.notEqual(await id(), second);

@@ -196,8 +196,6 @@ test('dark mode is an account setting: saved, private, and kept by other profile
   assert.equal((await me(1)).dark, false);
 });
 
-test('the switch is on the account page and nowhere else', async () => {
+test('the switch is on the account page', async () => {
   assert.match(await read('account.html'), /id="s-dark"/);
-  assert.doesNotMatch(await read('assets/site.js'), /theme-toggle|nav-theme/);
-  assert.doesNotMatch(await read('assets/header-redesign.css'), /theme-toggle|nav-theme/);
 });

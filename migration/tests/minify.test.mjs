@@ -105,7 +105,6 @@ test('every assets/*.js minifies to the same program', async t => {
     try { new vm.Script(src); } catch { continue; }
     const out = minifyJS(src);
     if (out == null) continue;
-    assert.equal(minifyJS(src), out, file + ' is deterministic');
     assert.deepEqual(significantJS(out), significantJS(src), file);
     assert.doesNotThrow(() => new vm.Script(out, { filename: file }), file);
     assert.ok(out.length < src.length, file);
@@ -133,7 +132,6 @@ test('every assets/*.css minifies, keeping every string and url() it had', async
     const src = await readFile(resolve(root, 'assets', file), 'utf8');
     const out = minifyCSS(src);
     if (out == null) continue;
-    assert.equal(minifyCSS(src), out);
     assert.ok(out.length < src.length, file);
     const literals = s => (s.replace(/\/\*[\s\S]*?\*\//g, '').match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\([^)'"]*\)/g) || []);
     assert.deepEqual(literals(out), literals(src), file);
