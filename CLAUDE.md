@@ -5838,7 +5838,8 @@ serving a body the previous code built.
 previous hashes so open tabs can fetch their old lazy dependencies after a
 later deploy. Do not prune published hashes or overwrite their contents.
 Wrangler runs `node migration/build-assets.mjs --check`; stale or missing
-artifacts stop deployment. Only the explicit public inputs (assets, root
+artifacts stop deployment. `minify-all.mjs` minifies on every core. The public files under `.build` are hardlinks to the
+source, so never write to one there. Only the explicit public inputs (assets, root
 HTML/data files and legacy `characters/` redirect stubs) enter the build.
 Worker source, tests, archives, git metadata and docs are excluded.
 

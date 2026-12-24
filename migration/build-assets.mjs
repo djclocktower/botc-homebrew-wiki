@@ -1,18 +1,21 @@
 // Run before committing: node migration/build-assets.mjs
 // Wrangler runs --check: a deploy must include the archive of every hash it serves.
-import { readdir, readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, rm, link, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync, gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-import { minifyCSS, minifyJS, significantJS } from './minify.mjs';
+import { minifyAll } from './minify-all.mjs';
 
 const root = resolve(process.env.BOTC_BUILD_ROOT || fileURLToPath(new URL('../', import.meta.url)));
 const check = process.argv.includes('--check');
 const read = p => readFile(resolve(root, p), 'utf8');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
 const archivePath = 'migration/asset-archive.json';
+// Where the time went, for the deploy log.
+const phases = []; let since = 0;
+const phase = name => { const now = performance.now(); phases.push(name + ' ' + ((now - since) / 1000).toFixed(1) + ' s'); since = now; };
 let archive = {};
 try { archive = JSON.parse(await read(archivePath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
@@ -20,43 +23,24 @@ try { archive = JSON.parse(await read(archivePath)); } catch (error) { if (error
 // assets/x.js copies stay byte-for-byte the source: /text-editor's scanner
 // (assets/text-scan.js) fetches those to list the site's wording, and they are
 // what a stale or missing manifest entry falls back to.
-// Files named here ship unminified whatever the minifier thinks.
-const NO_MINIFY = new Set([]);
 const skipped = [];
 let bytesIn = 0, bytesOut = 0;
-function minified(file, body) {
-  if (NO_MINIFY.has(file)) return body;
-  const skip = why => skipped.push(file + ' (' + why + ')');
-  if (file.endsWith('.css')) {
-    const out = minifyCSS(body, skip);
-    if (out == null) return body;
-    // Determinism is what lets --check compare against the committed archive.
-    if (minifyCSS(body) !== out) throw new Error('CSS minifier is not deterministic: ' + file);
-    return out;
-  }
-  // A file that is not a classic script (a module, say) is left alone.
-  try { new vm.Script(body, { filename: file }); } catch { skip('not a classic script'); return body; }
-  const out = minifyJS(body, skip);
-  if (out == null) return body;
-  if (minifyJS(body) !== out) throw new Error('JS minifier is not deterministic: ' + file);
-  // A minifier bug fails the build, never the site: the minified copy must be
-  // the same token stream and must still compile (what `node --check` does).
-  if (significantJS(out).join('\0') !== significantJS(body).join('\0')) throw new Error('Minified tokens differ: ' + file);
-  try { new vm.Script(out, { filename: 'immutable/' + file }); }
-  catch (error) { throw new Error('Minified copy does not compile: ' + file + ': ' + error.message); }
-  return out;
-}
-
-const assets = {}, current = {};
+const assets = {}, current = {}, sourcesOf = {};
 for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
   if (!/\.(js|css)$/.test(file)) continue;
   let body = await read('assets/' + file);
   // CSS moves one directory down; keep relative fonts/textures pointed at assets/.
   if (file.endsWith('.css')) body = body.replace(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/g, (all, quote, url) =>
     /^(?:[a-z]+:|\/|#)/i.test(url) ? all : 'url(' + quote + '../' + url + quote + ')');
-  const source = body;
-  body = minified(file, body);
-  bytesIn += Buffer.byteLength(source); bytesOut += Buffer.byteLength(body);
+  sourcesOf[file] = body;
+}
+phase('start and read');
+const minified = await minifyAll(sourcesOf);
+phase('minify');
+for (const file of Object.keys(sourcesOf)) {
+  const { body, why } = minified[file];
+  if (why) skipped.push(file + ' (' + why + ')');
+  bytesIn += Buffer.byteLength(sourcesOf[file]); bytesOut += Buffer.byteLength(body);
   const name = file.replace(/\.(js|css)$/, '.' + hash(body) + '.$1');
   assets[file] = 'immutable/' + name;
   current[name] = body;
@@ -113,17 +97,33 @@ if (check) {
   await writeFile(resolve(root, archivePath), JSON.stringify(archive, null, 2) + '\n');
 }
 const out = resolve(root, '.build/public');
+phase('check');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-// Explicit public inputs; Worker source, tests and archives never get uploaded.
-await cp(resolve(root, 'assets'), resolve(out, 'assets'), { recursive: true });
-// These three historical character addresses are still public redirect stubs.
-await cp(resolve(root, 'characters'), resolve(out, 'characters'), { recursive: true });
-await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
-for (const [name, compressed] of Object.entries(archive)) {
-  if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
-  await writeFile(resolve(out, 'assets/immutable', name), gunzipSync(Buffer.from(compressed, 'base64')));
+// The public tree is ~300 MB of files nothing here changes, so they are
+// hardlinked rather than copied. NEVER write to one of them under .build: it is
+// the same file as the source. (Everything written below is a new file.)
+async function linkTree(from, to) {
+  await mkdir(to, { recursive: true });
+  await Promise.all((await readdir(from, { withFileTypes: true })).map(async entry => {
+    const source = resolve(from, entry.name), target = resolve(to, entry.name);
+    if (entry.isDirectory()) return linkTree(source, target);
+    // Another disk, or a filesystem with no hardlinks: copy as before.
+    try { await link(source, target); } catch { await copyFile(source, target); }
+  }));
 }
+// Explicit public inputs; Worker source, tests and archives never get uploaded.
+await linkTree(resolve(root, 'assets'), resolve(out, 'assets'));
+// These three historical character addresses are still public redirect stubs.
+await linkTree(resolve(root, 'characters'), resolve(out, 'characters'));
+phase('link files');
+await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
+const unzip = promisify(gunzip);
+await Promise.all(Object.entries(archive).map(async ([name, compressed]) => {
+  if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
+  await writeFile(resolve(out, 'assets/immutable', name), await unzip(Buffer.from(compressed, 'base64')));
+}));
+phase('unpack archive');
 function replacePaths(text) {
   return text.replace(/assets\/([a-z0-9._-]+\.(?:js|css))\b/gi, (all, file) => assets[file] ? 'assets/' + assets[file] : all);
 }
@@ -138,6 +138,8 @@ for (const file of await readdir(root)) {
   if (file === '_headers') output = replacePaths(body.toString());
   await writeFile(resolve(out, file), output);
 }
+phase('pages');
 for (const line of skipped) console.log('Shipped unminified: ' + line);
 console.log('Minified ' + Math.round(bytesIn / 1024) + ' KB of CSS/JS to ' + Math.round(bytesOut / 1024) + ' KB.');
 console.log('Built ' + Object.keys(assets).length + ' versioned assets; retained ' + Object.keys(archive).length + ' immutable files. Build ' + buildId);
+console.log('Time: ' + phases.join(', ') + '.');
