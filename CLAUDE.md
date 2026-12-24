@@ -3428,6 +3428,13 @@ character (or a script's `jinxEdits`) may carry; the owner asked for the old
   carrying `contentVersion()`. `logActivity()` bumps that on every content
   write, so it self-invalidates. No table, no migration, no rebuild tooling.
   `buildJinxIndex()` is pure and can be tested without a database.
+  **A `/c/` page asks `jinxIndexFor()`, not `jinxIndex()`**: the index is
+  2.7 MB to parse and five pages in six use nothing in it. A page with no
+  jinx, no `related` character and not on the short list of jinx targets
+  (`jinx-targets.json`, stored beside the index under the same key) gets
+  `NO_JINXES`. No list, or one that cannot be read, means the whole index. A
+  new thing on the page that looks up a wiki character (`wikiChar()` in
+  render.js) has to be added to that test.
 - **`POST /api/jinx`** adds, edits or removes one jinx. You need to own (or
   admin) **one** of the two characters; it is stored on the side you own and
   the other page gets it by mirroring. The other side must exist: an official
