@@ -3773,7 +3773,7 @@ async function ensureCommentTables(env) {
   if (_commentsReady) return;
   if (await schemaHas(env, {
     tables: { comments: ['parent_id', 'pinned', 'images'], comment_reports: [], users: ['comment_terms'] },
-    indexes: ['idx_comments_page', 'idx_comment_reports_st', 'idx_comments_status_id']
+    indexes: ['idx_comments_page', 'idx_comment_reports_st', 'idx_comments_status_id', 'idx_comments_user']
   })) { _commentsReady = true; return; }
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS comments (
@@ -3812,6 +3812,13 @@ async function ensureCommentTables(env) {
   await env.DB.prepare(
     'CREATE INDEX IF NOT EXISTS idx_comments_status_id ON comments(status, id DESC)'
   ).run();
+  // How many comments one account wrote: the dashboard's new-accounts list
+  // asks it once per account, and scanned every comment each time. It only
+  // saves time, so failing to build it never stops the comments themselves;
+  // the next isolate tries again.
+  try {
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_comments_user ON comments(user_id)').run();
+  } catch (e) { console.error('[comments] idx_comments_user not built:', (e && e.message) || e); }
   // Which version of the comment terms this account has agreed to.
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN comment_terms TEXT').run(); }
   catch { /* already there */ }
