@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
+<!-- The character feed starts downloading here on a first visit. A browser that
+     keeps a copy asks for the changes to it instead (load() in data.js). -->
+<script data-feed-preload>(function(f,l){try{f=localStorage.getItem("botc_feed:grid")}catch(e){}if(f)return;l=document.createElement("link");l.rel="preload";l.as="fetch";l.crossOrigin="anonymous";l.href="characters.json?fields=grid";document.head.appendChild(l)})()</script>
 <script src="assets/data.js"></script>
 <script src="assets/viewport.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,11 +13,6 @@
 <link rel="icon" type="image/png" sizes="64x64" href="assets/logo/favicon.png">
 <link rel="apple-touch-icon" href="assets/logo/favicon.png">
 <link rel="stylesheet" href="assets/styles.css">
-<!-- The feeds this page draws from start downloading here, while the
-     stylesheet and scripts are still on their way, instead of after the
-     scripts at the end of the body have run. `crossorigin` has to be there
-     for the preload to match a plain fetch(). -->
-<link rel="preload" href="characters.json?fields=grid" as="fetch" crossorigin="anonymous">
 <link rel="stylesheet" href="assets/header-redesign.css">
 </head>
 <body>

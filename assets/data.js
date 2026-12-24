@@ -1,7 +1,7 @@
 /* One parsed public response per URL and document. Never reuse private feeds. */
 (function () {
   'use strict';
-  var pending = new Map(), scripts = new Map();
+  var pending = new Map(), scripts = new Map(), early = null;
   function json(path) {
     var url = new URL(path, document.baseURI);
     var shared = url.origin === location.origin &&
@@ -10,10 +10,7 @@
       !url.searchParams.has('drafts');
     var key = url.href;
     if (shared && pending.has(key)) return pending.get(key);
-    var request = fetch(key, { credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
-      return r.json();
-    }).then(function (data) {
+    var request = taken(url).fresh.then(function (data) {
       if (/^\/(characters|scripts|collections)\.json$/.test(url.pathname) && !Array.isArray(data)) throw new Error('Invalid feed');
       if (url.pathname === '/api/home' && (!data || !data.stats)) throw new Error('Invalid homepage data');
       return data;
@@ -23,6 +20,117 @@
     });
     if (shared) pending.set(key, request);
     return request;
+  }
+  /* The character feeds are kept here between visits, with their ETag, so a
+     reader who comes back after somebody saved a page asks only for the rows
+     that changed (`since`; the format is in worker/feed-patch.js). Whatever
+     goes wrong (no copy, no Cache Storage, a patch that does not add up to the
+     feed the server hashed, a dropped connection) ends in the plain request.
+     Only the two public feeds, by exact address: never ?drafts=1.
+     localStorage botc_feed:{fields} holds the copy's ETag, so the request can
+     leave before the copy has been read, and the pages that preload the grid
+     know before their first script whether there is one. */
+  var FEED_STORE = 'botc-sb-feeds-1';   // the Script Builder's, from before it was shared
+  var KEPT = /^\/characters\.json\?fields=(grid|card)$/;
+  function keptName(url) {
+    var m = url.origin === location.origin && KEPT.exec(url.pathname + url.search);
+    return m && typeof caches !== 'undefined' && window.crypto && crypto.subtle ? 'botc_feed:' + m[1] : '';
+  }
+  function copyTag(name) { try { return localStorage.getItem(name) || ''; } catch (e) { return ''; } }
+  function markCopy(name, etag) {
+    try { if (etag) localStorage.setItem(name, etag); else localStorage.removeItem(name); } catch (e) {}
+  }
+  function keepCopy(name, key, response) {
+    var etag = response.headers.get('ETag');
+    return caches.open(FEED_STORE).then(function (c) { return c.put(key, response); })
+      .then(function () { markCopy(name, etag); }, function () { /* no room: the older copy stays, if there is one */ });
+  }
+  // The kept copy, { etag, bytes }, or null.
+  function readCopy(key) {
+    return caches.open(FEED_STORE).then(function (c) { return c.match(key); }).then(function (r) {
+      return r ? r.arrayBuffer().then(function (body) { return { etag: r.headers.get('ETag'), bytes: new Uint8Array(body) }; }) : null;
+    }).catch(function () { return null; });
+  }
+  // { kept, fresh }: the copy from the last visit, and the feed as it is now.
+  function load(url) {
+    var name = keptName(url), kept = name ? readCopy(url.href) : Promise.resolve(null), tag = name && copyTag(name);
+    return { kept: kept, fresh: !tag ? loadWhole(url, name)
+      : loadChanges(url.href, name, kept, tag).catch(function () { return null; })
+        .then(function (data) { return data || loadWhole(url, name); }) };
+  }
+  function loadWhole(url, name) {
+    return fetch(url.href, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
+      if (name && r.headers.get('ETag')) keepCopy(name, url.href, r.clone());
+      return r.json();
+    });
+  }
+  function parse(bytes) { return JSON.parse(new TextDecoder().decode(bytes)); }
+  // The old copy with the server's instructions applied (feedPatch()), as
+  // bytes throughout: making strings of it costs a phone a tenth of a second.
+  function rebuild(old, lines) {
+    var starts = [2], parts = [], size = 0, comma = new Uint8Array([44, 10]), encoder = new TextEncoder();
+    for (var nl = old.indexOf(10, 2); nl > 0; nl = old.indexOf(10, nl + 1)) starts.push(nl + 1);
+    var last = starts.length - 2;
+    function add(part) { parts.push(part); size += part.length; }
+    add(encoder.encode('[\n'));
+    for (var i = 1; i < lines.length; i++) {
+      if (i > 1) add(comma);
+      if (lines[i].charAt(0) === '{') { add(encoder.encode(lines[i])); continue; }
+      var at = lines[i].split(','), from = +at[0], to = from + +at[1] - 1;
+      if (!(to <= last)) return null;
+      add(old.subarray(starts[from], starts[to + 1] - (to === last ? 1 : 2)));
+    }
+    add(encoder.encode('\n]'));
+    var out = new Uint8Array(size), pos = 0;
+    parts.forEach(function (part) { out.set(part, pos); pos += part.length; });
+    return out;
+  }
+  function loadChanges(key, name, kept, tag) {
+    function store(body, etag) {
+      // Written once the page has had its data; a tab closed before that
+      // keeps the older copy, and asks from there next time.
+      setTimeout(function () { keepCopy(name, key, new Response(body, { headers: { ETag: etag } })); }, 0);
+    }
+    // Not the copy the server thinks it is: ask for everything instead.
+    function wrong() { markCopy(name, ''); return null; }
+    var asked = fetch(key + '&since=' + encodeURIComponent(tag), { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
+      return r.text().then(function (text) { return { text: text, etag: r.headers.get('ETag') }; });
+    });
+    return Promise.all([kept, asked]).then(function (got) {
+      var copy = got[0], answer = got[1];
+      if (answer.text.charAt(0) !== '{') {         // the whole feed after all
+        if (answer.etag) store(answer.text, answer.etag);
+        return JSON.parse(answer.text);
+      }
+      if (!copy) return wrong();
+      // Another tab has just kept a newer one.
+      if (copy.etag !== tag) return loadChanges(key, name, kept, copy.etag);
+      var lines = answer.text.split('\n'), head = JSON.parse(lines[0]);
+      if (head.same) return parse(copy.bytes);
+      var bytes = rebuild(copy.bytes, lines);
+      if (!bytes) return wrong();
+      return crypto.subtle.digest('SHA-256', bytes).then(function (sum) {
+        var hex = Array.prototype.map.call(new Uint8Array(sum, 0, 8), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        if (hex !== head.hash) return wrong();
+        store(bytes, head.etag);
+        return parse(bytes);
+      });
+    });
+  }
+  // What the head already asked for, once; else a load of its own.
+  function taken(url) {
+    var had = early && early.key === url.href ? early.load : null;
+    if (had) early = null;
+    return had || load(url);
+  }
+  // The Script Builder's: the copy from the last visit (null without one) to
+  // draw from at once, and the feed as it is now. Objects of its own, because
+  // it writes on them.
+  function feed(path) {
+    var got = taken(new URL(path, document.baseURI));
+    return { fast: got.kept.then(function (c) { return c ? parse(c.bytes) : null; }).catch(function () { return null; }), fresh: got.fresh };
   }
   function asset(path) {
     var key = String(path).replace(/^\/?assets\//, '');
@@ -614,9 +722,17 @@
     el.style.scrollBehavior = was;
   }
 
+  // The pages with the feed's preload script need the grid at once. With a copy
+  // kept that script leaves it to this: ask for the changes now, not when the
+  // page's own scripts have run.
+  if (copyTag('botc_feed:grid') && document.querySelector('script[data-feed-preload]')) {
+    var gridUrl = new URL('characters.json?fields=grid', document.baseURI);
+    if (keptName(gridUrl)) { early = { key: gridUrl.href, load: load(gridUrl) }; early.load.fresh.catch(function () {}); }
+  }
+
   window.BotcData = {
     toolSession: toolSession,
-    json: json, asset: asset, script: script, style: style, root: root, officials: officials,
+    json: json, feed: feed, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent,
     fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }

@@ -42,7 +42,7 @@
     DATA = Promise.all([
       fetch(base + 'assets/roles.json').then(function (r) { return r.json(); })
         .catch(function () { return []; }),
-      fetch(base + 'characters.json?fields=card').then(function (r) { return r.json(); })
+      window.BotcData.json(base + 'characters.json?fields=card')
         .catch(function () { return []; })
     ]).then(function (res) {
       var out = [];

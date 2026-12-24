@@ -316,8 +316,7 @@
         window.WikiRender.setOfficialNames(names);
       })
       .catch(function () {});
-    var chars = fetch('characters.json?fields=card')
-      .then(function (r) { return r.json(); })
+    var chars = window.BotcData.json('characters.json?fields=card')
       .then(function (list) {
         var map = {};
         // The engine's own key (render-wiki.js), so both sides agree.

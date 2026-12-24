@@ -4091,7 +4091,8 @@ window.BotcData.toolSession().then(function (session) {
      feed is also kept in the Cache API (`caches`, a plain store this page
      owns; the HTTP cache's own rules do not reach it): the copy from the
      LAST visit paints the page at once, the fresh one is fetched
-     alongside and stored for next time, and `reconcile()` merges whatever
+     alongside and stored for next time (the character feeds through
+     BotcData.feed, which fetches only what changed), and `reconcile()` merges whatever
      changed into the objects already on screen. Nothing is trusted
      without the fresh feed: `cardReady` — what the export waits on — is
      set by the fresh card feed, or by the cached one only once the
@@ -4191,8 +4192,8 @@ window.BotcData.toolSession().then(function (session) {
   var panelState = '';   // '' | 'pending' | 'building' | 'done'
   function start() {
     var official = loadOfficial();
-    var grid = cachedJSON('characters.json?fields=grid');
-    var card = cachedJSON('characters.json?fields=card');
+    var grid = window.BotcData.feed('characters.json?fields=grid');
+    var card = window.BotcData.feed('characters.json?fields=card');
     var gridP = grid.fresh.catch(function () { return null; });
     var cardP = card.fresh;
     var painted = false, paintedFromCard = false;

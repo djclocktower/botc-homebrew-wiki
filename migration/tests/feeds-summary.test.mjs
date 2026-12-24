@@ -115,10 +115,10 @@ test('the browse pages ask for the small answers, not the character feed', async
   // The Script Builder draws from the grid first: the page preloads it, and
   // the controller asks for it ahead of the card feed.
   const sb = await read('script.html');
-  assert.match(sb, /rel="preload" href="characters\.json\?fields=grid"/);
+  assert.match(sb, /data-feed-preload[^\n]*l\.href="characters\.json\?fields=grid"/);
   const sbx = await read('assets/script-builder.js');
-  assert.ok(sbx.indexOf("cachedJSON('characters.json?fields=grid')") > 0);
-  assert.ok(sbx.indexOf("cachedJSON('characters.json?fields=grid')") < sbx.indexOf("cachedJSON('characters.json?fields=card')"));
+  assert.ok(sbx.indexOf("BotcData.feed('characters.json?fields=grid')") > 0);
+  assert.ok(sbx.indexOf("BotcData.feed('characters.json?fields=grid')") < sbx.indexOf("BotcData.feed('characters.json?fields=card')"));
 });
 
 test('/api/did-you-mean answers with the four best published rows, matched like the 404 page', async t => {

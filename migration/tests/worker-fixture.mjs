@@ -51,7 +51,7 @@ export async function fixture() {
     /\bimport\((['"])(\.\.?\/[^'"]+)\1\)/g,
     (_, quote, path) => 'import(' + JSON.stringify(pathToFileURL(resolve(root, 'worker', path)).href) + ')'
   ) + `\n// isolate ${instance++}\nexport const hooks = {
-    contentVersion, bumpContentVersion, cachedFeedBody, renderCharacterPage,
+    contentVersion, bumpContentVersion, cachedFeedBody, pruneFeedMarks, renderCharacterPage,
     applyCollectionAppearsIn, charsBySlug, ensurePagesTable, uploadSlotDenied,
     serveMedia, serveThumb, serveR2Image, ssrRoute, logActivity, app,
     shareRead: typeof shareRead === 'function' ? shareRead : null,

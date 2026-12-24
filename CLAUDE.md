@@ -227,6 +227,8 @@ Key dynamic behavior:
 
 ```
 worker/worker.js       The Worker: data endpoints, auth, SSR, uploads, backup cron
+worker/feed-patch.js   The character feed as a change from an older copy. See
+                       "Caching".
 worker/argon2.js       Argon2id, the password hash: the one door to the vendored
                        WebAssembly in worker/vendor/argon2/ (see its README,
                        and "Account security").
@@ -5940,6 +5942,28 @@ can still build concurrently. `FEED_FORMAT_V` must move if a later deployment
 changes an existing feed's serialized shape or semantics (4: script and
 collection rows carry their PK `slug` when the blob has none, and a row whose
 JSON cannot be parsed is skipped and logged instead of failing every feed).
+
+**A returning browser downloads only the changed character rows.** `data.js`
+keeps the last grid and card feed in Cache Storage (`botc-sb-feeds-1`, public
+rows only) with its ETag, and asks for `characters.json?fields=grid&since={etag}`.
+The Worker answers with the changed rows and where every other row stands in
+the old copy (`worker/feed-patch.js`), or with the whole feed. Rules:
+
+- **Rows are compared as text, never by `updated_at`**: a collection's Curata
+  or "Appears in" changes rows nobody saved.
+- The old side is one 32-bit hash per row, kept in R2 (`feed-marks/`, 22 KB,
+  pruned after 14 days) under the body's hash. Comparing two whole card
+  bodies cost ~130 ms and ~30 MB more; the hashes also reach every data centre.
+- The patch carries the hash of the whole result. Any mismatch or failure
+  ends in the plain request, whose URL, ETag and 304 are unchanged.
+- Character bodies are one row to a line (`feedText()`); both sides cut on it.
+- Browser side it stays bytes until the one parse (`rebuild()`); strings of a 6 MB
+  feed cost a phone what the smaller download saved on ordinary 4G.
+- **Read the feed through `BotcData.json()`** (or `BotcData.feed()` for objects
+  of your own), never a bare `fetch()`, which downloads it all. The pages that
+  need the grid at once preload it from an inline `data-feed-preload` script,
+  only while `localStorage botc_feed:grid` (the ETag of the copy) is empty; with
+  a copy, `data.js` asks for the changes from the head.
 
 `settings.cache_versions` stores per-type dependency counters beside the
 legacy `content_version`. One SQL statement updates both. Character feeds

@@ -373,7 +373,7 @@
 
   /* ---- data load (in parallel with the engine boot above) ---- */
   function loadData() {
-    var wiki = fetch('characters.json?fields=card').then(needOk).then(function (list) {
+    var wiki = window.BotcData.json('characters.json?fields=card').then(function (list) {
       allChars = list.filter(function (c) { return c && c.slug && c.ability; });
       allChars.forEach(function (c) { charBySlug[c.slug] = c; });
     });

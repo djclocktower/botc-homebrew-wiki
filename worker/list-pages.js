@@ -78,7 +78,7 @@ const PANEL_RE = /<main class="home-panel list-panel" id="panel">[\s\S]*?<\/main
 // The feeds start downloading in the static page's head. Here the cards are
 // already drawn, so they wait until the page is idle (or the reader acts),
 // rather than compete with the first screen's pictures.
-const PRELOAD_RE = /<link rel="preload" href="(?:characters|collections|scripts)\.json[^"]*" as="fetch" crossorigin="anonymous">\s*/g;
+const PRELOAD_RE = /<link rel="preload" href="(?:characters|collections|scripts)\.json[^"]*" as="fetch" crossorigin="anonymous">\s*|<script data-feed-preload>.*?<\/script>\s*/g;
 
 /* The page itself. `data` = {chars, collections, scripts} (grid and browse
    feed rows), plus `officials` (OfficialRoles.buildOfficialRoles() rows),

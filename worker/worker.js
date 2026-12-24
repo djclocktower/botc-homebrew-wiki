@@ -9,6 +9,8 @@
  *   GET  /characters.json     -> built from D1 (published pages only)
  *   GET  /collections.json    -> built from D1
  *   GET  /scripts.json        -> built from D1
+ *     characters.json?fields=grid|card&since={etag}
+ *                             -> the changes since that copy, or the whole feed
  *     ?drafts=1               -> ADMINS ONLY: also includes draft rows, each
  *                                stamped with `status`. Non-admins asking for
  *                                it get the ordinary published-only feed.
@@ -436,6 +438,7 @@ import OfficialRoles from '../assets/official-roles.js';
 // between requests, see shareRead.)
 const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
+import { feedText, feedRows, feedPatch, packMarks, unpackMarks } from './feed-patch.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
@@ -8744,7 +8747,8 @@ const _feedHashCache = new Map();   // the same key -> { version, hash }
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
 // 7: `classification` looks past invisible characters.
 // 8: the stored copy carries the hash of its body (FEED_HASH_HEADER).
-const FEED_FORMAT_V = 8;
+// 9: character feeds have one row to a line (worker/feed-patch.js).
+const FEED_FORMAT_V = 9;
 const FEED_HASH_HEADER = 'X-Botc-Feed-Hash';
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
 const feedEdgeKey = (table, fields, version) =>
@@ -8768,12 +8772,14 @@ async function cachedFeed(env, ctx, table, fields, knownVersion) {
     } catch { body = null; }
     if (body === null) {
       const flags = {};
-      body = JSON.stringify(await buildPublicJSON(env, table, { fields, flags }));
+      const rows = await buildPublicJSON(env, table, { fields, flags });
+      body = table === 'characters' ? feedText(rows) : JSON.stringify(rows);
       if (flags.degraded) return { body: DEGRADED_FEED + body, hash: '' };
       const bytes = new TextEncoder().encode(body);
       hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
         .map(b => b.toString(16).padStart(2, '0')).join('');
       edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
+      if (table === 'characters' && fields !== 'full') keepFeedMarks(env, ctx, fields, body, hash);
     }
     const feed = { version, body, hash };
     _feedBodyCache.set(memoKey, feed);
@@ -8804,6 +8810,63 @@ async function feedUnchanged(env, ctx, table, fields, version, etag) {
   if (!had) return '';
   if (had[1] === String(version)) return etag;
   return (await feedHash(env, ctx, table, fields, version)) === had[2] ? feedETag(table, fields, version, had[2]) : '';
+}
+
+/* ---- the character feed as a change from an older copy ----
+   `characters.json?fields=grid&since={etag}`: see worker/feed-patch.js for
+   what is compared and assets/data.js for the browser's half. Everything here
+   is named by the hash of a body, so it holds for every data centre and every
+   version that body went out under. A failure of any kind answers null, and
+   the caller sends the whole feed. */
+const FEED_MARKS_PREFIX = 'feed-marks/';
+const FEED_MARKS_DAYS = 14;
+const _feedPatchPending = new Map();
+const _feedRowsCache = new Map();   // fields -> { hash, rows }
+function rowsOfFeed(fields, body, hash) {
+  let memo = _feedRowsCache.get(fields);
+  if (!memo || memo.hash !== hash) _feedRowsCache.set(fields, memo = { hash, rows: feedRows(body) });
+  return memo.rows;
+}
+function keepFeedMarks(env, ctx, fields, body, hash) {
+  try {
+    const put = env.ART.put(FEED_MARKS_PREFIX + fields + '-' + hash, packMarks(rowsOfFeed(fields, body, hash).marks))
+      .catch(() => { /* readers holding this copy get the whole feed */ });
+    if (ctx) ctx.waitUntil(put);
+  } catch { /* the same */ }
+}
+async function cachedFeedPatch(env, ctx, fields, since, version) {
+  const from = new RegExp(`^W/"characters-${fields}-v[\\w.-]+-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(since);
+  if (!from) return null;
+  try {
+    const to = await feedHash(env, ctx, 'characters', fields, version);
+    if (!to) return null;
+    const key = `https://feed.internal/characters-patch.txt?fields=${fields}&from=${from[1]}&to=${to}&v=${version}&f=${FEED_FORMAT_V}`;
+    return await shareRead(_feedPatchPending, key, async () => {
+      const kept = await edgeCacheGet(key);
+      if (kept !== null) return kept;
+      const [marks, feed] = await Promise.all([
+        env.ART.get(FEED_MARKS_PREFIX + fields + '-' + from[1]).then(o => o && o.arrayBuffer()),
+        cachedFeed(env, ctx, 'characters', fields, version)
+      ]);
+      const { body, hash } = feed, old = marks && hash && unpackMarks(marks);
+      if (!old) return null;
+      const rows = rowsOfFeed(fields, body, hash);
+      const patch = feedPatch(old, body, rows, { etag: feedETag('characters', fields, version, hash), hash });
+      if (patch.length * 2 > body.length) return null;
+      edgeCachePut(ctx, key, patch, INTERNAL_CACHE_CONTROL);
+      return patch;
+    });
+  } catch { return null; }
+}
+async function pruneFeedMarks(env) {
+  const cutoff = Date.now() - FEED_MARKS_DAYS * 86400000;
+  let cursor;
+  do {
+    const page = await env.ART.list({ prefix: FEED_MARKS_PREFIX, cursor, limit: 1000 });
+    const old = page.objects.filter(o => +new Date(o.uploaded) < cutoff).map(o => o.key);
+    if (old.length) await env.ART.delete(old);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
 }
 
 /* ---- small summaries of the character feed ----
@@ -11591,6 +11654,18 @@ const app = {
           status: 304,
           headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL }
         }));
+      }
+
+      // A browser that kept an older copy names it and gets what changed.
+      const since = table === 'characters' && fields !== 'full' && url.searchParams.get('since');
+      if (since) {
+        const still = await feedUnchanged(env, ctx, table, fields, version, since);
+        const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);
+        if (patch !== null) {
+          return withServerTiming(env, new Response(patch, {
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+          }));
+        }
       }
 
       // Isolate + edge cache, keyed on the content version so a bump misses
@@ -21225,6 +21300,9 @@ const app = {
       } catch (e) {
         console.error('[cron] password wrapping threw:', (e && e.message) || e);
       }
+
+      try { await pruneFeedMarks(env); }
+      catch (e) { console.error('[cron] feed marks prune threw:', (e && e.message) || e); }
 
       // Creator marks follow the names their owners publish under.
       try {
