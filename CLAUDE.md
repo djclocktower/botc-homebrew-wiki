@@ -5844,7 +5844,9 @@ Worker source, tests, archives, git metadata and docs are excluded.
 **`package.json` is there for one thing**: it pins the `wrangler` the deploy
 uses, so Cloudflare installs it in a few seconds instead of working out and
 downloading the newest one each time. `npm install -D wrangler@latest` moves it
-on. The site still has no dependencies; do not add one.
+on. The site still has no dependencies; do not add one. The build **links** the
+files of `assets/` into `.build` rather than copying them, so never edit one
+there: it is the original.
 
 **The hashed copies are minified; the plain ones never are.**
 `migration/minify.mjs` (no dependencies: the build uses nothing from npm)
