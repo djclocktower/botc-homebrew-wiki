@@ -1,6 +1,8 @@
 // Run before committing: node migration/build-assets.mjs
 // Wrangler runs --check: a deploy must include the archive of every hash it serves.
+// About a second after the first: it links assets/ and minifies only what changed.
 import { readdir, readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { linkSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { resolve, dirname } from 'node:path';
@@ -10,6 +12,9 @@ import { minifyCSS, minifyJS, significantJS } from './minify.mjs';
 
 const root = resolve(process.env.BOTC_BUILD_ROOT || fileURLToPath(new URL('../', import.meta.url)));
 const check = process.argv.includes('--check');
+// Cloudflare's own build (it sets WORKERS_CI) takes no shortcut: every file is
+// minified and checked again, and copied rather than linked.
+const deploying = !!(process.env.WORKERS_CI || process.env.CI);
 const read = p => readFile(resolve(root, p), 'utf8');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
 const archivePath = 'migration/asset-archive.json';
@@ -47,6 +52,22 @@ function minified(file, body) {
   return out;
 }
 
+// Which archived file each source came out as last time, so only what changed
+// is minified again. The key covers the minifier, this script and Node, and a
+// remembered name still has to match its archived bytes.
+const memoPath = resolve(root, '.build/minified.json');
+const here = fileURLToPath(new URL('.', import.meta.url));
+const memoSalt = process.version + (await readFile(here + 'minify.mjs', 'utf8')) + (await readFile(here + 'build-assets.mjs', 'utf8'));
+let memo = {};
+const remembered = {};
+if (!deploying) { try { memo = JSON.parse(await readFile(memoPath, 'utf8')) || {}; } catch { /* none yet */ } }
+function fromMemo(key) {
+  const [name, skips] = memo[key] || [];
+  if (!name || !archive[name]) return null;
+  const body = gunzipSync(Buffer.from(archive[name], 'base64')).toString();
+  return name.split('.').at(-2) === hash(body) ? { body, skips } : null;
+}
+
 const assets = {}, current = {};
 for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
   if (!/\.(js|css)$/.test(file)) continue;
@@ -55,10 +76,15 @@ for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
   if (file.endsWith('.css')) body = body.replace(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/g, (all, quote, url) =>
     /^(?:[a-z]+:|\/|#)/i.test(url) ? all : 'url(' + quote + '../' + url + quote + ')');
   const source = body;
-  body = minified(file, body);
+  const key = hash(memoSalt + '\0' + file + '\0' + source);
+  const known = fromMemo(key);
+  const already = skipped.length;
+  if (known) { body = known.body; skipped.push(...known.skips); }
+  else body = minified(file, body);
   bytesIn += Buffer.byteLength(source); bytesOut += Buffer.byteLength(body);
   const name = file.replace(/\.(js|css)$/, '.' + hash(body) + '.$1');
   assets[file] = 'immutable/' + name;
+  remembered[key] = [name, skipped.slice(already)];
   current[name] = body;
   if (archive[name]) {
     if (gunzipSync(Buffer.from(archive[name], 'base64')).toString() !== body) throw new Error('Immutable asset collision: ' + name);
@@ -116,7 +142,18 @@ const out = resolve(root, '.build/public');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 // Explicit public inputs; Worker source, tests and archives never get uploaded.
-await cp(resolve(root, 'assets'), resolve(out, 'assets'), { recursive: true });
+// Linked, not copied: assets/ is 285 MB, and reading it all off a cold disk was
+// most of the build.
+function linkTree(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const a = resolve(from, entry.name), b = resolve(to, entry.name);
+    if (entry.isDirectory()) { linkTree(a, b); continue; }
+    try { linkSync(a, b); } catch { copyFileSync(a, b); }
+  }
+}
+if (deploying) await cp(resolve(root, 'assets'), resolve(out, 'assets'), { recursive: true });
+else linkTree(resolve(root, 'assets'), resolve(out, 'assets'));
 // These three historical character addresses are still public redirect stubs.
 await cp(resolve(root, 'characters'), resolve(out, 'characters'), { recursive: true });
 await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
@@ -138,6 +175,7 @@ for (const file of await readdir(root)) {
   if (file === '_headers') output = replacePaths(body.toString());
   await writeFile(resolve(out, file), output);
 }
+if (!deploying) await writeFile(memoPath, JSON.stringify(remembered));
 for (const line of skipped) console.log('Shipped unminified: ' + line);
 console.log('Minified ' + Math.round(bytesIn / 1024) + ' KB of CSS/JS to ' + Math.round(bytesOut / 1024) + ' KB.');
 console.log('Built ' + Object.keys(assets).length + ' versioned assets; retained ' + Object.keys(archive).length + ' immutable files. Build ' + buildId);

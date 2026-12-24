@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,4 +97,38 @@ test('build minifies the immutable copies, ships unreadable files as written and
   kept[next['lazy.js'].slice('immutable/'.length)] = gzipSync('tampered').toString('base64');
   await write('migration/asset-archive.json', JSON.stringify(kept));
   assert.throws(() => build('--check'), /Immutable asset collision/);
+});
+
+test('a build remembers what it minified, never trusts a wrong memory, and Cloudflare\'s build ignores it', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'botc-build-')); t.after(() => rm(root, { recursive: true, force: true }));
+  for (const dir of ['assets/art', 'worker', 'migration', 'characters']) await mkdir(join(root, dir), { recursive: true });
+  const write = (path, data) => writeFile(join(root, path), data);
+  const read = path => readFile(join(root, path), 'utf8');
+  await write('assets/a.js', 'window.a = 1;');
+  await write('assets/b.js', 'window.b = 2;');
+  await write('assets/odd.js', 'if (a) {}\n/x/.test(b);\n');
+  await write('assets/art/x.png', 'PIXELS');
+  await write('worker/worker.js', 'export default {};');
+  await write('characters/old.html', 'x');
+  const script = fileURLToPath(new URL('../build-assets.mjs', import.meta.url));
+  const { CI, WORKERS_CI, ...env } = process.env;
+  const build = (more = {}, ...args) => execFileSync(process.execPath, [script, ...args], { env: { ...env, ...more, BOTC_BUILD_ROOT: root }, stdio: 'pipe' }).toString();
+  const links = async path => (await stat(join(root, '.build/public/assets/' + path))).nlink;
+  const first = build(), manifest = await read('worker/asset-manifest.js');
+  assert.equal(await links('art/x.png'), 2);
+  assert.equal(build(), first);   // the "Shipped unminified" lines too
+  assert.equal(await read('worker/asset-manifest.js'), manifest);
+  // The memory names files nobody has.
+  const memo = JSON.parse(await read('.build/minified.json')), keys = Object.keys(memo);
+  assert.equal(keys.length, 3);
+  await write('.build/minified.json', JSON.stringify(Object.fromEntries(keys.map(k => [k, ['gone.' + '0'.repeat(20) + '.js', []]]))));
+  build({}, '--check'); assert.equal(await read('worker/asset-manifest.js'), manifest);
+  await write('.build/minified.json', 'not json');
+  build({}, '--check');
+  // Deploying: no memory read or kept, and real copies.
+  await write('.build/minified.json', 'untouched');
+  assert.equal(build({ WORKERS_CI: '1' }, '--check'), first);
+  assert.equal(await read('.build/minified.json'), 'untouched');
+  assert.equal(await links('art/x.png'), 1);
+  assert.equal(await read('.build/public/assets/art/x.png'), 'PIXELS');
 });
