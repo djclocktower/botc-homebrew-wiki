@@ -74,7 +74,7 @@
      Null for anything that is not a content address. */
   var KINDS = {
     c: { re: /^\/c\/(?:[^/]+\/)?([^/]+)/, table: 'characters', fields: 'grid', keys: ['slug', 'name'],
-      pick: ['slug', 'page', 'name', 'art', 'team', 'creator'] },
+      pick: ['slug', 'page', 'name', 'art', 'team', 'creator', 'v'] },
     s: { re: /^\/s\/([^/]+)/, table: 'scripts', fields: 'browse', keys: ['slug', 'name'],
       pick: ['slug', 'name', 'logo', 'header', 'author'] },
     collection: { re: /^\/collection\/([^/]+)/, table: 'collections', fields: 'browse',

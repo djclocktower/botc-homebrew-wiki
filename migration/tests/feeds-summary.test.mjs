@@ -129,7 +129,7 @@ test('/api/did-you-mean answers with the four best published rows, matched like 
   const hits = await rows('/c/odyssey/sculpter');
   assert.equal(hits.length, 4);
   assert.equal(hits[0].slug, 'sculptor');
-  assert.deepEqual(Object.keys(hits[0]).sort(), ['art', 'creator', 'name', 'page', 'slug', 'team']);
+  assert.deepEqual(Object.keys(hits[0]).sort(), ['art', 'creator', 'name', 'page', 'slug', 'team', 'v']);
   // Same answer the page's old in-browser matcher gave over the whole feed.
   const grid = await (await f.request('/characters.json?fields=grid')).json();
   assert.deepEqual(hits.map(h => h.slug), DYM.best(grid, 'sculpter', ['slug', 'name']).map(c => c.slug));
