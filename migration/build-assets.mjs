@@ -6,8 +6,7 @@ import { gzipSync, gunzipSync, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-import { minifyCSS, minifyJS, significantJS } from './minify.mjs';
+import { minifyAll } from './minify-all.mjs';
 
 const root = resolve(process.env.BOTC_BUILD_ROOT || fileURLToPath(new URL('../', import.meta.url)));
 const check = process.argv.includes('--check');
@@ -21,43 +20,22 @@ try { archive = JSON.parse(await read(archivePath)); } catch (error) { if (error
 // assets/x.js copies stay byte-for-byte the source: /text-editor's scanner
 // (assets/text-scan.js) fetches those to list the site's wording, and they are
 // what a stale or missing manifest entry falls back to.
-// Files named here ship unminified whatever the minifier thinks.
-const NO_MINIFY = new Set([]);
 const skipped = [];
 let bytesIn = 0, bytesOut = 0;
-function minified(file, body) {
-  if (NO_MINIFY.has(file)) return body;
-  const skip = why => skipped.push(file + ' (' + why + ')');
-  if (file.endsWith('.css')) {
-    const out = minifyCSS(body, skip);
-    if (out == null) return body;
-    // Determinism is what lets --check compare against the committed archive.
-    if (minifyCSS(body) !== out) throw new Error('CSS minifier is not deterministic: ' + file);
-    return out;
-  }
-  // A file that is not a classic script (a module, say) is left alone.
-  try { new vm.Script(body, { filename: file }); } catch { skip('not a classic script'); return body; }
-  const out = minifyJS(body, skip);
-  if (out == null) return body;
-  if (minifyJS(body) !== out) throw new Error('JS minifier is not deterministic: ' + file);
-  // A minifier bug fails the build, never the site: the minified copy must be
-  // the same token stream and must still compile (what `node --check` does).
-  if (significantJS(out).join('\0') !== significantJS(body).join('\0')) throw new Error('Minified tokens differ: ' + file);
-  try { new vm.Script(out, { filename: 'immutable/' + file }); }
-  catch (error) { throw new Error('Minified copy does not compile: ' + file + ': ' + error.message); }
-  return out;
-}
-
-const assets = {}, current = {};
+const assets = {}, current = {}, sourcesOf = {};
 for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
   if (!/\.(js|css)$/.test(file)) continue;
   let body = await read('assets/' + file);
   // CSS moves one directory down; keep relative fonts/textures pointed at assets/.
   if (file.endsWith('.css')) body = body.replace(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/g, (all, quote, url) =>
     /^(?:[a-z]+:|\/|#)/i.test(url) ? all : 'url(' + quote + '../' + url + quote + ')');
-  const source = body;
-  body = minified(file, body);
-  bytesIn += Buffer.byteLength(source); bytesOut += Buffer.byteLength(body);
+  sourcesOf[file] = body;
+}
+const minified = await minifyAll(sourcesOf);
+for (const file of Object.keys(sourcesOf)) {
+  const { body, why } = minified[file];
+  if (why) skipped.push(file + ' (' + why + ')');
+  bytesIn += Buffer.byteLength(sourcesOf[file]); bytesOut += Buffer.byteLength(body);
   const name = file.replace(/\.(js|css)$/, '.' + hash(body) + '.$1');
   assets[file] = 'immutable/' + name;
   current[name] = body;
