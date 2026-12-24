@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import vm from 'node:vm';
 import { fixture } from './worker-fixture.mjs';
 import { homeData, featuredPick } from '../../worker/home-data.js';
@@ -647,4 +647,28 @@ test('a custom page background is a root-absolute URL, whatever stylesheet consu
   assert.doesNotMatch(script, /--pg-bgl:url\(&quot;\.\.\//);
   const collection = await (await f.request('/collection/demo')).text();
   assert.match(collection, /--pg-bgl:url\(&quot;\/assets\/collections\/demo-bg\.png&quot;\)/);
+});
+
+test('a picture made in a script is told to load lazily before it is given its address', async () => {
+  // The other way round, a picture the browser has met before starts loading
+  // at once: Fancy Scripts fetched every decoration (6 MB) on opening.
+  const root = new URL('../../', import.meta.url), files = [];
+  for (const f of await readdir(root)) if (f.endsWith('.html')) files.push(f);
+  for (const f of await readdir(new URL('assets/', root), { recursive: true })) {
+    if (f.endsWith('.js') && !/(^|\/)(vendor|minipaint|pyodide|immutable)\//.test(f)) files.push('assets/' + f);
+  }
+  let lazy = 0;
+  const wrong = [];
+  for (const f of files) {
+    const src = await read(f);
+    for (const m of src.matchAll(/([\w$]+)\s*\.\s*(?:loading\s*=\s*|setAttribute\(\s*['"]loading['"]\s*,\s*)['"]lazy['"]/g)) {
+      lazy++;
+      const name = '\\b' + m[1].replace(/\$/g, '\\$&');
+      // from where this picture was made up to here
+      const since = src.slice(Math.max(0, m.index - 600), m.index).split(new RegExp(name + '\\s*=(?!=)')).pop();
+      if (new RegExp(name + '\\s*\\.\\s*src\\s*=(?!=)').test(since)) wrong.push(f + ': ' + m[1]);
+    }
+  }
+  assert.ok(lazy >= 2);
+  assert.deepEqual(wrong, []);
 });

@@ -432,6 +432,55 @@ const tests = {
     return t;
   },
 
+  async 'the decorations are fetched when they are opened, and again if that failed'() {
+    for (const phone of [false, true]) {
+      const t = await open({ phone });
+      const asked = [];
+      const thumb = /(first|other)night/; // the App view's small ones, near enough to load at once
+      t.page.on('request', (r) => { const u = r.url(); if (u.includes('/decor/') && !thumb.test(u)) asked.push(u); });
+      await t.go(); // a second look, with the listener on from the start
+      await t.page.waitForTimeout(700);
+      assert.deepEqual(asked, [], 'nothing is fetched for a closed gallery');
+      // the connection drops as the gallery opens
+      let down = true;
+      await t.ctx.route('**/decor/**', (r) => (down ? r.abort() : r.continue()));
+      if (phone) { await t.page.tap('#sbx-open'); await t.page.waitForTimeout(300); }
+      await t.page.getByRole('button', { name: '+ Decoration' }).click();
+      const loaded = () => t.page.evaluate(() => [...document.querySelectorAll('#fs-elements-box .fs-art img')]
+        .filter((i) => i.naturalWidth && !/(first|other)night/.test(i.src)).length);
+      await t.until(() => asked.length > 3, 'opening the gallery asks for its pictures');
+      assert.equal(await loaded(), 0);
+      down = false;
+      await t.until(loaded, 'the pictures come back on their own');
+      // the last one loads once it is scrolled to
+      const last = t.page.locator('#fs-elements-box .fs-art img').last();
+      await last.scrollIntoViewIfNeeded();
+      await t.until(() => last.evaluate((i) => i.complete && i.naturalWidth > 0), 'the last picture');
+      assert.deepEqual(t.errors, []);
+      if (phone) return t;
+      await t.ctx.close();
+    }
+  },
+
+  async 'an export waits for a decoration nobody has looked at'() {
+    const t = await open();
+    const src = 'assets/fancyscripts/decor/website/clocktower.png';
+    await t.ctx.route('**/clocktower.png', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+    const d = design('Tower', { custom: [{ id: 'k', type: 'image', page: 'front:0', src, name: 'tower', x: 50, y: 50, w: 40 }] });
+    await t.page.evaluate(() => {
+      const look = async (node) => {
+        window.drawn = [...node.querySelectorAll('img')].filter((i) => i.src.includes('clocktower')).map((i) => i.complete && i.naturalWidth > 0);
+        return 'data:image/jpeg;base64,/9j/';
+      };
+      window.htmlToImage = { toJpeg: look, toPng: look };
+    });
+    await t.loadFile(d);
+    await t.until(async () => (await t.opts()).custom.length === 1, 'the design loads');
+    await Promise.all([t.page.waitForEvent('download'), t.page.click('#fs-export-share')]);
+    assert.deepEqual(await t.page.evaluate(() => window.drawn), [true]);
+    return t;
+  },
+
   async 'on a phone every page tab is in view over the settings'() {
     const t = await open({ phone: true });
     await t.page.evaluate(() => FancyScripts.patch({ night: { first: true, other: true, combined: false } }));
