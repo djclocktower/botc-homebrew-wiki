@@ -2,9 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import vm from 'node:vm';
 const root = process.env.BOTC_TEST_ROOT || fileURLToPath(new URL('../../', import.meta.url));
 const read = path => readFile(resolve(root, path), 'utf8');
-let instance = 0;
 // worker/argon2.js imports its WebAssembly the way Cloudflare does (a `.wasm`
 // import IS a WebAssembly.Module there); Node has no such rule, so those two
 // imports are rewritten into compiled modules and the file is loaded from a
@@ -40,17 +40,33 @@ function d1Like(refused) {
   };
 }
 
-export async function fixture() {
+// The Worker, compiled once per process as a function of its imports. Each
+// fixture calls it, so module state is fresh every time while V8 keeps the
+// compiled code: importing this 1.2 MB file anew for every fixture was most of
+// the suite's running time. Its imports are one per line and `export default`
+// is its only export; anything else is refused rather than half rewritten.
+let compiled = null;
+async function compileWorker() {
   const argon2Url = await argon2ModuleUrl();
-  // Appending test-only exports avoids changing the production module API.
-  const source = (await read('worker/worker.js')).replace(
-    /from (['"])(\.\.?\/[^'"]+)\1/g,
-    (_, quote, path) => 'from ' + JSON.stringify(path === './argon2.js' ? argon2Url : pathToFileURL(resolve(root, 'worker', path)).href)
-  ).replace(
-    // Lazily loaded modules (import('./bloodstar.js')) resolve the same way.
-    /\bimport\((['"])(\.\.?\/[^'"]+)\1\)/g,
-    (_, quote, path) => 'import(' + JSON.stringify(pathToFileURL(resolve(root, 'worker', path)).href) + ')'
-  ) + `\n// isolate ${instance++}\nexport const hooks = {
+  const href = path => path === './argon2.js' ? argon2Url : pathToFileURL(resolve(root, 'worker', path)).href;
+  const names = [], values = [], urls = [];
+  let source = (await read('worker/worker.js')).replace(
+    /^import (?:([\w$]+)(?:, )?)?(?:\{([^}\n]*)\})? from (['"])([^'"\n]+)\3;.*$/gm,
+    (_, whole, parts, quote, path) => {
+      const at = urls.push(href(path)) - 1;
+      if (whole) { names.push(whole); values.push([at, 'default']); }
+      for (const part of (parts || '').split(',').map(x => x.trim()).filter(Boolean)) {
+        const [from, to = from] = part.split(/\s+as\s+/);
+        names.push(to); values.push([at, from]);
+      }
+      return '';   // the line stays, so a stack trace has worker.js's own numbers
+    }
+  ).replace(/\bimport\((['"])(\.\.?\/[^'"]+)\1\)/g, (_, quote, path) => 'import(' + JSON.stringify(href(path)) + ')')
+    .replace(/^export default /m, 'const workerDefault = ');
+  const left = source.match(/^(?:import|export)\b(?!\().*$/m);
+  if (left) throw new Error('worker-fixture.mjs cannot load this line of worker.js: ' + left[0]);
+  // Handing these out from inside avoids changing the production module API.
+  source = "'use strict';" + source + `\nreturn { default: workerDefault, hooks: {
     contentVersion, bumpContentVersion, cachedFeedBody, renderCharacterPage,
     applyCollectionAppearsIn, charsBySlug, ensurePagesTable, uploadSlotDenied,
     serveMedia, serveThumb, serveR2Image, ssrRoute, logActivity, app,
@@ -58,8 +74,21 @@ export async function fixture() {
     pendingReads: typeof shareRead === 'function' ? { version: _contentVersionPending, schema: _schemaPending, collections: _pubCollPending } : null,
     hashPassword, verifyPassword, wrapLegacyPasswords, runBackup, readBackupTable,
     appearsInHref: typeof appearsInHref === 'function' ? appearsInHref : null
-  };\n//# sourceURL=botc-worker-test-${instance}.mjs`;
-  const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  } };`;
+  const modules = await Promise.all(urls.map(url => import(url)));
+  const run = vm.compileFunction(source, names, {
+    filename: resolve(root, 'worker/worker.js'),
+    importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
+  });
+  const args = values.map(([at, name]) => {
+    if (!(name in modules[at])) throw new Error('worker.js imports ' + name + ', which ' + urls[at].slice(0, 200) + ' does not export');
+    return modules[at][name];
+  });
+  return () => run(...args);
+}
+
+export async function fixture() {
+  const worker = (await (compiled ??= compileWorker()))();
   const db = new DatabaseSync(':memory:');
   db.exec(await read('migration/schema.sql'));
   db.exec("ALTER TABLE characters ADD COLUMN url_slug TEXT; INSERT OR REPLACE INTO settings(key,value) VALUES('content_version','7')");
