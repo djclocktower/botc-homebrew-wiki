@@ -1475,6 +1475,8 @@ messages.html         Direct messages (/messages): conversation list + thread UI
                       link (no standalone Messages tab — owner's preference).
 character.html         Legacy ?c=slug redirect → /c/{slug} (keep; old links)
 characters/*.html      3 legacy redirect stubs → /c/{slug} (keep; old links)
+migration/shoot.mjs    The wiki on this machine and pictures of it, for checking
+                       a change. See "Verifying changes".
 migration/theme-vars.mjs  The colour table: rewrites bare colours to variables
                        and regenerates the light and dark tables in styles.css.
                        Run after adding CSS with a colour. See "Dark mode".
@@ -6328,15 +6330,14 @@ keeps `content-visibility: auto`.
 - Two more drive the pages in Chromium on made-up data, under half a minute
   each: `fancyscripts-browser-test.mjs` and `tools-browser-test.mjs` (Script
   Builder, Token Tool, Icon Forge), run with `NODE_PATH=$(npm root -g)`.
-- The static pages can be driven headlessly without the Worker:
-  `python3 -m http.server 8765` in the repo root serves them (`.html` has to
-  be spelled out — there is no clean-URL rewrite — and `?fields=` on
-  `characters.json` is ignored, so both feeds are the stale seed), and the
-  sandbox's Chromium runs under Playwright
-  (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`). Routes to `/api/*` have
-  to be stubbed; official icons come from release.botc.app and can be
-  aborted. That is how the builder and Fancy Scripts were verified on a
-  desktop and a 390px phone viewport.
+- **To look at pages, use `node migration/shoot.mjs`**, never a rig of your
+  own. It serves the working copy through the real Worker on made-up data
+  (the seed JSON; signed out, `--as member` or `--as admin`), opens pages in
+  parallel at phone and desktop size, and writes PNGs plus one `sheet.png` to
+  look at. All 42 pages take about 15 seconds. `--run file.mjs` drives a page
+  (click, type, save), `--serve 8765` is just the server. Its header has the
+  options. In a `--run` script wait with `page.settled()` or
+  `waitForSelector`, not `networkidle` or a long fixed wait.
 - `node migration/qr-selftest.js` checks `assets/qr.js` end to end: it
   decodes the encoder's own output with a decoder written from the standard
   (format bits, mask, zig-zag, Reed-Solomon syndromes), so a bad table or a
