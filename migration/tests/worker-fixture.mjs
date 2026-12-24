@@ -1,10 +1,36 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { enableCompileCache } from 'node:module';
+import { tmpdir } from 'node:os';
+import { setFlagsFromString } from 'node:v8';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 const root = process.env.BOTC_TEST_ROOT || fileURLToPath(new URL('../../', import.meta.url));
 const read = path => readFile(resolve(root, path), 'utf8');
 let instance = 0;
+// The rewritten modules are written to a temp file and imported from there. A
+// data: URL works too, but Node parses the whole URL again at every step of the
+// load, and at 1.5 MB that was most of the suite's time. The name is the
+// content's hash, so test files running at once share a file and an edit to the
+// Worker can never pick up an old one; the rename means nobody reads half of it.
+const dir = join(tmpdir(), 'botc-test-modules');
+// V8 compiles a function when it is first called, and the cache only keeps what
+// was compiled on loading, so every fixture used to compile the Worker's huge
+// router again. Compiling it all up front puts it in the cache, which test
+// files and later runs share. Neither changes what the code does.
+setFlagsFromString('--no-lazy');
+enableCompileCache(join(dir, 'v8'));
+async function moduleFile(source) {
+  const path = join(dir, createHash('sha256').update(source).digest('hex').slice(0, 20) + '.mjs');
+  if (await readFile(path, 'utf8').catch(() => null) !== source) {
+    await mkdir(dir, { recursive: true });
+    const part = path + '.' + randomUUID();
+    await writeFile(part, source);
+    await rename(part, path);
+  }
+  return pathToFileURL(path).href;
+}
 // worker/argon2.js imports its WebAssembly the way Cloudflare does (a `.wasm`
 // import IS a WebAssembly.Module there); Node has no such rule, so those two
 // imports are rewritten into compiled modules and the file is loaded from a
@@ -16,7 +42,7 @@ async function argon2ModuleUrl() {
       (_, name, quote, path) => `const ${name} = new WebAssembly.Module(readFileSync(${JSON.stringify(resolve(dir, path))}));`)
     .replace(/from (['"])(\.\.?\/[^'"]+)\1/g,
       (_, quote, path) => 'from ' + JSON.stringify(pathToFileURL(resolve(dir, path)).href));
-  return 'data:text/javascript;base64,' + Buffer.from(src).toString('base64');
+  return moduleFile(src);
 }
 
 // Two limits D1 has and node:sqlite does not: 100 bound values in one
@@ -40,7 +66,9 @@ function d1Like(refused) {
   };
 }
 
-export async function fixture() {
+// The same for every fixture in a test file, so it is worked out once.
+let workerFile = null;
+async function workerModuleUrl() {
   const argon2Url = await argon2ModuleUrl();
   // Appending test-only exports avoids changing the production module API.
   const source = (await read('worker/worker.js')).replace(
@@ -50,7 +78,7 @@ export async function fixture() {
     // Lazily loaded modules (import('./bloodstar.js')) resolve the same way.
     /\bimport\((['"])(\.\.?\/[^'"]+)\1\)/g,
     (_, quote, path) => 'import(' + JSON.stringify(pathToFileURL(resolve(root, 'worker', path)).href) + ')'
-  ) + `\n// isolate ${instance++}\nexport const hooks = {
+  ) + `\nexport const hooks = {
     contentVersion, bumpContentVersion, cachedFeedBody, renderCharacterPage,
     applyCollectionAppearsIn, charsBySlug, ensurePagesTable, uploadSlotDenied,
     serveMedia, serveThumb, serveR2Image, ssrRoute, logActivity, app,
@@ -58,8 +86,13 @@ export async function fixture() {
     pendingReads: typeof shareRead === 'function' ? { version: _contentVersionPending, schema: _schemaPending, collections: _pubCollPending } : null,
     hashPassword, verifyPassword, wrapLegacyPasswords, runBackup, readBackupTable,
     appearsInHref: typeof appearsInHref === 'function' ? appearsInHref : null
-  };\n//# sourceURL=botc-worker-test-${instance}.mjs`;
-  const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  };\n`;
+  return moduleFile(source);
+}
+
+export async function fixture() {
+  // The query makes each fixture a fresh module instance: its own isolate.
+  const worker = await import(await (workerFile ||= workerModuleUrl()) + '?isolate=' + instance++);
   const db = new DatabaseSync(':memory:');
   db.exec(await read('migration/schema.sql'));
   db.exec("ALTER TABLE characters ADD COLUMN url_slug TEXT; INSERT OR REPLACE INTO settings(key,value) VALUES('content_version','7')");
