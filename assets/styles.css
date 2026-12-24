@@ -2143,6 +2143,18 @@ mark.sr-hl { background: var(--bg-cba046-a30); color: inherit; padding: 0; borde
 @media (prefers-reduced-motion: reduce) {
   .tog-pop .tog-ico { animation: none; }
 }
+/* Admins only: "Send to Drafts" at the foot of the info card (page-viewer.js). */
+.admin-draft > [hidden] { display: none; }
+.admin-draft form { margin-top: 14px; }
+.admin-draft label { display: block; margin-bottom: 6px; font-family: 'Roboto', sans-serif; font-size: .85rem; }
+.admin-draft textarea {
+  display: block; width: 100%; box-sizing: border-box; padding: 8px 10px; resize: vertical;
+  font: 400 1rem/1.4 'Roboto', sans-serif; color: var(--ink); background: var(--parch);
+  border: 2px solid var(--parch-frame); border-radius: 0;
+}
+.admin-draft-row { display: flex; gap: 10px; }
+.admin-draft-msg { margin: 10px 0 0; text-align: center; font-family: 'Roboto', sans-serif; font-size: .9rem; }
+.admin-draft-msg:empty { display: none; }
 /* Under a script's or collection's title, next to the owner-controls slot. */
 .page-fav-bar { text-align: center; margin: 0 0 22px; }
 .page-fav-btn {

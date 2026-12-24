@@ -381,3 +381,21 @@ test('draft-collection: a set and its characters go down with one note, and come
   assert.equal(d.characters, 3);
   assert.equal(d.held, 0);
 });
+
+test('an admin sends a character to drafts by the identity its page carries; a member cannot', async t => {
+  const f = await fixture(); t.after(() => f.finish()); await seed(f);
+  f.insert('characters', 'warden', { ...complete, slug: 'warden', name: 'Warden' });
+  f.db.prepare("UPDATE characters SET owner_id=2, url_slug='set/warden' WHERE slug='warden'").run();
+  const html = await (await f.request('/c/set/warden')).text();
+  assert.match(html, /window\.PAGE_SLUG = "warden"/);
+  assert.match(html, /page-viewer/);
+  assert.doesNotMatch(html, /Send to Drafts/);
+  const body = { type: 'character', slug: 'warden', reason: 'The art is not yours.' };
+  assert.equal((await f.request('/api/admin/draft-page', post('member', body))).status, 403);
+  assert.equal((await f.request('/c/set/warden')).status, 200);
+  const sent = await json(await f.request('/api/admin/draft-page', post('admin', body)));
+  assert.equal(sent.ok, true); assert.equal(sent.notified, true);
+  await Promise.all(f.background);
+  assert.equal((await f.request('/c/set/warden')).status, 404);
+  assert.match(await (await f.request('/c/set/warden', as('member'))).text(), /The art is not yours\./);
+});

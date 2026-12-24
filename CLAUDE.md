@@ -307,7 +307,8 @@ assets/
                        `.whenNeeded()` decides when a server-drawn page
                        fetches its list. Shared with /search.
   reading-lazy.js      Comments on approach, click or comment-anchor navigation.
-  page-viewer.js       Private editing controls for cached published pages.
+  page-viewer.js       Private editing controls for cached published pages, and
+                       an admin's "Send to Drafts" on a character page.
   site.js              Shared topbar behavior: search preview, mobile nav,
                        script-count badge, Tools + Create + Account link injection.
                        Every page with a topbar loads this — never inline-copy it.
@@ -5282,6 +5283,12 @@ This is the same act with the reason attached.
   neither needs an audience check of its own.
 - **A reason is required** (5 characters); without one this is just
   `/api/publish` with extra steps.
+- **A character's own page has it too**: "Send to Drafts" at the foot of the
+  info card, opened from there, from "To Drafts" beside Edit in the top bar
+  or from the hamburger menu. Admins only, drawn by `page-viewer.js` (published HTML is shared,
+  so it is never in the markup). It says the page is now a draft in place
+  rather than reloading: another isolate can serve the old copy for five
+  seconds.
 - **Deliberately one page at a time, and deliberately not a bulk action**: one
   reason typed once and applied to fifty pages is not a reason.
 - The response says whether anybody was actually notified — half the wiki has
