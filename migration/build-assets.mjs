@@ -1,8 +1,9 @@
 // Run before committing: node migration/build-assets.mjs
 // Wrangler runs --check: a deploy must include the archive of every hash it serves.
-import { readdir, readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, rm, link, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync, gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -115,15 +116,28 @@ if (check) {
 const out = resolve(root, '.build/public');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-// Explicit public inputs; Worker source, tests and archives never get uploaded.
-await cp(resolve(root, 'assets'), resolve(out, 'assets'), { recursive: true });
-// These three historical character addresses are still public redirect stubs.
-await cp(resolve(root, 'characters'), resolve(out, 'characters'), { recursive: true });
-await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
-for (const [name, compressed] of Object.entries(archive)) {
-  if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
-  await writeFile(resolve(out, 'assets/immutable', name), gunzipSync(Buffer.from(compressed, 'base64')));
+// The public tree is ~300 MB of files nothing here changes, so they are
+// hardlinked rather than copied. NEVER write to one of them under .build: it is
+// the same file as the source. (Everything written below is a new file.)
+async function linkTree(from, to) {
+  await mkdir(to, { recursive: true });
+  await Promise.all((await readdir(from, { withFileTypes: true })).map(async entry => {
+    const source = resolve(from, entry.name), target = resolve(to, entry.name);
+    if (entry.isDirectory()) return linkTree(source, target);
+    // Another disk, or a filesystem with no hardlinks: copy as before.
+    try { await link(source, target); } catch { await copyFile(source, target); }
+  }));
 }
+// Explicit public inputs; Worker source, tests and archives never get uploaded.
+await linkTree(resolve(root, 'assets'), resolve(out, 'assets'));
+// These three historical character addresses are still public redirect stubs.
+await linkTree(resolve(root, 'characters'), resolve(out, 'characters'));
+await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
+const unzip = promisify(gunzip);
+await Promise.all(Object.entries(archive).map(async ([name, compressed]) => {
+  if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
+  await writeFile(resolve(out, 'assets/immutable', name), await unzip(Buffer.from(compressed, 'base64')));
+}));
 function replacePaths(text) {
   return text.replace(/assets\/([a-z0-9._-]+\.(?:js|css))\b/gi, (all, file) => assets[file] ? 'assets/' + assets[file] : all);
 }
