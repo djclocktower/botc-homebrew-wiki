@@ -18,7 +18,7 @@
     return n;
   }
   function picture(src, size) {
-    var i = el('img'); i.alt = ''; i.src = src; i.width = i.height = size; i.loading = 'lazy'; i.decoding = 'async';
+    var i = el('img'); i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; i.width = i.height = size; i.src = src;
     return i;
   }
   function button(text, alt, fn) {

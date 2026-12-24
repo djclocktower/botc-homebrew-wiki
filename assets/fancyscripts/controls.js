@@ -109,6 +109,23 @@ export function makeToggle(parent, label, b, extra) {
   return binding;
 }
 
+/* A picture in a choice grid, fetched when its grid is opened. `loading` goes
+   before `src`: a panel is rebuilt as the page opens, and for a picture the
+   browser has met before, `src` starts the fetch on the spot (all 47
+   decorations, 6 MB). One that failed is asked for again, 3 seconds later and
+   then up to a minute apart; in a closed grid the retry waits for it to open. */
+export function artThumb(src) {
+  const im = document.createElement('img');
+  im.loading = 'lazy'; im.decoding = 'async'; im.alt = '';
+  let wait = 3000;
+  im.addEventListener('error', () => {
+    setTimeout(() => { if (im.isConnected) im.src = src; }, wait);
+    wait = Math.min(wait * 2, 60000);
+  });
+  im.src = src;
+  return im;
+}
+
 /* a row of pictures to pick an element's art from (ART_CHOICES): the
    built-in art, the official decorations in decor/, and for the garland
    none at all. A skull is resized as it is picked so it comes in a little
@@ -131,8 +148,7 @@ export function makeArtPicker(parent, label, key) {
     btn.title = c.label;
     const thumb = c.src === NO_ART ? '' : c.src || (key.startsWith('night') ? '' : STOCK_THUMB[key === 'appGarland' ? 'garland' : key]);
     if (thumb) {
-      const im = document.createElement('img');
-      im.src = thumb; im.alt = ''; im.loading = 'lazy'; im.decoding = 'async';
+      const im = artThumb(thumb);
       if (key === 'garland' || key === 'appGarland' || key === 'colGarland') im.className = 'fs-art-crop';
       btn.append(im);
     }
