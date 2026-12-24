@@ -69,6 +69,16 @@ export function iconImg(src, style, alt) {
   return n;
 }
 
+/* The names of every real CSS property, for a capture: the browser's own list
+   without the --variables, which are inherited by every element and are
+   already worked into the real properties' computed values. Read off the
+   browser, never kept by hand, so a renderer may use any property it likes.
+   undefined (the library's own full list) if the browser lists none. */
+export function realProperties(style = getComputedStyle(document.documentElement)) {
+  const names = Array.from(style).filter((name) => !name.startsWith('--'));
+  return names.length ? names : undefined;
+}
+
 /* logos and title images that failed to load (a dead _meta.logo URL): the
    pages draw the script's name instead, and an export says so */
 export const failedArt = new Set();

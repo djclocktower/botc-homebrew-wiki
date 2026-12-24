@@ -10,7 +10,7 @@ import { requestRender, seedBackColor, computeLayouts, renderPageNode, fitPage, 
 import { ribbonReady } from './sheet.js';
 import { nightRibbonColor } from './night.js';
 import { backCanvas, backReady } from './back.js';
-import { clamp, hexToRgb, failedArt, fontsChanged, warmFonts } from './util.js';
+import { clamp, hexToRgb, failedArt, fontsChanged, warmFonts, realProperties } from './util.js';
 import { findSticker } from './panels.js';
 
 /* ── export ── */
@@ -116,7 +116,12 @@ function printScale() {
    it embeds under its URL WITH THE QUERY STRIPPED, and every off-site image
    here is the same proxy address with a different ?url= — so without it the
    first off-site picture fetched was reused for every other one, and a
-   script's logo printed as one of its characters' icons. */
+   script's logo printed as one of its characters' icons.
+   It also copies every computed property onto every node, one at a time, and
+   two thirds of those are the wiki's --colour variables (realProperties()). */
+function captureOpts(more) {
+  return { cacheBust: false, includeQueryParams: true, includeStyleProperties: realProperties(), ...more };
+}
 async function captureNode(node, kind) {
   await loadScriptOnce('assets/fancyscripts/vendor/html-to-image.min.js', () => window.htmlToImage);
   await document.fonts.ready;
@@ -124,12 +129,12 @@ async function captureNode(node, kind) {
   const x = options.exportOpts;
   const q = clamp(Number(x.jpegQuality) || 0.92, 0.5, 1);
   if (kind === 'jpeg') {
-    return window.htmlToImage.toJpeg(node, { pixelRatio: printScale(), cacheBust: false, includeQueryParams: true, quality: q });
+    return window.htmlToImage.toJpeg(node, captureOpts({ pixelRatio: printScale(), quality: q }));
   }
   if (kind === 'share') {
-    return window.htmlToImage.toJpeg(node, { pixelRatio: x.shareScale || 1.5, cacheBust: false, includeQueryParams: true, quality: Math.min(q, 0.9) });
+    return window.htmlToImage.toJpeg(node, captureOpts({ pixelRatio: x.shareScale || 1.5, quality: Math.min(q, 0.9) }));
   }
-  return window.htmlToImage.toPng(node, { pixelRatio: printScale(), cacheBust: false, includeQueryParams: true });
+  return window.htmlToImage.toPng(node, captureOpts({ pixelRatio: printScale() }));
 }
 
 /* Exports render every page OFFSCREEN in a laid-out but invisible holder —
@@ -227,9 +232,7 @@ export async function snapshotPages() {
   skipped.clear();
   const out = [];
   for (const p of pages.filter((x) => x.kind !== 'back').slice(0, 6)) {
-    const c = await withPageNode(p, (n) => window.htmlToImage.toCanvas(n, {
-      pixelRatio: SNAP_W / SHEET_W, cacheBust: false, includeQueryParams: true,
-    }));
+    const c = await withPageNode(p, (n) => window.htmlToImage.toCanvas(n, captureOpts({ pixelRatio: SNAP_W / SHEET_W })));
     out.push({ kind: p.kind, label: p.label, data: encoded(c, 0.86), thumb: encoded(shrunk(c, SNAP_THUMB_W), 0.82) });
   }
   return { images: out, skipped: [...skipped] };
@@ -288,7 +291,7 @@ export function copyImage() {
   // while the browser waits on it
   const bytes = (async () => {
     await loadScriptOnce('assets/fancyscripts/vendor/html-to-image.min.js', () => window.htmlToImage);
-    const url = await withPageNode(p, (n) => window.htmlToImage.toPng(n, { pixelRatio: options.exportOpts.shareScale || 1.5, cacheBust: false, includeQueryParams: true }));
+    const url = await withPageNode(p, (n) => window.htmlToImage.toPng(n, captureOpts({ pixelRatio: options.exportOpts.shareScale || 1.5 })));
     return dataUrlToBlob(url);
   })();
   let item;
@@ -389,7 +392,7 @@ async function flattenClippedText(node) {
     const vis = others.map((c) => c.style.visibility);
     others.forEach((c) => { c.style.visibility = 'hidden'; });
     try {
-      const url = await window.htmlToImage.toPng(wrap, { pixelRatio: printScale(), cacheBust: false, includeQueryParams: true });
+      const url = await window.htmlToImage.toPng(wrap, captureOpts({ pixelRatio: printScale() }));
       const im = document.createElement('img');
       im.src = url;
       im.alt = '';
