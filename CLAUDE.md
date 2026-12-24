@@ -6307,7 +6307,7 @@ keeps `content-visibility: auto`.
 
 - `node --check` every `.js` file you touch, and extract+check inline
   `<script>` blocks after editing HTML.
-- `node --test migration/tests/*.test.mjs` (Node 22.13+ or 24)
+- `node --test --test-concurrency=4 migration/tests/*.test.mjs` (Node 22.13+ or 24)
   checks real Worker routes with SQLite, scoped caching, draft/owner boundaries,
   responsive image replacement/permissions, viewport loading, comment retries,
   search races, export fields and immutable-build retention. It needs no service
