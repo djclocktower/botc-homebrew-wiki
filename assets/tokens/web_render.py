@@ -96,6 +96,7 @@ def _fit_into(img, ref):
     return img.resize((max(1, int(img.width*s)), max(1, int(img.height*s))), Image.LANCZOS)
 
 def set_asset(kind, path):
+    _kept.clear()
     img = Image.open(path).convert('RGBA')
     if kind == 'token_bg':
         _ASSET_ORIG.setdefault('token_bg', deco.BARE)
@@ -119,6 +120,7 @@ def set_asset(kind, path):
     return json.dumps({'ok': True})
 
 def clear_asset(kind):
+    _kept.clear()
     if kind == 'leaves':
         deco.CUSTOM_TOP = None
     elif kind == 'token_bg' and 'token_bg' in _ASSET_ORIG:
@@ -133,29 +135,98 @@ def clear_asset(kind):
         deco.L_OTHER = _ASSET_ORIG['on_leaf']
     return json.dumps({'ok': True})
 
-def render_character_token(entry, art_path, char_margin=1.05, adj=None):
-    a = _adj(adj)
+# ----------------------------------------------------------------------------
+# WHAT DID NOT CHANGE IS NOT DRAWN AGAIN
+# ----------------------------------------------------------------------------
+# Moving one slider changes one layer of a token. The last of each layer is
+# kept, one per kind and no more, beside everything it was drawn from; when
+# any of that differs it is drawn afresh. An icon is compared by its bytes, so
+# a new file under the same name is seen. Custom art and the browser's letters
+# are not in the keys: setting either empties the lot (set_asset, clear_asset,
+# add_glyphs). A kept picture must never be drawn on: copy it first.
+_kept = {}
+KEEP_ART_PX = 2000000                # a bigger icon is used and let go
+
+def _keep(kind, key, make):
+    if kind not in _kept or _kept[kind][0] != key:
+        _kept.pop(kind, None)        # let the old one go before making the new
+        _kept[kind] = (key, make())
+    return _kept[kind][1]
+
+def _trimmed(img):
+    """(the part with anything on it, where it goes), or None for a blank layer."""
+    box = img.getchannel('A').getbbox()
+    return (img.crop(box), box[:2]) if box else None
+
+def _noting(draw):
+    """(what draw() made, the letters it could not draw): a layer used again
+    has to report them again."""
+    before = set(glyphs.bad)
+    glyphs.bad.clear()
+    out = draw()
+    bad = set(glyphs.bad)
+    glyphs.bad.update(before)
+    return out, bad
+
+def _name_layer(name, a):
+    def make():
+        img, bad = _noting(lambda: gen.render_name(
+            name, float(a['name_size']), int(a['name_dy']), int(a['name_dx']),
+            float(a['name_arc']), float(a['name_kern']), a['name_gaps']))
+        return _trimmed(img), np.array(img)[:, :, 3] > 40, bad
+    layer, mask, bad = _keep('name', _name_key(name, a), make)
+    glyphs.bad.update(bad)
+    return layer, mask
+
+def _name_key(name, a):
+    return name, [a[k] for k in ADJ_DEFAULTS if k.startswith('name_')]
+
+def _ability_layer(text, a):
+    def make():
+        img, bad = _noting(lambda: gen.render_ability(text, float(a['abil_size']), int(a['abil_dy'])))
+        return _trimmed(img), bad, gen.fits
+    layer, bad, gen.fits = _keep('ability', (text, [a[k] for k in ADJ_DEFAULTS if k.startswith('abil_')]), make)
+    glyphs.bad.update(bad)
+    return layer
+
+def _frame_layer(entry, a, name_mask, char_margin):
+    """The background with its leaves and flower, at the size it is printed."""
     fn = float(entry.get('firstNight', 0) or 0) > 0
     on = float(entry.get('otherNight', 0) or 0) > 0
-    nl = gen.render_name(entry['name'], float(a['name_size']), int(a['name_dy']),
-                         int(a['name_dx']), float(a['name_arc']),
-                         float(a['name_kern']), a['name_gaps'])
-    nm = np.array(nl)[:, :, 3] > 40
-    frame = deco.frame_for(first_night=fn, other_night=on,
-                           setup=bool(entry.get('setup')),
-                           reminders=len(entry.get('reminders', []) or []),
-                           name=entry['name'], adj=a, name_mask=nm)
-    content = Image.new('RGBA', frame.size, (0, 0, 0, 0))
-    gen.place_art(content, art_path, nm,
+    setup = bool(entry.get('setup'))
+    n = len(entry.get('reminders', []) or [])
+    # every adjustment but the ones that only move what is drawn on top
+    adj = [a[k] for k in ADJ_DEFAULTS if not k.startswith(('icon_', 'name_', 'abil_', 'rem_'))]
+    flower = setup if a['flower'] == 'auto' else a['flower'] == 'on'
+    name = _name_key(entry['name'], a) if flower else None      # the flower dodges a long name
+    def make():
+        frame = deco.frame_for(first_night=fn, other_night=on, setup=setup, reminders=n,
+                               name=entry['name'], adj=a, name_mask=name_mask)
+        return frame.size, frame.resize((round(frame.width * char_margin), round(frame.height * char_margin)), Image.LANCZOS)
+    return _keep('frame', (fn, on, setup, n, adj, name, char_margin), make)
+
+def _icon(path):
+    with open(path, 'rb') as f:
+        raw = f.read()
+    img = _keep('icon', raw, lambda: gen.autocrop(Image.open(io.BytesIO(raw)).convert('RGBA')))
+    if img.width * img.height > KEEP_ART_PX:
+        del _kept['icon']
+    return img
+
+def render_character_token(entry, art_path, char_margin=1.05, adj=None):
+    a = _adj(adj)
+    name, nm = _name_layer(entry['name'], a)
+    size, base = _frame_layer(entry, a, nm, char_margin)
+    content = Image.new('RGBA', size, (0, 0, 0, 0))
+    gen.place_art(content, _icon(art_path), nm,
                   int(a['icon_dx']), int(a['icon_dy']), float(a['icon_scale']),
                   float(a['icon_rot']))
-    content.alpha_composite(gen.render_ability(entry['ability'],
-                                               float(a['abil_size']), int(a['abil_dy'])))
-    content.alpha_composite(nl)
+    for layer in (_ability_layer(entry['ability'], a), name):
+        if layer:
+            content.alpha_composite(*layer)
     if float(a['all_scale']) != 1.0:
         content = _clip_to_disk(content, deco._DISK)
-    nw, nh = round(frame.width * char_margin), round(frame.height * char_margin)
-    big = frame.resize((nw, nh), Image.LANCZOS)
+    big = base.copy()
     big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
                                   round(gen.DCY * (char_margin - 1))))
     return big
@@ -447,7 +518,10 @@ def geometry():
 
 # the browser's letters (see glyphs.py), asked for by the worker before a render
 missing_glyphs = glyphs.missing
-add_glyphs = glyphs.add
+
+def add_glyphs(list_json, path):
+    _kept.clear()
+    glyphs.add(list_json, path)
 
 def _quick_png(img):
     """A PNG with nothing squeezed. Squeezing was most of what a preview cost,

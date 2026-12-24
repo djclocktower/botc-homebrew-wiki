@@ -305,7 +305,8 @@ ART_NAME_MARGIN = 4    # desired clear gap between icon bottom and name top
 ART_MIN_TOP     = 340  # never let an icon rise into the ability-text band
 
 def place_art(canvas, art_path, name_mask=None, dx=0, dy=0, scale=1.0, rot=0):
-    art = autocrop(Image.open(art_path).convert('RGBA'))
+    # a path, or an icon web_render.py has already opened and trimmed
+    art = art_path if isinstance(art_path, Image.Image) else autocrop(Image.open(art_path).convert('RGBA'))
     w, h = art.size
     import math as _m
     s = _m.sqrt(ART_AREA / float(w*h))   # equal visual area for every icon
