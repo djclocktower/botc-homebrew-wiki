@@ -432,10 +432,9 @@ import OfficialRoles from '../assets/official-roles.js';
 // Loaded on first use (a dynamic import, which the bundler keeps in the same
 // bundle but evaluates only when called), because only the two /bloodstar
 // routes ever need it and every isolate used to evaluate it at start-up.
-let _bloodstarModule = null;
-function loadBloodstar() {
-  return _bloodstarModule || (_bloodstarModule = import('./bloodstar.js'));
-}
+// (The runtime keeps the loaded module; a promise kept here would be shared
+// between requests, see shareRead.)
+const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
@@ -3424,6 +3423,31 @@ async function favoritesPayload(env, userId, expand, origin) {
   return out;
 }
 
+/* ---- one read shared by the requests that want it at the same moment ----
+   `map` holds what is in flight, by key; `start` does the read.
+
+   A promise belongs to the request that created it. When that request ends
+   first (the reader closed the tab), Cloudflare drops its work: the promise
+   can never settle, and awaiting it from another request throws "This promise
+   was created by a request that has since ended". Its own cleanup never runs
+   either, so a promise simply left in a variable went on failing every later
+   request in the isolate. So a request that joins somebody else's read and
+   sees it fail drops it and reads for itself. NEVER keep an unsettled promise
+   in module scope any other way: keep the finished value, and share the read
+   through here. */
+async function shareRead(map, key, start) {
+  // Twice at most: the read joined the second time can die the same way.
+  for (let i = 0; i < 2 && map.has(key); i++) {
+    const theirs = map.get(key);
+    try { return await theirs; }
+    catch { if (map.get(key) === theirs) map.delete(key); }
+  }
+  const mine = (async () => start())();
+  if (!map.has(key)) map.set(key, mine);
+  try { return await mine; }
+  finally { if (map.get(key) === mine) map.delete(key); }
+}
+
 // ---- more lazily-created tables/columns (no manual migrations ever) ----
 // Reading the schema instead of re-creating it. Every ensure*() used to open
 // each new isolate by re-running its CREATE TABLE IF NOT EXISTS / ALTER TABLE
@@ -3440,25 +3464,23 @@ async function favoritesPayload(env, userId, expand, origin) {
 // at all: a missing table there means nothing has been written yet, which
 // reads as empty (see isMissingSchema()). Tables are still created lazily, on
 // the first write that needs them.
-let _schemaSnapshot = null;   // Promise<{tables: Map(name -> CREATE sql), indexes: Set}|null>
-function schemaSnapshot(env) {
-  if (!_schemaSnapshot) {
-    const pending = env.DB.prepare(
-      "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table','index')"
-    ).all().then(({ results }) => {
+let _schemaSnapshot = null;   // {tables: Map(name -> CREATE sql), indexes: Set}
+const _schemaPending = new Map();
+async function schemaSnapshot(env) {
+  if (_schemaSnapshot) return _schemaSnapshot;
+  return shareRead(_schemaPending, 'schema', async () => {
+    try {
+      const { results } = await env.DB.prepare(
+        "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table','index')"
+      ).all();
       const tables = new Map(), indexes = new Set();
       for (const r of results || []) {
         if (r.type === 'table') tables.set(String(r.name), String(r.sql || ''));
         else if (r.name) indexes.add(String(r.name));
       }
-      return { tables, indexes };
-    }).catch(() => {
-      if (_schemaSnapshot === pending) _schemaSnapshot = null;   // retry next time
-      return null;
-    });
-    _schemaSnapshot = pending;
-  }
-  return _schemaSnapshot;
+      return (_schemaSnapshot = { tables, indexes });
+    } catch { return null; /* retry next time */ }
+  });
 }
 // True when every named table (with the listed columns — an ALTER ... ADD
 // COLUMN rewrites the table's CREATE text, so the column name is in it) and
@@ -7097,15 +7119,18 @@ async function resolveCharacterPath(env, key) {
 // and whatever is built from it knows not to keep it.
 const DEGRADED_FEED = ' ';
 const isDegradedFeed = body => typeof body === 'string' && body[0] === DEGRADED_FEED;
-let _pubCollMemo = null;   // { version, promise }
-function publishedCollectionData(env, version) {
-  if (_pubCollMemo && _pubCollMemo.version === version) return _pubCollMemo.promise;
-  const memo = { version, promise: null };
-  memo.promise = cachedFeedBody(env, null, 'collections', 'full', version)
-    .then(body => JSON.parse(body).map(d => foldLegacyCurata(d || {})))
-    .catch(() => { if (_pubCollMemo === memo) _pubCollMemo = null; return null; });
-  _pubCollMemo = memo;
-  return memo.promise;
+let _pubCollMemo = null;   // { version, rows }
+const _pubCollPending = new Map();
+async function publishedCollectionData(env, version) {
+  if (_pubCollMemo && _pubCollMemo.version === version) return _pubCollMemo.rows;
+  return shareRead(_pubCollPending, version, async () => {
+    try {
+      const body = await cachedFeedBody(env, null, 'collections', 'full', version);
+      const rows = JSON.parse(body).map(d => foldLegacyCurata(d || {}));
+      _pubCollMemo = { version, rows };
+      return rows;
+    } catch { return null; }
+  });
 }
 
 let _curataCollCache = null;
@@ -7492,7 +7517,7 @@ const PEOPLE_CACHE_CONTROL = 'public, s-maxage=1800';
 const CONTENT_VERSION_KEY = 'content_version';
 const CONTENT_VERSION_CACHE_MS = 5000;
 let _contentVersionCache = null;
-let _contentVersionPending = null;
+const _contentVersionPending = new Map();
 let _contentVersionEpoch = 0;
 
 const FEED_DEPS = { characters: ['character', 'collection'], scripts: ['script'], collections: ['collection'] };
@@ -7515,9 +7540,8 @@ async function contentVersion(env, scopes) {
   if (_contentVersionCache && Date.now() - _contentVersionCache.at < CONTENT_VERSION_CACHE_MS) {
     return versionFor(_contentVersionCache, scopes);
   }
-  if (_contentVersionPending) return versionFor(await _contentVersionPending, scopes);
-  const epoch = _contentVersionEpoch;
-  const pending = (async () => {
+  return versionFor(await shareRead(_contentVersionPending, 'v', async () => {
+    const epoch = _contentVersionEpoch;
     const snapshot = { at: Date.now(), v: '0', scopes: null };
     try {
       const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes FROM settings WHERE key=?")
@@ -7527,10 +7551,7 @@ async function contentVersion(env, scopes) {
       if (epoch === _contentVersionEpoch) _contentVersionCache = snapshot;
     } catch { snapshot.failed = true; /* retry; never match an old version-zero cache */ }
     return snapshot;
-  })();
-  _contentVersionPending = pending;
-  try { return versionFor(await pending, scopes); }
-  finally { if (_contentVersionPending === pending) _contentVersionPending = null; }
+  }), scopes);
 }
 
 // True when contentVersion() can answer from this isolate's memo without a
@@ -7561,7 +7582,7 @@ async function bumpContentVersion(env, entityType) {
   } catch { /* a failed invalidation must never undo an already-saved edit */ }
   _contentVersionEpoch++;
   _contentVersionCache = null;
-  _contentVersionPending = null;
+  _contentVersionPending.clear();
 }
 
 // ---- the almanac half of a character, dropped from the card feed ----
@@ -8666,22 +8687,19 @@ async function cachedSearchIndex(env, ctx) {
   const etag = `W/"search-${tag}"`;
   if (_searchIndexMemo && _searchIndexMemo.tag === tag) return { etag, body: _searchIndexMemo.body };
   const key = 'https://feed.internal/search-index.json?t=' + tag;
-  if (!_searchIndexPending.has(key)) {
-    _searchIndexPending.set(key, (async () => {
-      let body = await edgeCacheGet(key);
-      if (body === null) {
-        const flags = {};
-        body = JSON.stringify(await buildSearchIndex(env, ctx, flags));
-        // A partial index is served once, with no ETag the browser could
-        // revalidate it against, and rebuilt on the next request.
-        if (flags.degraded) return { body, degraded: true };
-        edgeCachePut(ctx, key, body, PEOPLE_CACHE_CONTROL);
-      }
-      _searchIndexMemo = { tag, body };
-      return { body };
-    })().finally(() => _searchIndexPending.delete(key)));
-  }
-  const built = await _searchIndexPending.get(key);
+  const built = await shareRead(_searchIndexPending, key, async () => {
+    let body = await edgeCacheGet(key);
+    if (body === null) {
+      const flags = {};
+      body = JSON.stringify(await buildSearchIndex(env, ctx, flags));
+      // A partial index is served once, with no ETag the browser could
+      // revalidate it against, and rebuilt on the next request.
+      if (flags.degraded) return { body, degraded: true };
+      edgeCachePut(ctx, key, body, PEOPLE_CACHE_CONTROL);
+    }
+    _searchIndexMemo = { tag, body };
+    return { body };
+  });
   return { etag: built.degraded ? null : etag, body: built.body };
 }
 
@@ -8730,8 +8748,7 @@ async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
   const memo = _feedBodyCache.get(memoKey);
   if (memo && memo.version === version) return memo.body;
   const key = `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
-  if (_feedBodyPending.has(key)) return _feedBodyPending.get(key);
-  const pending = (async () => {
+  return shareRead(_feedBodyPending, key, async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
       const flags = {};
@@ -8741,10 +8758,7 @@ async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
     }
     _feedBodyCache.set(memoKey, { version, body });
     return body;
-  })();
-  _feedBodyPending.set(key, pending);
-  try { return await pending; }
-  finally { _feedBodyPending.delete(key); }
+  });
 }
 
 /* ---- small summaries of the character feed ----
@@ -8861,20 +8875,18 @@ async function cachedSummary(env, ctx, request, name) {
   const memo = _summaryCache.get(name);
   if (memo && memo.version === version) return { etag, body: memo.body };
   const key = `https://feed.internal/summary/${name}.json?v=${version}&f=${SUMMARY_FORMAT_V}&b=${BUILD_ID}`;
-  if (!_summaryPending.has(key)) {
-    _summaryPending.set(key, (async () => {
-      let body = await edgeCacheGet(key);
-      if (body === null) {
-        const flags = {};
-        body = JSON.stringify(await spec.build(env, ctx, flags));
-        if (flags.degraded) return body;
-        edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
-      }
-      _summaryCache.set(name, { version, body });
-      return body;
-    })().finally(() => _summaryPending.delete(key)));
-  }
-  return { etag, body: await _summaryPending.get(key) };
+  const body = await shareRead(_summaryPending, key, async () => {
+    let body = await edgeCacheGet(key);
+    if (body === null) {
+      const flags = {};
+      body = JSON.stringify(await spec.build(env, ctx, flags));
+      if (flags.degraded) return body;
+      edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
+    }
+    _summaryCache.set(name, { version, body });
+    return body;
+  });
+  return { etag, body };
 }
 
 // The 404 page's suggestions for a mistyped /c/, /s/ or /collection/
@@ -8957,8 +8969,7 @@ async function newsList(env, limit, includeDrafts) {
 }
 async function cachedNewsBody(env, ctx, limit, cards, version) {
   const key = `https://feed.internal/news.json?v=${version}&limit=${limit}&cards=${cards}&build=${BUILD_ID}`;
-  if (_newsPending.has(key)) return _newsPending.get(key);
-  const pending = (async () => {
+  return shareRead(_newsPending, key, async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
       const data = await newsList(env, limit, false);
@@ -8970,9 +8981,7 @@ async function cachedNewsBody(env, ctx, limit, cards, version) {
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     return body;
-  })();
-  _newsPending.set(key, pending);
-  try { return await pending; } finally { _newsPending.delete(key); }
+  });
 }
 
 // ---- featured articles (/news and the homepage) ----
@@ -9056,8 +9065,7 @@ async function featuredArticles(env, limit, opts = {}) {
 const _featuredPending = new Map();
 async function cachedFeaturedBody(env, ctx, limit, cards, version) {
   const key = `https://feed.internal/featured-articles.json?v=${version}&limit=${limit}&cards=${cards}&build=${BUILD_ID}`;
-  if (_featuredPending.has(key)) return _featuredPending.get(key);
-  const pending = (async () => {
+  return shareRead(_featuredPending, key, async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
       const data = await featuredArticles(env, limit);
@@ -9067,9 +9075,7 @@ async function cachedFeaturedBody(env, ctx, limit, cards, version) {
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     return body;
-  })();
-  _featuredPending.set(key, pending);
-  try { return await pending; } finally { _featuredPending.delete(key); }
+  });
 }
 // The homepage's Articles panel: the newest published standalone articles,
 // as the same news card Featured Articles uses, built on the server so the
@@ -9078,8 +9084,7 @@ const ARTICLE_CARDS_MAX = 12;
 const _articleCardsPending = new Map();
 async function cachedArticleCards(env, ctx, limit, version) {
   const key = `https://feed.internal/article-cards.json?v=${version}&limit=${limit}&build=${BUILD_ID}`;
-  if (_articleCardsPending.has(key)) return _articleCardsPending.get(key);
-  const pending = (async () => {
+  return shareRead(_articleCardsPending, key, async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
       await ensurePagesTable(env);
@@ -9099,9 +9104,7 @@ async function cachedArticleCards(env, ctx, limit, version) {
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     return body;
-  })();
-  _articleCardsPending.set(key, pending);
-  try { return await pending; } finally { _articleCardsPending.delete(key); }
+  });
 }
 
 // Called when a page is deleted for good.
@@ -9129,8 +9132,7 @@ async function cachedHome(env, ctx, request) {
   // A returning browser already owns the body, even in a cold Worker isolate.
   if (request?.headers.get('If-None-Match') === etag) return { etag };
   if (_homeCache?.key === key) return _homeCache;
-  if (_homePending.has(key)) return _homePending.get(key);
-  const pending = (async () => {
+  return shareRead(_homePending, key, async () => {
     let body = await edgeCacheGet(key);
     if (body === null) {
       const bodies = await Promise.all([
@@ -9143,9 +9145,7 @@ async function cachedHome(env, ctx, request) {
       edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
     }
     return _homeCache = { key, body, etag };
-  })();
-  _homePending.set(key, pending);
-  try { return await pending; } finally { _homePending.delete(key); }
+  });
 }
 
 /* GET / — the homepage, server-rendered (worker/home-page.js) from the same
@@ -9227,8 +9227,7 @@ async function rulesPage(env, ctx, origin) {
 async function cachedHomePage(env, ctx, origin, version, day) {
   const key = `https://ssr.internal/?home=${HOME_PAGE_V}&v=${encodeURIComponent(version)}&day=${day}&r=${SSR_RENDER_V}`;
   if (_homePageCache?.key === key) return _homePageCache.html;
-  if (_homePagePending.has(key)) return _homePagePending.get(key);
-  const pending = (async () => {
+  return shareRead(_homePagePending, key, async () => {
     let html = await edgeCacheGet(key);
     if (html !== null) return (_homePageCache = { key, html }).html;
     const [home, [news, articles], template, rules] = await Promise.all([
@@ -9239,9 +9238,7 @@ async function cachedHomePage(env, ctx, origin, version, day) {
       _homePageCache = { key, html };
     }
     return html;
-  })();
-  _homePagePending.set(key, pending);
-  try { return await pending; } finally { _homePagePending.delete(key); }
+  });
 }
 async function homePage(env, ctx, request, url) {
   try {
@@ -10218,8 +10215,8 @@ const _charLinkPending = new Map();
 async function cachedCharLinkMap(env, ctx) {
   const version = await contentVersion(env, FEED_DEPS.characters);
   if (_charLinkCache && _charLinkCache.version === version) return _charLinkCache.map;
-  if (!_charLinkPending.has(version)) {
-    const pending = (async () => {
+  try {
+    const map = await shareRead(_charLinkPending, version, async () => {
       // `k=2`: keyed by WikiRender.linkKey (accents folded, any script's
       // letters kept), not the old ASCII-only key, so an entry stored before
       // must not be read back.
@@ -10247,12 +10244,7 @@ async function cachedCharLinkMap(env, ctx) {
       // A failed read is not stored, so an outage cannot pin an empty map.
       if (map) edgeCachePut(ctx, key, JSON.stringify(map), INTERNAL_CACHE_CONTROL);
       return map;
-    })();
-    _charLinkPending.set(version, pending);
-    pending.finally(() => _charLinkPending.delete(version)).catch(() => {});
-  }
-  try {
-    const map = await _charLinkPending.get(version);
+    });
     if (map) { _charLinkCache = { version, map }; return map; }
   } catch { /* fall through */ }
   // Not memoised, and null rather than an empty map: [[Name]] renders as a

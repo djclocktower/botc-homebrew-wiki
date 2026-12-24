@@ -6553,6 +6553,15 @@ keeps `content-visibility: auto`.
    (or a JSON `error` for `/api/`). Route code goes in `app`, never in the
    wrapper. The test fixture's `request()` calls `app.fetch` so tests still
    see what a route throws; `safeRequest()` goes through the net.
+17a. **Never keep an unsettled promise in module scope.** It belongs to the
+   request that made it: when that reader leaves, Cloudflare drops the work,
+   and every other request awaiting it throws "This promise was created by a
+   request that has since ended", in that isolate, until it is recycled. That
+   was the crash page on every `/c/` link for some readers (2026-12). Keep the
+   finished VALUE in a variable; to let requests share a read in flight, go
+   through `shareRead(map, key, start)`, which drops a dead one and reads
+   again. Node has no such rule, so the tests cannot catch it by accident:
+   `shared-reads.test.mjs` checks the source for it.
 18. **The Token Tool bolds setup text** — anything in `[square brackets]`,
    as the official tokens do — in `render_ability()` (gen.py). There is no
    Trade Gothic Bold in the toolkit, so it is a stroke in the text colour; the

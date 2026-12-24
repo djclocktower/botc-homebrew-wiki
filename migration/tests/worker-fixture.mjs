@@ -54,6 +54,8 @@ export async function fixture() {
     contentVersion, bumpContentVersion, cachedFeedBody, renderCharacterPage,
     applyCollectionAppearsIn, charsBySlug, ensurePagesTable, uploadSlotDenied,
     serveMedia, serveThumb, serveR2Image, ssrRoute, logActivity, app,
+    shareRead: typeof shareRead === 'function' ? shareRead : null,
+    pendingReads: typeof shareRead === 'function' ? { version: _contentVersionPending, schema: _schemaPending, collections: _pubCollPending } : null,
     hashPassword, verifyPassword, wrapLegacyPasswords, runBackup, readBackupTable,
     appearsInHref: typeof appearsInHref === 'function' ? appearsInHref : null
   };\n//# sourceURL=botc-worker-test-${instance}.mjs`;
