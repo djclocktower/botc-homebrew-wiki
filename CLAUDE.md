@@ -5842,8 +5842,9 @@ artifacts stop deployment. Only the explicit public inputs (assets, root
 HTML/data files and legacy `characters/` redirect stubs) enter the build.
 Worker source, tests, archives, git metadata and docs are excluded.
 **`package.json` is there for one thing**: it pins the `wrangler` the deploy
-uses, so Cloudflare keeps it between builds instead of downloading it each
-time. The site still has no dependencies; do not add one.
+uses, so Cloudflare installs it in a few seconds instead of working out and
+downloading the newest one each time. `npm install -D wrangler@latest` moves it
+on. The site still has no dependencies; do not add one.
 
 **The hashed copies are minified; the plain ones never are.**
 `migration/minify.mjs` (no dependencies: the build uses nothing from npm)
