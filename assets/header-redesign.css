@@ -381,3 +381,10 @@ html.redesign-on .collection-count { min-width: 0; }
   html.redesign-on .crumb .edit-link { margin-left: 3px; padding: 6px 7px; font-size: .7rem; letter-spacing: 0; }
   html.redesign-on .search-input { min-width: 130px; }
 }
+/* An admin's "To Drafts" beside Edit on a character page (page-viewer.js)
+   makes the row one link longer: keep the tight spacing a little wider. */
+@media (min-width: 1320px) and (max-width: 1479px) {
+  html.redesign-on .crumb:has(a[href="#admin-draft"]) { margin-left: 0; }
+  html.redesign-on .crumb:has(a[href="#admin-draft"]) a { font-size: .7rem; padding: 9px 4px; letter-spacing: 0; }
+  html.redesign-on .crumb:has(a[href="#admin-draft"]) .edit-link { margin-left: 3px; padding: 6px 7px; }
+}
