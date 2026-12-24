@@ -608,9 +608,6 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     function currentDef(){
       return { match: matchTerms(), include: include, exclude: exclude, order: order };
     }
-    function artSrc(c){
-      return c.art ? 'assets/' + c.art : (typeof c.image === 'string' && c.image ? c.image : 'assets/logo/favicon.png');
-    }
 
     // ── membership list ──
     // The list is drawn in the order the collection page will use, through the
@@ -669,7 +666,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
               '<button type="button" class="pc-move-btn" data-move="down" data-i="' + i + '"' +
                 (last ? ' disabled' : '') + ' aria-label="Move ' + esc(c.name) + ' down">▼</button>' +
             '</span>' +
-            '<img class="pc-member-thumb" loading="lazy" decoding="async" src="' + esc(artSrc(c)) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
+            '<img class="pc-member-thumb" loading="lazy" decoding="async" src="' + esc(PageRender.thumbSrc(c, '')) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
             '<span class="pc-member-name">' + esc(c.name) + '</span>' +
             '<span class="pc-member-how">' + (manual ? 'added' : 'auto') + '</span>' +
             '<button type="button" class="pc-member-btn" data-slug="' + esc(c.slug) + '" data-manual="' + (manual?'1':'0') + '">' + (manual ? 'remove' : 'exclude') + '</button>' +
@@ -681,7 +678,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         '<p class="pc-member-count">Excluded (' + exc.length + ')</p>' +
         exc.map(function(c){
           return '<div class="pc-member">' +
-            '<img class="pc-member-thumb" loading="lazy" decoding="async" src="' + esc(artSrc(c)) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
+            '<img class="pc-member-thumb" loading="lazy" decoding="async" src="' + esc(PageRender.thumbSrc(c, '')) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
             '<span class="pc-member-name">' + esc(c.name) + '</span>' +
             '<button type="button" class="pc-member-btn" data-restore="' + esc(c.slug) + '">restore</button>' +
             '</div>';
@@ -747,7 +744,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       }).slice(0, 12);
       box.innerHTML = hits.length ? hits.map(function(c){
         return '<button type="button" class="pc-add-row" data-slug="' + esc(c.slug) + '">' +
-          '<img class="pc-member-thumb" src="' + esc(artSrc(c)) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
+          '<img class="pc-member-thumb" src="' + esc(PageRender.thumbSrc(c, '')) + '" alt="" onerror="this.src=\'assets/logo/favicon.png\'">' +
           '<span class="pc-member-name">' + esc(c.name) + '</span>' +
           '<span class="pc-member-how">' + esc(window.TEAM_LABEL && window.TEAM_LABEL[c.team] || c.team || '') + '</span></button>';
       }).join('') : '<p class="pub-empty" style="padding:8px 10px;margin:0">' +
