@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os
+import io, re, math, json, os, struct, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -449,7 +449,22 @@ def geometry():
 missing_glyphs = glyphs.missing
 add_glyphs = glyphs.add
 
+def _quick_png(img):
+    """A PNG with nothing squeezed. Squeezing was most of what a preview cost,
+    for a picture that never leaves the page. Same pixels, bigger file."""
+    img = img.convert('RGBA')
+    w, h = img.size
+    rows = np.zeros((h, w * 4 + 1), np.uint8)              # each row: filter 0, then its pixels
+    rows[:, 1:] = np.frombuffer(img.tobytes(), np.uint8).reshape(h, w * 4)
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(data, zlib.crc32(kind)))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows.tobytes(), 0)) + chunk(b'IEND', b''))
+
+quick = b''                          # the picture of the last preview asked for with opts.quick
+
 def web_preview(entry_json, opts_json):
+    global quick
     e = json.loads(entry_json); o = json.loads(opts_json)
     art = e.get('_art')
     art_ok = bool(art) and os.path.exists(art)
@@ -472,9 +487,18 @@ def web_preview(entry_json, opts_json):
         img = render_character_token(e, art, float(o.get('char_margin', 1.05)), a)
     sc = float(o.get('preview_scale', 0.42))
     img = img.resize((max(1, round(img.width*sc)), max(1, round(img.height*sc))), Image.LANCZOS)
-    b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
-    return json.dumps({'png': _b64.b64encode(b.getvalue()).decode(),
-                       'long': not gen.fits, 'letters': bool(glyphs.bad)})
+    out = {'long': not gen.fits, 'letters': bool(glyphs.bad)}
+    if o.get('quick'):               # shown and thrown away: the worker takes the bytes
+        quick = _quick_png(img)
+    else:                            # kept (saved to a page): a proper, small PNG
+        b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
+        out['png'] = _b64.b64encode(b.getvalue()).decode()
+    return json.dumps(out)
+
+def take_quick():
+    global quick
+    b, quick = quick, b''
+    return b
 
 def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)

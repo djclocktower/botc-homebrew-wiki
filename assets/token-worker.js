@@ -8,6 +8,8 @@
      in:  {type:'render',  id, payloads, opts, art:[{slug,url}]}
      out: {type:'status', state:'loading'|'ready'|'error', message}
      out: {type:'result', id, res} | {type:'fail', id, message}
+   A preview asked for with opts.quick answers with res.bytes (an uncompressed
+   PNG, an ArrayBuffer) instead of res.png (base64 of a proper one).
    ============================================================================ */
 'use strict';
 
@@ -16,7 +18,7 @@ var FSDIR = '/tok';
 var artWritten = {};   // slug -> true once written to the FS
 var queue = [];        // messages received before the engine is ready
 
-function post(msg) { self.postMessage(msg); }
+function post(msg, transfer) { self.postMessage(msg, transfer || []); }
 
 var PROXY_FETCH = 'https://botc-wiki-proxy.djclocktower.workers.dev/fetch?url=';
 
@@ -204,6 +206,13 @@ function ensureArt(list) {
   }));
 }
 
+/* The bytes of the quick preview just drawn, copied out of Python once and
+   handed to the page without another copy. */
+function takeQuick() {
+  var b = pyodide.globals.get('web_render').take_quick(), view = b.getBuffer('u8');
+  try { return view.data.slice().buffer; } finally { view.release(); b.destroy(); }
+}
+
 function pyCall(fn, argsJson, optsJson) {
   var mod = pyodide.globals.get('web_render');
   var out = mod[fn](argsJson, optsJson);
@@ -285,7 +294,8 @@ function handle(m) {
       try {
         supplyGlyphs([m.payload]);
         var res = pyCall('web_preview', JSON.stringify(m.payload), JSON.stringify(m.opts));
-        post({ type: 'result', id: m.id, res: res });
+        if (m.opts.quick && !res.error) res.bytes = takeQuick();
+        post({ type: 'result', id: m.id, res: res }, res.bytes ? [res.bytes] : []);
       } catch (e) { post({ type: 'fail', id: m.id, message: String(e && e.message || e) }); }
     });
   } else if (m.type === 'render') {

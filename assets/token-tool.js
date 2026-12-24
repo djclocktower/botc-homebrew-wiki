@@ -1239,17 +1239,17 @@
     var box = $('tte-preview');
     if (!pyReady) { box.innerHTML = '<span class="ph">Preview will appear once loading finishes…</span>'; return; }
     var sl = editorSlug, mySeq = ++edPrevSeq;
-    var o = {}; Object.keys(opts).forEach(function (k) { o[k] = opts[k]; });
+    var o = quickOpts();
     o.preview_scale = 0.55;
     // The editor edits the GENERATED token; previewing a saved one here
     // would make every slider a no-op.
     o.ignore_premade = true;
     return callWorker('preview', { payload: payloadFor(sl), opts: o, art: artList([sl]) })
       .then(function (res) {
-        if (mySeq !== edPrevSeq || editorSlug !== sl) return;
-        if (res.error) { box.innerHTML = '<span class="ph">No art for this character</span>'; }
-        else { box.innerHTML = '<img alt="token preview" src="data:image/png;base64,' + res.png + '">'; }
-        if (editorGizmo) editorGizmo.sync();
+        function current() { return mySeq === edPrevSeq && editorSlug === sl; }
+        if (!current()) return;
+        if (res.error) { box.innerHTML = '<span class="ph">No art for this character</span>'; if (editorGizmo) editorGizmo.sync(); return; }
+        return showToken(box, res.bytes, current, editorGizmo);
       })
       .catch(function (e) { if (mySeq === edPrevSeq) box.innerHTML = '<span class="ph">Could not show a preview.</span>'; console.error(e); });
   }
@@ -2044,21 +2044,40 @@
   }
 
   /* ---- preview (debounced, rendered in the worker) ---- */
+  /* A preview is looked at and thrown away, so it is sent uncompressed
+     (opts.quick). What is kept, saving a token to a page and the sheets,
+     never asks for this and gets a proper PNG. */
+  function quickOpts() { return Object.assign({}, opts, { quick: true }); }
+  /* Puts a finished preview in its box once the browser has it decoded, so
+     the token on screen stays until the next can take its place. */
+  function showToken(box, bytes, current, gizmo) {
+    var img = new Image();
+    img.alt = 'token preview';
+    img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    function put() {
+      if (!current()) { URL.revokeObjectURL(img.src); return; }
+      if (box.tokenURL) URL.revokeObjectURL(box.tokenURL);
+      box.tokenURL = img.src;
+      box.replaceChildren(img);
+      if (gizmo) gizmo.sync();
+    }
+    return img.decode ? img.decode().then(put, put) : put();
+  }
   var previewTimer = null, previewSeq = 0;
   function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(doPreview, 280); }
   function doPreview() {
     checkStale();
     var box = $('preview');
     var slugs = renderSlugs();
-    if (!slugs.length) { box.innerHTML = '<span class="ph">Add a character to preview a token</span>'; if (mainGizmo) mainGizmo.sync(); return; }
+    if (!slugs.length) { previewSeq++; box.innerHTML = '<span class="ph">Add a character to preview a token</span>'; if (mainGizmo) mainGizmo.sync(); return; }
     if (!pyReady) { box.innerHTML = '<span class="ph">Preview will appear once loading finishes…</span>'; return; }
     var sl = slugs[0], mySeq = ++previewSeq;
-    return callWorker('preview', { payload: payloadFor(sl), opts: opts, art: artList([sl]) })
+    return callWorker('preview', { payload: payloadFor(sl), opts: quickOpts(), art: artList([sl]) })
       .then(function (res) {
-        if (mySeq !== previewSeq) return; // a newer preview superseded this one
-        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charOf(sl).name) + '</span>'; }
-        else { box.innerHTML = '<img alt="token preview" src="data:image/png;base64,' + res.png + '">'; }
-        if (mainGizmo) mainGizmo.sync();
+        function current() { return mySeq === previewSeq; } // else a newer preview superseded this one
+        if (!current()) return;
+        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charOf(sl).name) + '</span>'; if (mainGizmo) mainGizmo.sync(); return; }
+        return showToken(box, res.bytes, current, mainGizmo);
       })
       .catch(function (e) { if (mySeq === previewSeq) box.innerHTML = '<span class="ph">Could not show a preview.</span>'; console.error(e); });
   }
