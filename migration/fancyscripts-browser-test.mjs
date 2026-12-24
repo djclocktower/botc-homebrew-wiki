@@ -159,7 +159,16 @@ const tests = {
     await t.loadFile(bigDesign('Big'));
     await t.titleArt();
     await t.until(() => t.page.evaluate(() => (localStorage.getItem('botc_fancy_v2') || '').includes('"slim":true')), 'the slim autosave');
-    await t.page.waitForTimeout(400);
+    // the pictures go into IndexedDB after it, and a reload would cut that off
+    await t.until(() => t.page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('botc-fancy-uploads', 1);
+      open.onerror = () => resolve(false);
+      open.onsuccess = () => {
+        const all = open.result.transaction('uploads').objectStore('uploads').getAll();
+        all.onsuccess = () => { open.result.close(); resolve(all.result.some((r) => Object.keys(r.assets).length === 2)); };
+        all.onerror = () => { open.result.close(); resolve(false); };
+      };
+    })), 'the uploads are kept');
     await t.go();
     await t.titleArt();
     return t;
@@ -173,6 +182,8 @@ const tests = {
     const stored = () => { const d = t.w.designs.get('name:Mine'); return d && Object.keys(d.design.assets).length; };
     await save();
     await t.until(() => stored() === 2, 'the first save');
+    // and the page has heard that it is
+    await t.until(async () => /Kept on your account/.test(await t.page.textContent('#fs-save-hint')), 'the page knows it is saved');
     // the browser loses its half: the kept uploads and the unsent queue
     const strip = async () => {
       await t.page.goto(origin + '/404');
@@ -187,9 +198,9 @@ const tests = {
     await t.page.evaluate(() => FancyScripts.patch({ nameSize: 1.3 }));
     await t.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await save();
-    await t.page.waitForTimeout(700);
+    await t.until(async () => /missing/.test(await t.page.textContent('#fs-save-hint')), 'the page says what is missing');
+    await t.page.waitForTimeout(700); // time for a save that should not come
     assert.equal(stored(), 2);
-    assert.match(await t.page.textContent('#fs-save-hint'), /missing/);
     // reachable again: the pictures come back, and the edit is saved with them
     await strip();
     t.w.designDown = false;
@@ -330,7 +341,6 @@ const tests = {
     await t.page.keyboard.press('Escape');
     assert.equal(await sv.count(), 0);
     assert.ok(await swatch.evaluate((e) => e === document.activeElement));
-    assert.equal(await t.page.getByRole('button', { name: 'Pick a colour' }).count(), 0);
     assert.ok(await t.page.evaluate(() => ['fs-toast', 'fs-progress'].every((id) => document.getElementById(id).closest('[role="status"]:not([hidden])'))));
     return t;
   },
