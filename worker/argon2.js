@@ -27,7 +27,7 @@ let queue = Promise.resolve();
 // password, salt and secret are Uint8Arrays (secret may be empty). Returns
 // the raw hash bytes.
 export function argon2idRaw({ password, salt, secret, memoryKiB, iterations, parallelism, hashLength }) {
-  const run = queue.then(async () => {
+  const work = async () => {
     await init();
     return argon2id({
       password, salt,
@@ -35,7 +35,11 @@ export function argon2idRaw({ password, salt, secret, memoryKiB, iterations, par
       memorySize: memoryKiB, iterations, parallelism, hashLength,
       outputType: 'binary'
     });
-  });
+  };
+  // `queue` never rejects by itself. If it does, the login in front ended
+  // before its turn was over (see shareRead in worker.js) and will never
+  // finish: take the turn instead of failing this one too.
+  const run = queue.then(work, work);
   // The next caller waits for this one to finish, whether it worked or not.
   queue = run.catch(() => {});
   return run;
