@@ -1475,6 +1475,23 @@ function clearCookie() {
      - /api/me clears both cookies when the session behind them is gone. */
 const LOGIN_HINT_COOKIE = 'botc_li=1; Path=/; Secure; SameSite=Lax; Max-Age=' + (60 * 60 * 24 * 30);
 const LOGIN_HINT_CLEAR = 'botc_li=; Path=/; Secure; SameSite=Lax; Max-Age=0';
+/* ---- the page generation (botc_gen) ----
+   A page brought back by the Back button is the one that was left, private
+   controls included. This third cookie changes whenever this browser logs in
+   or out, or writes anything through the API, in any tab; data.js compares it
+   with what it was when the page was drawn and reloads on a difference. Like
+   the hint it is not a credential and nothing here reads it.
+   GEN_QUIET is what no page's text depends on, or repaints itself. */
+const GEN_QUIET = /^\/api\/(?:view|badge-event|favorite|favorite-lists|my-scripts|my-designs|messages|suggest-tags|attachment)(?:\/|$)/;
+function genCookie() {
+  return 'botc_gen=' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) +
+    '; Path=/; Secure; SameSite=Lax; Max-Age=' + (60 * 60 * 24 * 30);
+}
+function wroteSomething(request) {
+  if (request.method === 'GET' || request.method === 'HEAD' || !hasSessionCookie(request)) return false;
+  const path = new URL(request.url).pathname;
+  return path.startsWith('/api/') && !GEN_QUIET.test(path);
+}
 function setCookieValues(headers) {
   if (typeof headers.getSetCookie === 'function') return headers.getSetCookie();
   const v = headers.get('Set-Cookie');
@@ -1496,10 +1513,12 @@ function withLoginHint(request, res) {
     if (/(?:^|;\s*)botc_session=[^;\s]/.test(cookie) && !/(?:^|;\s*)botc_li=1(?:;|$)/.test(cookie) &&
         /\b(?:no-store|private)\b/i.test(cc)) add = LOGIN_HINT_COOKIE;
   }
-  if (!add) return res;
+  const gen = session !== null || wroteSomething(request);
+  if (!add && !gen) return res;
   let out;
   try { out = new Response(res.body, res); } catch { return res; }
-  out.headers.append('Set-Cookie', add);
+  if (add) out.headers.append('Set-Cookie', add);
+  if (gen) out.headers.append('Set-Cookie', genCookie());
   return out;
 }
 
@@ -11287,7 +11306,8 @@ async function touchArtRow(env, key) {
 /* Public reading HTML is shared by every viewer. Only cookie-free GET
    builds marked X-Botc-View can enter the edge cache. Owners and approved
    editors fetch private controls separately; drafts and private-parent
-   fallback renders never enter this cache. Browser responses remain no-store.
+   fallback renders never enter this cache. Browser responses are never reused
+   from the HTTP cache (BACK_CACHE_HEADERS; no-store for everything else).
    Cache hits still count views and strip the internal marker.
    Dependency versions govern content freshness (5 s memo); BUILD_ID also
    rolls rendered pages after any Worker, renderer, stylesheet or HTML edit. */
@@ -11332,12 +11352,23 @@ function htmlPage(html, viewKey, degraded) {
   return new Response(html, { headers });
 }
 
-function stripViewHeader(res) {
+/* What a PUBLISHED page built with no cookie is sent with, and nothing else:
+   Back then shows it at once (Chrome keeps no no-store page of a signed-in
+   reader). `private` keeps shared caches out; `Vary: *` means a copy in the
+   browser's own HTTP cache is never used without asking, Back included, so
+   the back/forward cache is the only thing this lets in. data.js reloads a
+   page restored after a login, a logout or a save (botc_gen, above). */
+const BACK_CACHE_HEADERS = { 'Cache-Control': 'private, no-cache', Vary: '*' };
+
+// `shared`: the caller knows this is the cookie-free published build.
+function stripViewHeader(res, shared) {
   if (!res || !res.headers || !res.headers.has(VIEW_HEADER)) return res;
   const headers = new Headers(res.headers);
+  const whole = shared && !headers.has(DEGRADED_HEADER) && !headers.has('Set-Cookie');
   headers.delete(VIEW_HEADER);
   headers.delete(DEGRADED_HEADER);
   headers.set('Cache-Control', 'no-store');
+  if (whole) for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) headers.set(k, v);
   return new Response(res.body, { status: res.status, headers });
 }
 
@@ -11442,7 +11473,7 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
     if (hit) {
       const [type, slug] = (hit.headers.get(VIEW_HEADER) || '').split('|');
       if (type && slug && ctx) ctx.waitUntil(bumpView(env, request, type, slug));
-      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers })), 'hit');
+      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers }), true), 'hit');
     }
   } catch { cacheReq = null; }
   const res = (await build(publicRequest)) || await assetsOrNotFound(env, publicRequest);
@@ -11469,14 +11500,20 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
       if (ctx) ctx.waitUntil(put);
     } catch { /* cache storage never blocks the response */ }
   }
-  return withServerTiming(env, stripViewHeader(res), 'miss');
+  return withServerTiming(env, stripViewHeader(res, publicPage), 'miss');
 }
 
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
-// edge cache as the SSR pages, and the same no-store HTML response.
+// edge cache as the SSR pages, and the same HTML response (`shared`: whole
+// and the same for everybody, so Back may show it from memory).
 const LIST_HELPERS = {
   contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
-  htmlPage: html => htmlPage(html), cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
+  htmlPage: (html, shared) => {
+    const res = htmlPage(html);
+    if (shared) for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) res.headers.set(k, v);
+    return res;
+  },
+  cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
 };
 
 const app = {

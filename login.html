@@ -459,6 +459,7 @@
         .then(function(){
           try { sessionStorage.removeItem('botc_me'); } catch(e){}
           try { localStorage.setItem('botc_tool_session', String(Date.now())); } catch(e){}
+          window.BotcData.tellRemembered();
           showLoggedOut(); setMsg('', '');
         });
     });

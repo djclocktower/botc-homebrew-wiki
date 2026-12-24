@@ -158,7 +158,7 @@ export async function serveListPage(h, env, ctx, request, url) {
     const key = 'https://ssr.internal/list/' + kind + '?q=' + encodeURIComponent(query) + '&v=' + encodeURIComponent(version) +
       '&o=' + encodeURIComponent(url.origin) + '&r=' + LIST_RENDER_V + '-' + h.renderV;
     const hit = await h.edgeCacheGet(key);
-    if (hit !== null) return h.htmlPage(hit);
+    if (hit !== null) return h.htmlPage(hit, true);
     const [tpl, gridBody, collBody, scriptBody, officials] = await Promise.all([
       template(env, url.origin, kind),
       h.cachedFeedBody(env, ctx, 'characters', 'grid'),
@@ -178,7 +178,7 @@ export async function serveListPage(h, env, ctx, request, url) {
     }, query);
     if (!html) return null;
     if (!degraded) h.edgeCachePut(ctx, key, html, h.cacheControl, 'text/html; charset=utf-8');
-    return h.htmlPage(html);
+    return h.htmlPage(html, !degraded);
   } catch (e) {
     // The static page is always a correct answer; never fail the request here.
     return null;
