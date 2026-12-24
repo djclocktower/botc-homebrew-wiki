@@ -621,6 +621,21 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         .catch(function(){ return null; });
     }
 
+    /* The characters. The script being edited brings its own few KB; the
+       whole feed is asked for only when the roster names somebody that answer
+       did not have (a script not on the wiki, a draft, a character added in
+       another tab, a request that failed). */
+    var allLoaded = null;
+    function addChars(list){ list.forEach(function(c){ bySlug[c.slug] = c; }); }
+    function rosterReady(roster){
+      if (!(roster || getScript()).some(function(s){ return !bySlug[s]; })) return Promise.resolve();
+      if (!allLoaded) {
+        allLoaded = window.BotcData.json('characters.json?fields=card').then(addChars);
+        allLoaded.catch(function(){ allLoaded = null; });
+      }
+      return allLoaded.catch(function(){ throw new Error('Could not load the characters. Nothing was saved.'); });
+    }
+
     // ── the roster, in the order the script page will show it ──
     // The page groups by team and keeps the stored order within each team, so
     // the list here is sorted by team and otherwise left alone. Array sort is
@@ -923,6 +938,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     function renderSummary(){
       if (live) live.refresh();
       var roster = orderedRoster();
+      if (roster.missing.length && !allLoaded) rosterReady().then(renderSummary, function(){});
       var chars = roster.chars;
       var body = $('pub-summary-body');
       // The night order and the jinxes hang off the same roster, so they are
@@ -1305,7 +1321,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       // The URL has to be settled before the first upload: the image slots are
       // built from it, and an upload into somebody else's slot is refused.
       pubStatus('work', verb + '… checking the page URL');
-      var chain = resolveSlug(name).then(function(s){
+      // The night order is gathered from the roster, so it has to be whole.
+      var chain = rosterReady().then(function(){ return resolveSlug(name); }).then(function(s){
         if (s) slug = s;
         bumped = slug !== wanted;
       });
@@ -1606,6 +1623,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     function loadForEdit(slug){
       return fetch('/api/page?type=script&slug=' + encodeURIComponent(slug), { credentials: 'same-origin' })
         .then(function(r){ return r.json().then(function(j){ if (!r.ok || !j.data) throw new Error(j.error || ''); return j; }); })
+        .then(function(res){ return rosterReady(res.data.characters || []).then(function(){ return res; }); })
         .then(function(res){
           var entry = res.data;
           var mode = res.editMode || (res.canEdit === false ? '' : 'owner');
@@ -1720,19 +1738,16 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     }
 
     // ── load characters, then wire up state ──
-    loadOfficial().then(function(){
-    return fetch('characters.json?fields=card')
-      .then(function(r){ return r.json(); })
-      .then(function(list){
-        (list || []).forEach(function(c){ bySlug[c.slug] = c; });
-        setTimeout(live.refresh, 300);
-        var slug = new URLSearchParams(location.search).get('s');
-        if (slug) loadForEdit(slug).then(renderSummary);
-        else openLocal();
-      })
-      .catch(function(){
-        $('pub-summary-body').innerHTML = '<p class="pub-empty">Could not load characters. <a href="script">Back to the Script Builder →</a></p>';
-      });
+    var slug = new URLSearchParams(location.search).get('s');
+    var known = slug || getMeta().editSlug;
+    var own = known ? window.BotcData.json('characters.json?fields=card&script=' + encodeURIComponent(known)).catch(function(){ return []; })
+      : Promise.resolve([]);
+    loadOfficial().then(function(){ return own; }).then(function(list){
+      addChars(list);
+      setTimeout(live.refresh, 300);
+      return slug ? loadForEdit(slug).then(renderSummary) : rosterReady().then(openLocal);
+    }).catch(function(){
+      $('pub-summary-body').innerHTML = '<p class="pub-empty">Could not load characters. <a href="script">Back to the Script Builder →</a></p>';
     });
   });
   </script>

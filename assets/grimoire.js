@@ -82,6 +82,17 @@
       rows.forEach(function (c) { wikiBySlug[c.slug] = c; });
     });
   }
+  // One wiki script's characters, a few KB. Resolves to a finder for
+  // rosterScript(), or to nothing with the whole feed loaded: a draft, or an
+  // answer that did not come.
+  function loadScriptChars(slug) {
+    if (wikiBySlug) return Promise.resolve();
+    return json('characters.json?fields=card&script=' + encodeURIComponent(slug)).then(function (rows) {
+      var by = Object.create(null);
+      rows.forEach(function (c) { by[c.slug] = c; });
+      return function (s) { return by[s] ? makeRole(by[s]) : null; };
+    }).catch(loadWiki);
+  }
   function isStory(role) { return role.team === 'fabled' || role.team === 'loric'; }
 
   /* Night positions. Every character is ranked by PageRender.nightItems, the
@@ -246,7 +257,7 @@
     }
     if (d.kind === 'wiki' && d.slug) {
       return Promise.all([
-        loadWiki(),
+        loadScriptChars(d.slug),
         json('scripts.json?fields=browse'),
         fetch('/api/page?type=script&slug=' + encodeURIComponent(d.slug)).then(function (r) { return r.ok ? r.json() : null; })
           .catch(function () { return null; })
@@ -257,7 +268,7 @@
         row = row || full;
         return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
           logo: (full && (full.logo || full.header)) || row.logo || row.header || '', hideTitle: !!(full && full.hideTitle), theme: (full && full.theme) || null, look: (full && full.grimoire) || null,
-          nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters);
+          nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters, got[0]);
       });
     }
     return Promise.resolve(editionScript(d.id || 'tb'));
