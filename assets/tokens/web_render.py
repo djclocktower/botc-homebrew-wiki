@@ -317,7 +317,11 @@ def sheets_to_png(pages, dpi=400):
     out = []
     for p in pages:
         b = io.BytesIO()
-        p.convert('RGBA').save(b, 'PNG', dpi=(dpi, dpi))   # or "actual size" prints wrong
+        # A page is white paper, so it is opaque and needs no alpha channel;
+        # the colours are the same. A see-through one keeps its alpha.
+        opaque = p.mode == 'RGB' or p.convert('RGBA').getchannel('A').getextrema()[0] == 255
+        p.convert('RGB' if opaque else 'RGBA').save(
+            b, 'PNG', dpi=(dpi, dpi), compress_level=2)   # no dpi: "actual size" prints wrong
         out.append(b.getvalue())
     return out
 
