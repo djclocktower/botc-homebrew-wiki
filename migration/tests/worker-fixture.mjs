@@ -1,14 +1,43 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import module from 'node:module';
+import v8 from 'node:v8';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const root = process.env.BOTC_TEST_ROOT || fileURLToPath(new URL('../../', import.meta.url));
 const read = path => readFile(resolve(root, path), 'utf8');
 let instance = 0;
+
+// The rewritten Worker is a file, and V8's compiled copy of it is kept beside
+// it. It used to be a data: URL, and decoding and compiling a megabyte of
+// base64 for every fixture was most of the suite's time.
+const cacheDir = resolve(root, '.build/test-cache');
+module.enableCompileCache?.(resolve(cacheDir, 'v8'));
+async function moduleFile(name, source) {
+  const file = resolve(cacheDir, name + '.mjs');
+  if (await readFile(file, 'utf8').catch(() => null) !== source) {
+    // Test files run side by side: write apart, then move into place whole.
+    const part = file + '.' + process.pid;
+    await mkdir(cacheDir, { recursive: true });
+    await writeFile(part, source);
+    await rename(part, file);
+  }
+  return pathToFileURL(file).href;
+}
+let workerFile = null;
+// A new query is a new module, so every fixture is an isolate of its own.
+// Compiled whole: a lazily compiled function is left out of the cache, and the
+// router, which every request needs, takes 40 ms to compile.
+async function freshWorker() {
+  const url = await (workerFile ||= workerSource().then(source => moduleFile('worker', source))) + '?isolate=' + instance++;
+  v8.setFlagsFromString('--no-lazy');
+  try { return await import(url); } finally { v8.setFlagsFromString('--lazy'); }
+}
+
 // worker/argon2.js imports its WebAssembly the way Cloudflare does (a `.wasm`
 // import IS a WebAssembly.Module there); Node has no such rule, so those two
-// imports are rewritten into compiled modules and the file is loaded from a
-// data: URL like the Worker itself.
+// imports are rewritten into compiled modules and the file is loaded from the
+// cache like the Worker itself.
 async function argon2ModuleUrl() {
   const dir = resolve(root, 'worker');
   const src = "import { readFileSync } from 'node:fs';\n" + (await read('worker/argon2.js'))
@@ -16,7 +45,7 @@ async function argon2ModuleUrl() {
       (_, name, quote, path) => `const ${name} = new WebAssembly.Module(readFileSync(${JSON.stringify(resolve(dir, path))}));`)
     .replace(/from (['"])(\.\.?\/[^'"]+)\1/g,
       (_, quote, path) => 'from ' + JSON.stringify(pathToFileURL(resolve(dir, path)).href));
-  return 'data:text/javascript;base64,' + Buffer.from(src).toString('base64');
+  return moduleFile('argon2', src);
 }
 
 // Two limits D1 has and node:sqlite does not: 100 bound values in one
@@ -40,17 +69,17 @@ function d1Like(refused) {
   };
 }
 
-export async function fixture() {
+async function workerSource() {
   const argon2Url = await argon2ModuleUrl();
   // Appending test-only exports avoids changing the production module API.
-  const source = (await read('worker/worker.js')).replace(
+  return (await read('worker/worker.js')).replace(
     /from (['"])(\.\.?\/[^'"]+)\1/g,
     (_, quote, path) => 'from ' + JSON.stringify(path === './argon2.js' ? argon2Url : pathToFileURL(resolve(root, 'worker', path)).href)
   ).replace(
     // Lazily loaded modules (import('./bloodstar.js')) resolve the same way.
     /\bimport\((['"])(\.\.?\/[^'"]+)\1\)/g,
     (_, quote, path) => 'import(' + JSON.stringify(pathToFileURL(resolve(root, 'worker', path)).href) + ')'
-  ) + `\n// isolate ${instance++}\nexport const hooks = {
+  ) + `\nexport const hooks = {
     contentVersion, bumpContentVersion, cachedFeedBody, renderCharacterPage,
     applyCollectionAppearsIn, charsBySlug, ensurePagesTable, uploadSlotDenied,
     serveMedia, serveThumb, serveR2Image, ssrRoute, logActivity, app,
@@ -58,8 +87,11 @@ export async function fixture() {
     pendingReads: typeof shareRead === 'function' ? { version: _contentVersionPending, schema: _schemaPending, collections: _pubCollPending } : null,
     hashPassword, verifyPassword, wrapLegacyPasswords, runBackup, readBackupTable,
     appearsInHref: typeof appearsInHref === 'function' ? appearsInHref : null
-  };\n//# sourceURL=botc-worker-test-${instance}.mjs`;
-  const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  };\n`;
+}
+
+export async function fixture() {
+  const worker = await freshWorker();
   const db = new DatabaseSync(':memory:');
   db.exec(await read('migration/schema.sql'));
   db.exec("ALTER TABLE characters ADD COLUMN url_slug TEXT; INSERT OR REPLACE INTO settings(key,value) VALUES('content_version','7')");
