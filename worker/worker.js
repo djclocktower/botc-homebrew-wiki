@@ -8715,12 +8715,13 @@ async function edgeCacheGet(key) {
     return hit ? await hit.text() : null;
   } catch { return null; }
 }
-function edgeCachePut(ctx, key, body, cacheControl, contentType) {
+function edgeCachePut(ctx, key, body, cacheControl, contentType, extraHeaders) {
   try {
     const stored = new Response(body, {
       headers: {
         'Content-Type': contentType || JSON_HEADERS['Content-Type'],
-        'Cache-Control': cacheControl
+        'Cache-Control': cacheControl,
+        ...extraHeaders
       }
     });
     const put = caches.default.put(new Request(key, { method: 'GET' }), stored).catch(() => {});
@@ -8736,30 +8737,73 @@ function edgeCachePut(ctx, key, body, cacheControl, contentType) {
 // from here. Completed bodies are shared across isolates in a colo; overlapping
 // misses for the same version and projection share one build within an isolate.
 // Separate isolates can still build concurrently on a cold edge cache.
-const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
+const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body, hash }
+const _feedHashCache = new Map();   // the same key -> { version, hash }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
 // 7: `classification` looks past invisible characters.
-const FEED_FORMAT_V = 7;
+// 8: the stored copy carries the hash of its body (FEED_HASH_HEADER).
+const FEED_FORMAT_V = 8;
+const FEED_HASH_HEADER = 'X-Botc-Feed-Hash';
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
+const feedEdgeKey = (table, fields, version) =>
+  `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
+  return (await cachedFeed(env, ctx, table, fields, knownVersion)).body;
+}
+// { body, hash }: the hash names the body itself, so that a version that
+// changed nothing in the feed is known to have. A degraded body has none.
+async function cachedFeed(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
   const memoKey = table + '|' + fields;
   const memo = _feedBodyCache.get(memoKey);
-  if (memo && memo.version === version) return memo.body;
-  const key = `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
+  if (memo && memo.version === version) return memo;
+  const key = feedEdgeKey(table, fields, version);
   return shareRead(_feedBodyPending, key, async () => {
-    let body = await edgeCacheGet(key);
+    let body = null, hash = '';
+    try {
+      const hit = await caches.default.match(new Request(key, { method: 'GET' }));
+      if (hit) { hash = hit.headers.get(FEED_HASH_HEADER) || ''; body = await hit.text(); }
+    } catch { body = null; }
     if (body === null) {
       const flags = {};
       body = JSON.stringify(await buildPublicJSON(env, table, { fields, flags }));
-      if (flags.degraded) return DEGRADED_FEED + body;
-      edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
+      if (flags.degraded) return { body: DEGRADED_FEED + body, hash: '' };
+      const bytes = new TextEncoder().encode(body);
+      hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+      edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
     }
-    _feedBodyCache.set(memoKey, { version, body });
-    return body;
+    const feed = { version, body, hash };
+    _feedBodyCache.set(memoKey, feed);
+    _feedHashCache.set(memoKey, feed.hash && { version, hash });
+    return feed;
   });
+}
+// The hash alone, off the stored copy's header, so telling a browser that its
+// copy is still good loads no body. '' when there is none to give.
+async function feedHash(env, ctx, table, fields, version) {
+  const memoKey = table + '|' + fields, memo = _feedHashCache.get(memoKey);
+  if (memo && memo.version === version) return memo.hash;
+  try {
+    const hit = await caches.default.match(new Request(feedEdgeKey(table, fields, version), { method: 'GET' }));
+    const hash = hit && hit.headers.get(FEED_HASH_HEADER);
+    if (hit && hit.body) hit.body.cancel().catch(() => {});
+    if (hash) { _feedHashCache.set(memoKey, { version, hash }); return hash; }
+  } catch { /* build it */ }
+  return (await cachedFeed(env, ctx, table, fields, version)).hash;
+}
+/* A feed's ETag says which version it was sent for and what was in it. The
+   version answers at once while nothing has been saved; the hash answers after
+   a save that changed nothing in this feed (a draft, a collection's synopsis),
+   which used to send the whole list again. */
+const feedETag = (table, fields, version, hash) => `W/"${table}-${fields}-v${version}-h${hash}-f${FEED_FORMAT_V}"`;
+async function feedUnchanged(env, ctx, table, fields, version, etag) {
+  const had = new RegExp(`^W/"${table}-${fields}-v([\\w.-]+)-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(etag || '');
+  if (!had) return '';
+  if (had[1] === String(version)) return etag;
+  return (await feedHash(env, ctx, table, fields, version)) === had[2] ? feedETag(table, fields, version, had[2]) : '';
 }
 
 /* ---- small summaries of the character feed ----
@@ -11539,27 +11583,27 @@ const app = {
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);
-      const etag = `W/"${table}-${fields}-v${version}-f${FEED_FORMAT_V}"`;
 
-      // A matching ETag means the browser already has this exact version.
-      if ((request.headers.get('If-None-Match') || '') === etag) {
+      // The browser already has this feed, whichever version it came with.
+      const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
+      if (same) {
         return withServerTiming(env, new Response(null, {
           status: 304,
-          headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL }
+          headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL }
         }));
       }
 
       // Isolate + edge cache, keyed on the content version so a bump misses
       // automatically rather than needing an explicit purge (cachedFeedBody
       // owns both layers; the stored copy carries the long INTERNAL ttl).
-      const body = await cachedFeedBody(env, ctx, table, fields, version);
+      const { body, hash } = await cachedFeed(env, ctx, table, fields, version);
       if (isDegradedFeed(body)) {
         return withServerTiming(env, new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } }));
       }
       return withServerTiming(env, new Response(body, {
         headers: {
           ...JSON_HEADERS,
-          ETag: etag,
+          ETag: feedETag(table, fields, version, hash),
           'Cache-Control': FEED_CACHE_CONTROL
         }
       }));

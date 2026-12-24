@@ -5928,11 +5928,14 @@ equals `art/{slug}.png` ~12.5 KB (7%) but needs every card renderer to
 rebuild it through one shared helper. `page` is the address and cannot be
 derived in the browser. None was worth a second rule in every consumer yet.
 
-Feeds send `private, max-age=0, must-revalidate` plus a version/format ETag.
-`private` prevents Cloudflare from replacing the Worker's ETag with its own.
-Matching ETags return 304 without rebuilding. Internal version-keyed copies
-remain in `caches.default` for a week, with parsed/in-flight reuse in each
-isolate. Overlapping misses share one build in an isolate; separate isolates
+Feeds send `private, max-age=0, must-revalidate` plus an ETag naming the
+version, a hash of the body and the format. `private` prevents Cloudflare from
+replacing the Worker's ETag with its own. A matching version returns 304
+without rebuilding. A newer version whose body has the same hash (a draft was
+saved, or a collection's synopsis) returns 304 too, off the hash kept on the
+stored copy's header (`feedHash()`), never by loading the body. Internal
+version-keyed copies remain in `caches.default` for a week, with
+parsed/in-flight reuse in each isolate. Overlapping misses share one build in an isolate; separate isolates
 can still build concurrently. `FEED_FORMAT_V` must move if a later deployment
 changes an existing feed's serialized shape or semantics (4: script and
 collection rows carry their PK `slug` when the blob has none, and a row whose
