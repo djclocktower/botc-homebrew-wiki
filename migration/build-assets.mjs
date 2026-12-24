@@ -13,6 +13,9 @@ const check = process.argv.includes('--check');
 const read = p => readFile(resolve(root, p), 'utf8');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
 const archivePath = 'migration/asset-archive.json';
+// Where the time went, for the deploy log.
+const phases = []; let since = 0;
+const phase = name => { const now = performance.now(); phases.push(name + ' ' + ((now - since) / 1000).toFixed(1) + ' s'); since = now; };
 let archive = {};
 try { archive = JSON.parse(await read(archivePath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
@@ -31,7 +34,9 @@ for (const file of (await readdir(resolve(root, 'assets'))).sort()) {
     /^(?:[a-z]+:|\/|#)/i.test(url) ? all : 'url(' + quote + '../' + url + quote + ')');
   sourcesOf[file] = body;
 }
+phase('start and read');
 const minified = await minifyAll(sourcesOf);
+phase('minify');
 for (const file of Object.keys(sourcesOf)) {
   const { body, why } = minified[file];
   if (why) skipped.push(file + ' (' + why + ')');
@@ -92,6 +97,7 @@ if (check) {
   await writeFile(resolve(root, archivePath), JSON.stringify(archive, null, 2) + '\n');
 }
 const out = resolve(root, '.build/public');
+phase('check');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 // The public tree is ~300 MB of files nothing here changes, so they are
@@ -110,12 +116,14 @@ async function linkTree(from, to) {
 await linkTree(resolve(root, 'assets'), resolve(out, 'assets'));
 // These three historical character addresses are still public redirect stubs.
 await linkTree(resolve(root, 'characters'), resolve(out, 'characters'));
+phase('link files');
 await mkdir(resolve(out, 'assets/immutable'), { recursive: true });
 const unzip = promisify(gunzip);
 await Promise.all(Object.entries(archive).map(async ([name, compressed]) => {
   if (!/^[a-z0-9._-]+\.[a-f0-9]{20}\.(js|css)$/i.test(name)) throw new Error('Invalid archive path');
   await writeFile(resolve(out, 'assets/immutable', name), await unzip(Buffer.from(compressed, 'base64')));
 }));
+phase('unpack archive');
 function replacePaths(text) {
   return text.replace(/assets\/([a-z0-9._-]+\.(?:js|css))\b/gi, (all, file) => assets[file] ? 'assets/' + assets[file] : all);
 }
@@ -130,6 +138,8 @@ for (const file of await readdir(root)) {
   if (file === '_headers') output = replacePaths(body.toString());
   await writeFile(resolve(out, file), output);
 }
+phase('pages');
 for (const line of skipped) console.log('Shipped unminified: ' + line);
 console.log('Minified ' + Math.round(bytesIn / 1024) + ' KB of CSS/JS to ' + Math.round(bytesOut / 1024) + ' KB.');
 console.log('Built ' + Object.keys(assets).length + ' versioned assets; retained ' + Object.keys(archive).length + ' immutable files. Build ' + buildId);
+console.log('Time: ' + phases.join(', ') + '.');
