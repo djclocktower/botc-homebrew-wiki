@@ -12510,6 +12510,13 @@ const app = {
       return serveProfileShell(env, request, url);
     }
 
+    // The rest of the routes sit in two functions of their own, not indented,
+    // because V8 compiles a function whole the first time it is called: as one
+    // body, a cached page on a new isolate paid for every route on the wiki
+    // (about 20 ms). Pages and feeds go above this line, POSTs in postRoutes.
+    return moreRoutes();
+    async function moreRoutes() {
+
     // ---------- CREATOR PAGE DATA (?u=username or ?a=creator name) ----------
     // Returns everything one person made: pages their account owns, UNION pages
     // credited to any name that account has published under. An unclaimed name
@@ -15766,7 +15773,8 @@ const app = {
     }
 
     // ---------- WRITES (logged-in users; ownership enforced) ----------
-    if (method === 'POST' && path.startsWith('/api/')) {
+    if (method === 'POST' && path.startsWith('/api/')) return postRoutes();
+    async function postRoutes() {
       const sess = await getSession(env, request);
       if (!sess) return jsonResponse({ error: 'Not logged in. Create an account or log in first.' }, { status: 401 });
 
@@ -21155,6 +21163,7 @@ const app = {
     // ---------- STATIC ASSETS (pass through to Pages) ----------
     // env.ASSETS is the static site binding (Cloudflare Pages / Workers Assets)
     return assetsOrNotFound(env, request);
+    }   // moreRoutes
   },
 
   // Nightly cron (see [triggers] in wrangler.toml): back up D1 to R2, and
