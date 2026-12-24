@@ -9956,22 +9956,32 @@ async function loadOfficialJinxes(env, origin) {
 // carrying contentVersion(), which logActivity() bumps on every content write.
 // Cold cost is one narrow read of the characters table (loadJinxRows).
 let _jinxIndexCache = null;      // { version, index }
-async function jinxIndex(env, ctx, origin) {
+// The edge address of the index, and of the short list kept beside it
+// (jinxIndexFor). One function, so the two can only be read as a pair.
+// `f` is the compact-row format and `s` the row shape (it carries `v` and
+// `jsonId` now): bump either when buildJinxIndex's rows change, or a cached
+// index from before keeps serving the old shape until the next save. The
+// build rides in the key too: the index's keys are worked out by render.js
+// (normJinxId), so a deploy that changes how they fold must not be served
+// an index keyed the old way.
+function jinxCacheKey(name, version) {
+  return `https://feed.internal/${name}.json?v=${version}&f=2&s=4&build=${BUILD_ID}`;
+}
+// `relist`: the caller looked for the short list and it was not there, so it
+// is written again even when the index itself is found.
+async function jinxIndex(env, ctx, origin, relist) {
   const version = await contentVersion(env, FEED_DEPS.characters);
   if (_jinxIndexCache && _jinxIndexCache.version === version) return _jinxIndexCache.index;
 
-  // `f` is the compact-row format and `s` the row shape (it carries `v` and
-  // `jsonId` now): bump either when buildJinxIndex's rows change, or a cached
-  // index from before keeps serving the old shape until the next save. The
-  // build rides in the key too: the index's keys are worked out by render.js
-  // (normJinxId), so a deploy that changes how they fold must not be served
-  // an index keyed the old way.
-  const cacheKey = new Request(`https://feed.internal/jinx-index.json?v=${version}&f=2&s=4&build=${BUILD_ID}`, { method: 'GET' });
+  const cacheKey = new Request(jinxCacheKey('jinx-index', version), { method: 'GET' });
+  const putTargets = index => edgeCachePut(ctx, jinxCacheKey('jinx-targets', version),
+    JSON.stringify(Object.keys(index.bySlug)), INTERNAL_CACHE_CONTROL);
   try {
     const hit = await caches.default.match(cacheKey);
     if (hit) {
       const index = unpackJinxIndex(await hit.json());
       _jinxIndexCache = { version, index };
+      if (relist) putTargets(index);
       return index;
     }
   } catch { /* cache miss is not an error */ }
@@ -9989,6 +9999,7 @@ async function jinxIndex(env, ctx, origin) {
   const index = buildJinxIndex(rows, names);
   if (!Object.keys(names).length) return index;
   _jinxIndexCache = { version, index };
+  putTargets(index);
   try {
     const stored = new Response(JSON.stringify(packJinxIndex(index)), {
       headers: { ...JSON_HEADERS, 'Cache-Control': INTERNAL_CACHE_CONTROL }
@@ -9996,6 +10007,32 @@ async function jinxIndex(env, ctx, origin) {
     if (ctx) ctx.waitUntil(caches.default.put(cacheKey, stored).catch(() => {}));
   } catch { /* the in-isolate copy is enough */ }
   return index;
+}
+
+// The index as ONE character's page needs it. Five pages in six have no jinx of
+// their own, no related character and nobody else's jinx pointing at them, so
+// nothing on them reads the index, and parsing its 2.7 MB was half or more of what
+// drawing them cost in an isolate that had not loaded it yet. Those get
+// NO_JINXES. What the page cannot know by itself is who points at it, which is
+// the short list: the identity of every page some other page's jinx names. It
+// is written from the index, at the same address but for the name; if it is
+// missing or unreadable the whole index is loaded, never a guess.
+const NO_JINXES = { chars: {}, rows: {}, bySlug: Object.create(null), edges: [] };
+let _jinxTargetsCache = null;    // { version, slugs: Set }
+async function jinxIndexFor(env, ctx, origin, slug, d) {
+  const version = await contentVersion(env, FEED_DEPS.characters);
+  if (_jinxIndexCache && _jinxIndexCache.version === version) return _jinxIndexCache.index;
+  if ((d.jinxes && d.jinxes.length) ||
+      (Array.isArray(d.related) && d.related.some(r => r && r.type === 'char'))) {
+    return jinxIndex(env, ctx, origin);
+  }
+  if (!_jinxTargetsCache || _jinxTargetsCache.version !== version) {
+    let list = null;
+    try { list = JSON.parse(await edgeCacheGet(jinxCacheKey('jinx-targets', version))); } catch { /* unreadable */ }
+    if (!Array.isArray(list)) return jinxIndex(env, ctx, origin, true);
+    _jinxTargetsCache = { version, slugs: new Set(list) };
+  }
+  return _jinxTargetsCache.slugs.has(slug) ? jinxIndex(env, ctx, origin) : NO_JINXES;
 }
 
 // The stored (edge) form of the index. In memory every key in `chars` points
@@ -12245,7 +12282,7 @@ const app = {
             const [setHref, icons, names, jx, ownLinkMap, , , marks] = await Promise.all([
               appearsInHref(env, ctx, d.appearsIn).catch(() => undefined),
               officialIconMap(env, url.origin), officialNameMap(env, url.origin),
-              jinxIndex(env, ctx, url.origin).catch(() => null),
+              jinxIndexFor(env, ctx, url.origin, d.slug, d).catch(() => null),
               ownLinks ? cachedCharLinkMap(env, ctx) : null,
               curataCollections(env).catch(() => null),
               includeCollections(env).catch(() => null),
@@ -12287,7 +12324,7 @@ const app = {
             Render.setOfficialIconUrls(icons);
             Render.setOfficialNames(names);
             WikiRender.setCharLinks(links || {});
-            Render.setWikiChars(jx ? jx.chars : {});
+            if (jx !== NO_JINXES) Render.setWikiChars(jx ? jx.chars : {});
             // The row's version rides along for the emblem's versioned image
             // URLs (render.js artVersions) — same stamp as the feeds carry.
             const rv = rowVersion(row.updated_at);
@@ -12836,6 +12873,20 @@ const app = {
     // what most of the edges actually point at. Official↔official jinxes are
     // not here: this is a map of the homebrew wiki, not of the base game.
     if (method === 'GET' && path === '/api/jinxes') {
+      // Asked before anything is built: a tag is only ever sent with a whole
+      // map, so a matching one needs neither the index nor the roster.
+      // Same edge-cache treatment as the JSON feeds: the index underneath is
+      // already keyed by contentVersion, so the response can be too.
+      // `i2`: the node icons moved to thumbnails — a browser holding the old
+      // body under the old tag must not be told it is still current.
+      // BUILD_ID: the official names, icons and jinxes come from files a
+      // deploy can change. The scoped read throws when the version cannot be
+      // read, where the plain one would answer 0; then there is no tag.
+      const etag = await contentVersion(env, FEED_DEPS.characters)
+        .then(async () => `W/"jinxes-v${await contentVersion(env)}-i2-${BUILD_ID}"`).catch(() => '');
+      if (etag && (request.headers.get('If-None-Match') || '') === etag) {
+        return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL } });
+      }
       let index;
       try {
         index = await jinxIndex(env, ctx, url.origin);
@@ -12909,18 +12960,9 @@ const app = {
       const body = JSON.stringify({
         nodes: [...nodes.values()], edges, baseEdges
       });
-      // Same edge-cache treatment as the JSON feeds: the index underneath is
-      // already keyed by contentVersion, so the response can be too.
-      // `i2`: the node icons moved to thumbnails — a browser holding the old
-      // body under the old tag must not be told it is still current.
-      // BUILD_ID: the official names, icons and jinxes come from files a
-      // deploy can change. A map drawn without them is served, not kept.
-      if (!officialIds.size || !Object.keys(officialNames).length) {
+      // A map drawn without the official characters is served, not kept.
+      if (!etag || !officialIds.size || !Object.keys(officialNames).length) {
         return new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } });
-      }
-      const etag = `W/"jinxes-v${await contentVersion(env)}-i2-${BUILD_ID}"`;
-      if ((request.headers.get('If-None-Match') || '') === etag) {
-        return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL } });
       }
       return new Response(body, {
         headers: { ...JSON_HEADERS, ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL }
