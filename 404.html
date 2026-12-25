@@ -283,7 +283,7 @@ window.BotcData.badgeEvent('lost');
     return '<a class="nf-sug" href="' + esc(href) + '">' +
       (thumb
         ? '<img class="nf-sug-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async" ' +
-          'onerror="this.src=\'/assets/logo/favicon.png\'">'
+          'onerror="this.onerror=null;this.src=\'/assets/logo/favicon.png\'">'
         : '') +
       '<span class="nf-sug-text">' +
         '<span class="nf-sug-name">' + esc(name) + '</span>' +
