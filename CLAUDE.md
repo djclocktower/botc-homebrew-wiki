@@ -1578,8 +1578,9 @@ the first query, and an `ALTER` on a column that exists fails every time. A
 snapshot that cannot be read falls back to the old idempotent statements.
 **Hot read paths do not call `ensure*()` at all** (the SSR pages, `/api/boot`,
 `listWikiPages`, the character feed build): a missing table there reads as
-"nothing written yet" (a 404, an empty list), and the url_slug column is added
-and the read retried only when a query says it is missing (`isMissingSchema()`).
+"nothing written yet" (a 404, an empty list), and the url_slug column and
+`getSession()`'s session columns are added and the read retried only when a
+query says it is missing (`isMissingSchema()`).
 Tables are still created on the first write that needs them. When adding an
 ensure: list its tables, columns and indexes in its `schemaHas()` line, or it
 will keep issuing its CREATEs.
