@@ -353,6 +353,7 @@
  *   POST /api/admin/nest-urls -> give every character a nested /c/{set}/{character}
  *                                address ({dryRun:true} to preview; re-runnable)
  *   POST /api/lock            -> lock/unlock the wiki
+ *   POST /api/admin/feed-changes -> {on}: smaller downloads on a return visit
  *   POST /api/backup          -> run a D1 -> R2 backup now
  *   POST /api/seed            -> one-time data load from repo JSON
  *
@@ -7547,15 +7548,22 @@ async function contentVersion(env, scopes) {
     const epoch = _contentVersionEpoch;
     const snapshot = { at: Date.now(), v: '0', scopes: null };
     try {
-      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes FROM settings WHERE key=?")
+      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes, (SELECT value FROM settings WHERE key='feed_changes') AS changes FROM settings WHERE key=?")
         .bind(CONTENT_VERSION_KEY).first();
       if (r && r.value) snapshot.v = String(r.value);
       if (r && r.scopes) snapshot.scopes = JSON.parse(r.scopes);
+      _feedChanges = !!(r && r.changes === '1');
       if (epoch === _contentVersionEpoch) _contentVersionCache = snapshot;
     } catch { snapshot.failed = true; /* retry; never match an old version-zero cache */ }
     return snapshot;
   }), scopes);
 }
+
+// Whether browsers may ask for only what changed in the character feed: the
+// dashboard's switch (settings.feed_changes), read with the version. Anything
+// but a clear yes is no.
+let _feedChanges = false;
+const feedChangesOn = () => _feedChanges;
 
 // True when contentVersion() can answer from this isolate's memo without a
 // D1 read. ssrRoute() uses it to decide whether a page's own row should be
@@ -8779,7 +8787,7 @@ async function cachedFeed(env, ctx, table, fields, knownVersion) {
       hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
         .map(b => b.toString(16).padStart(2, '0')).join('');
       edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
-      if (table === 'characters' && fields !== 'full') keepFeedMarks(env, ctx, fields, body, hash);
+      if (table === 'characters' && fields !== 'full' && feedChangesOn()) keepFeedMarks(env, ctx, fields, body, hash);
     }
     const feed = { version, body, hash };
     _feedBodyCache.set(memoKey, feed);
@@ -8820,6 +8828,8 @@ async function feedUnchanged(env, ctx, table, fields, version, etag) {
    the caller sends the whole feed. */
 const FEED_MARKS_PREFIX = 'feed-marks/';
 const FEED_MARKS_DAYS = 14;
+const FEED_MARKS_WAIT = 2500;           // ms
+const FEED_PATCH_BODY_MAX = 16000000;   // past this the whole feed goes out, as it always did
 const _feedPatchPending = new Map();
 const _feedRowsCache = new Map();   // fields -> { hash, rows }
 function rowsOfFeed(fields, body, hash) {
@@ -8845,13 +8855,15 @@ async function cachedFeedPatch(env, ctx, fields, since, version) {
       const kept = await edgeCacheGet(key);
       if (kept !== null) return kept;
       const [marks, feed] = await Promise.all([
-        env.ART.get(FEED_MARKS_PREFIX + fields + '-' + from[1]).then(o => o && o.arrayBuffer()),
+        // A slow store is no better than a missing one: the feed is at hand.
+        Promise.race([env.ART.get(FEED_MARKS_PREFIX + fields + '-' + from[1]).then(o => o && o.arrayBuffer()),
+          new Promise(resolve => setTimeout(resolve, FEED_MARKS_WAIT, null))]),
         cachedFeed(env, ctx, 'characters', fields, version)
       ]);
       const { body, hash } = feed, old = marks && hash && unpackMarks(marks);
-      if (!old) return null;
+      if (!old || body.length > FEED_PATCH_BODY_MAX) return null;
       const rows = rowsOfFeed(fields, body, hash);
-      const patch = feedPatch(old, body, rows, { etag: feedETag('characters', fields, version, hash), hash });
+      const patch = feedPatch(old, body, rows, { etag: feedETag('characters', fields, version, hash) });
       if (patch.length * 2 > body.length) return null;
       edgeCachePut(ctx, key, patch, INTERNAL_CACHE_CONTROL);
       return patch;
@@ -11646,24 +11658,25 @@ const app = {
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);
+      const changes = { 'X-Botc-Feed-Changes': feedChangesOn() ? 'on' : 'off' };
 
       // The browser already has this feed, whichever version it came with.
       const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
       if (same) {
         return withServerTiming(env, new Response(null, {
           status: 304,
-          headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL }
+          headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL, ...changes }
         }));
       }
 
       // A browser that kept an older copy names it and gets what changed.
-      const since = table === 'characters' && fields !== 'full' && url.searchParams.get('since');
+      const since = feedChangesOn() && table === 'characters' && fields !== 'full' && url.searchParams.get('since');
       if (since) {
         const still = await feedUnchanged(env, ctx, table, fields, version, since);
         const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);
         if (patch !== null) {
           return withServerTiming(env, new Response(patch, {
-            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...changes }
           }));
         }
       }
@@ -11679,7 +11692,8 @@ const app = {
         headers: {
           ...JSON_HEADERS,
           ETag: feedETag(table, fields, version, hash),
-          'Cache-Control': FEED_CACHE_CONTROL
+          'Cache-Control': FEED_CACHE_CONTROL,
+          ...changes
         }
       }));
     }
@@ -14726,7 +14740,8 @@ const app = {
            UNION ALL SELECT 'collection', slug, display_name, updated_at, data FROM collections WHERE status='deleted'
            UNION ALL SELECT 'script', slug, name, updated_at, data FROM scripts WHERE status='deleted'
            ORDER BY updated_at DESC LIMIT 200`),
-        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`)
+        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`),
+        env.DB.prepare(`SELECT value FROM settings WHERE key='feed_changes'`)
       ]);
 
       const lockVal = batch[6].results[0];
@@ -14754,6 +14769,7 @@ const app = {
         recentActivity: batch[4].results,
         recentSignups: batch[5].results,
         locked: !!lockVal && lockVal.value === '1',
+        feedChanges: (batch[10].results[0] || {}).value === '1',
         unowned: batch[7].results,
         deleted: deleted,
         protectedPages: protectedPages
@@ -18999,6 +19015,18 @@ const app = {
         ).bind(locked).run();
         await logActivity(env, sess, locked === '1' ? 'lock' : 'unlock', 'wiki', null, null);
         return jsonResponse({ ok: true, locked: locked === '1' });
+      }
+
+      // ---- admin: smaller downloads on a return visit (feed-changes.js) ----
+      if (path === '/api/admin/feed-changes') {
+        const body = await request.json().catch(() => ({}));
+        await env.DB.prepare(
+          `INSERT INTO settings (key,value) VALUES ('feed_changes',?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+        ).bind(body.on === true ? '1' : '0').run();
+        _contentVersionCache = null;
+        await logActivity(env, sess, body.on === true ? 'feed-changes-on' : 'feed-changes-off', 'wiki', null, null);
+        return jsonResponse({ ok: true, on: body.on === true });
       }
 
       // ---- admin: run a D1 -> R2 backup right now ----

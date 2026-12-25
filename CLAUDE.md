@@ -707,6 +707,8 @@ assets/
                        TRUTH. hasIcon/hasAlmanac/isPartial/classifyPage, the
                        badge builder, and the Curata weighting used by
                        Featured, /random and the homepage strips. Browser+Worker.
+  feed-changes.js      The character feed on a return visit: only what
+                       changed. Five pages load it. See "Caching".
   attach.js            Images on a message — BOTH halves, so a comment and a
                        modmail reply cannot show one differently:
                        mountAttach() is the picker (uploads on pick, not on
@@ -5943,27 +5945,30 @@ changes an existing feed's serialized shape or semantics (4: script and
 collection rows carry their PK `slug` when the blob has none, and a row whose
 JSON cannot be parsed is skipped and logged instead of failing every feed).
 
-**A returning browser downloads only the changed character rows.** `data.js`
-keeps the last grid and card feed in Cache Storage (`botc-sb-feeds-1`, public
-rows only) with its ETag, and asks for `characters.json?fields=grid&since={etag}`.
-The Worker answers with the changed rows and where every other row stands in
-the old copy (`worker/feed-patch.js`), or with the whole feed. Rules:
+**A return visit can download only the changed character rows**
+(`assets/feed-changes.js`, `worker/feed-patch.js`). **Off until an admin
+switches it on**: Dashboard -> Maintenance -> Smaller downloads
+(`settings.feed_changes`, read with the content version, so every page follows
+within seconds). The browser keeps its last grid and card feed in Cache Storage
+and asks for `characters.json?fields=grid&since={etag}`; the Worker answers
+with the changed rows and where every other row stands in the old copy.
 
+- **Only five pages load the script**: `/script`, `/tokens`, `/grimoire`,
+  `/publish-script`, `/search`. The four tools go together because a script
+  moves between them and they read one feed. Everywhere else, and whenever it
+  answers null, the plain request is made; its URL, ETag and 304 are the same.
+  Do not add an editor or an importer that writes from the list.
+- **Nothing kept or rebuilt is used unless its SHA-256 matches the hash in the
+  ETag.** Any failure drops the copy. A slow R2 (2.5 s) or a Cache Storage that
+  never answers (10 s) ends in the whole feed too.
 - **Rows are compared as text, never by `updated_at`**: a collection's Curata
   or "Appears in" changes rows nobody saved.
 - The old side is one 32-bit hash per row, kept in R2 (`feed-marks/`, 22 KB,
-  pruned after 14 days) under the body's hash. Comparing two whole card
-  bodies cost ~130 ms and ~30 MB more; the hashes also reach every data centre.
-- The patch carries the hash of the whole result. Any mismatch or failure
-  ends in the plain request, whose URL, ETag and 304 are unchanged.
+  pruned after 14 days) under the body's hash, written only while this is on.
+  Comparing two whole card bodies cost ~130 ms and ~30 MB more.
 - Character bodies are one row to a line (`feedText()`); both sides cut on it.
-- Browser side it stays bytes until the one parse (`rebuild()`); strings of a 6 MB
-  feed cost a phone what the smaller download saved on ordinary 4G.
-- **Read the feed through `BotcData.json()`** (or `BotcData.feed()` for objects
-  of your own), never a bare `fetch()`, which downloads it all. The pages that
-  need the grid at once preload it from an inline `data-feed-preload` script,
-  only while `localStorage botc_feed:grid` (the ETag of the copy) is empty; with
-  a copy, `data.js` asks for the changes from the head.
+- `script.html` and `search.html` preload the grid from an inline
+  `data-feed-preload` script, only while `localStorage botc_feed:grid` is empty.
 
 `settings.cache_versions` stores per-type dependency counters beside the
 legacy `content_version`. One SQL statement updates both. Character feeds

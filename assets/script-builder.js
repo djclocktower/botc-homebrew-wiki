@@ -4091,8 +4091,7 @@ window.BotcData.toolSession().then(function (session) {
      feed is also kept in the Cache API (`caches`, a plain store this page
      owns; the HTTP cache's own rules do not reach it): the copy from the
      LAST visit paints the page at once, the fresh one is fetched
-     alongside and stored for next time (the character feeds through
-     BotcData.feed, which fetches only what changed), and `reconcile()` merges whatever
+     alongside and stored for next time, and `reconcile()` merges whatever
      changed into the objects already on screen. Nothing is trusted
      without the fresh feed: `cardReady` — what the export waits on — is
      set by the fresh card feed, or by the cached one only once the
@@ -4110,6 +4109,16 @@ window.BotcData.toolSession().then(function (session) {
   /* cachedJSON(url) -> {fast, fresh}: `fast` resolves with the copy from the
      last visit (null when there is none), `fresh` with the network's. */
   function cachedJSON(url) {
+    // With a copy it can build on, only what changed since (feed-changes.js).
+    var changes = window.FeedChanges, some = changes && changes.open(url);
+    if (some) {
+      var now = some.rows.then(function (rows) { return rows || plainJSON(url).fresh; });
+      now.catch(function () { /* reported by whoever waits on it */ });
+      return { fast: some.fast, fresh: now };
+    }
+    return plainJSON(url);
+  }
+  function plainJSON(url) {
     var cp = feedCache();
     var fast = cp.then(function (cache) {
       if (!cache) return null;
@@ -4118,7 +4127,8 @@ window.BotcData.toolSession().then(function (session) {
     var fresh = fetch(url).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var copy = r.clone();
-      cp.then(function (cache) { if (cache) cache.put(url, copy).catch(function () { /* quota, or a response it will not keep */ }); });
+      cp.then(function (cache) { if (cache) return cache.put(url, copy).then(function () { if (window.FeedChanges) window.FeedChanges.stored(url, r); }); })
+        .catch(function () { /* quota, or a response it will not keep */ });
       return r.json();
     });
     // A caller that took the cached copy never looks at `fresh`, so its
@@ -4192,8 +4202,8 @@ window.BotcData.toolSession().then(function (session) {
   var panelState = '';   // '' | 'pending' | 'building' | 'done'
   function start() {
     var official = loadOfficial();
-    var grid = window.BotcData.feed('characters.json?fields=grid');
-    var card = window.BotcData.feed('characters.json?fields=card');
+    var grid = cachedJSON('characters.json?fields=grid');
+    var card = cachedJSON('characters.json?fields=card');
     var gridP = grid.fresh.catch(function () { return null; });
     var cardP = card.fresh;
     var painted = false, paintedFromCard = false;

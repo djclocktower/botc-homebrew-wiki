@@ -15,7 +15,7 @@
    spare the Worker a second multi-megabyte body in memory. A row hash that
    collides cannot do harm: the patch carries the hash of the whole result (the
    one in its ETag), and a browser whose rebuilt text does not match it
-   downloads the feed as before (assets/data.js). */
+   downloads the feed as before (assets/feed-changes.js). */
 
 // One row to a line. JSON never holds a raw newline, so ',\n' is only ever
 // the gap between two rows, and both sides can cut the text without parsing.
@@ -47,7 +47,7 @@ export function unpackMarks(buffer) {
 }
 
 /* The patch, one instruction to a line after the header:
-     {"etag":…,"hash":…}
+     {"etag":…}
      120,38            38 rows of the old copy, from row 120
      {"slug":…}        a new or changed row, as it stands in the feed */
 export function feedPatch(oldMarks, body, rows, header) {

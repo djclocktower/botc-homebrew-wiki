@@ -67,7 +67,7 @@ test('list pages: the first screen of cards is in the HTML, drawn exactly as the
   assert.ok(html.includes('<p id="filter-count" class="filter-count">' + grid.length + ' characters<span class="cf-loading-note">'));
   assert.match(html, /<button type="button" id="filter-toggle" class="filter-toggle" aria-expanded/);
   // The feeds are no longer preloaded: the cards are here already.
-  assert.doesNotMatch(html, /rel="preload" href="characters\.json|data-feed-preload/);
+  assert.doesNotMatch(html, /rel="preload" href="characters\.json/);
   // Drafts never reach it.
   assert.doesNotMatch(html, /Secret Draft|secret-draft/);
   // The bar is the browser's bar.

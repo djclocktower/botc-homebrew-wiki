@@ -593,7 +593,7 @@
     // This wiki's own characters, so a jinx with another homebrew page shows
     // its art and links to /c/ instead of falling back to plain text.
     var INBOUND = null;
-    BotcData.json(SITE_ROOT + 'characters.json?fields=card')
+    fetch(SITE_ROOT + 'characters.json?fields=card').then(function(r){ return r.json(); })
       .then(function(list){
         // One keying rule for every jinx lookup, shared with the Worker's own
         // index: identities and names first, then the set-qualified keys

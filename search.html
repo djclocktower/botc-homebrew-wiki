@@ -4,9 +4,10 @@
 <meta charset="UTF-8">
 <script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
 <!-- The character feed starts downloading here on a first visit. A browser that
-     keeps a copy asks for the changes to it instead (load() in data.js). -->
+     keeps a copy asks for the changes to it instead (feed-changes.js). -->
 <script data-feed-preload>(function(f,l){try{f=localStorage.getItem("botc_feed:grid")}catch(e){}if(f)return;l=document.createElement("link");l.rel="preload";l.as="fetch";l.crossOrigin="anonymous";l.href="characters.json?fields=grid";document.head.appendChild(l)})()</script>
 <script src="assets/data.js"></script>
+<script src="assets/feed-changes.js"></script>
 <script src="assets/viewport.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Search — BOTC HomeBrew Wiki</title>
