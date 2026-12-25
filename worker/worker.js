@@ -440,7 +440,7 @@ import OfficialRoles from '../assets/official-roles.js';
 // between requests, see shareRead.)
 const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
-import { feedText, feedRows, feedPatch, packMarks, unpackMarks } from './feed-patch.js';
+import { feedMarks, feedPatch, unpackMarks } from './feed-patch.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
@@ -7589,7 +7589,11 @@ async function contentVersion(env, scopes) {
 // dashboard's switch (settings.feed_changes), read with the version. Anything
 // but a clear yes is no.
 let _feedChanges = false;
-const feedChangesOn = () => _feedChanges;
+// The browsers it is given to: those built on Chromium, which name it in this
+// header. Safari (every browser on an iPhone) and Firefox send no such header
+// and get exactly what they always got. TO WIDEN IT, change this line and
+// SUPPORTED in assets/feed-changes.js together.
+const feedChangesFor = request => /"Chromium"/.test(request.headers.get('Sec-CH-UA') || '');
 
 // True when contentVersion() can answer from this isolate's memo without a
 // D1 read. ssrRoute() uses it to decide whether a page's own row should be
@@ -8791,8 +8795,7 @@ const _feedHashCache = new Map();   // the same key -> { version, hash }
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
 // 7: `classification` looks past invisible characters.
 // 8: the stored copy carries the hash of its body (FEED_HASH_HEADER).
-// 9: character feeds have one row to a line (worker/feed-patch.js).
-const FEED_FORMAT_V = 9;
+const FEED_FORMAT_V = 8;
 const FEED_HASH_HEADER = 'X-Botc-Feed-Hash';
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
 const feedEdgeKey = (table, fields, version) =>
@@ -8817,13 +8820,13 @@ async function cachedFeed(env, ctx, table, fields, knownVersion) {
     if (body === null) {
       const flags = {};
       const rows = await buildPublicJSON(env, table, { fields, flags });
-      body = table === 'characters' ? feedText(rows) : JSON.stringify(rows);
+      body = JSON.stringify(rows);
       if (flags.degraded) return { body: DEGRADED_FEED + body, hash: '' };
       const bytes = new TextEncoder().encode(body);
       hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
         .map(b => b.toString(16).padStart(2, '0')).join('');
       edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
-      if (table === 'characters' && fields !== 'full' && feedChangesOn()) keepFeedMarks(env, ctx, fields, body, hash);
+      if (table === 'characters' && fields !== 'full' && _feedChanges) keepFeedMarks(env, ctx, fields, rows, body, hash);
     }
     const feed = { version, body, hash };
     _feedBodyCache.set(memoKey, feed);
@@ -8867,18 +8870,25 @@ const FEED_MARKS_DAYS = 14;
 const FEED_MARKS_WAIT = 2500;           // ms
 const FEED_PATCH_BODY_MAX = 16000000;   // past this the whole feed goes out, as it always did
 const _feedPatchPending = new Map();
-const _feedRowsCache = new Map();   // fields -> { hash, rows }
-function rowsOfFeed(fields, body, hash) {
-  let memo = _feedRowsCache.get(fields);
-  if (!memo || memo.hash !== hash) _feedRowsCache.set(fields, memo = { hash, rows: feedRows(body) });
-  return memo.rows;
-}
-function keepFeedMarks(env, ctx, fields, body, hash) {
+const _feedMarksCache = new Map();   // fields -> { hash, marks }: the newest body's
+function keepFeedMarks(env, ctx, fields, rows, body, hash) {
   try {
-    const put = env.ART.put(FEED_MARKS_PREFIX + fields + '-' + hash, packMarks(rowsOfFeed(fields, body, hash).marks))
+    const marks = feedMarks(rows, body);
+    if (!marks) return;
+    _feedMarksCache.set(fields, { hash, marks });
+    const put = env.ART.put(FEED_MARKS_PREFIX + fields + '-' + hash, marks)
       .catch(() => { /* readers holding this copy get the whole feed */ });
     if (ctx) ctx.waitUntil(put);
   } catch { /* the same */ }
+}
+async function loadFeedMarks(env, fields, hash) {
+  const memo = _feedMarksCache.get(fields);
+  if (memo && memo.hash === hash) return memo.marks;
+  // A slow store is no better than a missing one: the feed is at hand.
+  return unpackMarks(await Promise.race([
+    env.ART.get(FEED_MARKS_PREFIX + fields + '-' + hash).then(o => o && o.arrayBuffer()),
+    new Promise(resolve => setTimeout(resolve, FEED_MARKS_WAIT, null))
+  ]));
 }
 async function cachedFeedPatch(env, ctx, fields, since, version) {
   const from = new RegExp(`^W/"characters-${fields}-v[\\w.-]+-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(since);
@@ -8890,16 +8900,13 @@ async function cachedFeedPatch(env, ctx, fields, since, version) {
     return await shareRead(_feedPatchPending, key, async () => {
       const kept = await edgeCacheGet(key);
       if (kept !== null) return kept;
-      const [marks, feed] = await Promise.all([
-        // A slow store is no better than a missing one: the feed is at hand.
-        Promise.race([env.ART.get(FEED_MARKS_PREFIX + fields + '-' + from[1]).then(o => o && o.arrayBuffer()),
-          new Promise(resolve => setTimeout(resolve, FEED_MARKS_WAIT, null))]),
+      const [old, now, { body, hash }] = await Promise.all([
+        loadFeedMarks(env, fields, from[1]), loadFeedMarks(env, fields, to),
         cachedFeed(env, ctx, 'characters', fields, version)
       ]);
-      const { body, hash } = feed, old = marks && hash && unpackMarks(marks);
-      if (!old || body.length > FEED_PATCH_BODY_MAX) return null;
-      const rows = rowsOfFeed(fields, body, hash);
-      const patch = feedPatch(old, body, rows, { etag: feedETag('characters', fields, version, hash) });
+      if (!old || !now || hash !== to || body.length > FEED_PATCH_BODY_MAX) return null;
+      _feedMarksCache.set(fields, { hash, marks: now });
+      const patch = feedPatch(old, now, body, { etag: feedETag('characters', fields, version, hash) });
       if (patch.length * 2 > body.length) return null;
       edgeCachePut(ctx, key, patch, INTERNAL_CACHE_CONTROL);
       return patch;
@@ -11784,7 +11791,10 @@ const app = {
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);
-      const changes = { 'X-Botc-Feed-Changes': feedChangesOn() ? 'on' : 'off' };
+      // "off" is said out loud: on a 304 the browser keeps the headers of its
+      // stored copy, so one that only went missing would still read "on".
+      const changes = table === 'characters' && fields !== 'full' && feedChangesFor(request)
+        ? { 'X-Botc-Feed-Changes': _feedChanges ? 'on' : 'off' } : null;
 
       // The browser already has this feed, whichever version it came with.
       const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
@@ -11796,7 +11806,7 @@ const app = {
       }
 
       // A browser that kept an older copy names it and gets what changed.
-      const since = feedChangesOn() && table === 'characters' && fields !== 'full' && url.searchParams.get('since');
+      const since = changes && _feedChanges && url.searchParams.get('since');
       if (since) {
         const still = await feedUnchanged(env, ctx, table, fields, version, since);
         const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);

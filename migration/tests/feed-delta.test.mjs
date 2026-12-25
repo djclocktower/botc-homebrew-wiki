@@ -6,18 +6,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { fixture } from './worker-fixture.mjs';
-import { feedText, feedRows, feedPatch, packMarks, unpackMarks } from '../../worker/feed-patch.js';
+import { feedMarks, feedPatch, unpackMarks } from '../../worker/feed-patch.js';
 
 const DATA_JS = await readFile(new URL('../../assets/data.js', import.meta.url), 'utf8');
 const CHANGES_JS = await readFile(new URL('../../assets/feed-changes.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://botchomebrew.wiki';
+const CHROME = { 'Sec-CH-UA': '"Google Chrome";v="150", "Chromium";v="150", "Not)A;Brand";v="24"' };
 const same = (a, b, note) => assert.ok(JSON.stringify(a) === JSON.stringify(b), note || 'not the same feed');
 
 function bucket() {
   const files = new Map();
   return {
     files,
-    async put(key, value) { files.set(key, { bytes: Uint8Array.from(value), uploaded: new Date() }); },
+    async put(key, value) { files.set(key, { bytes: new Uint8Array(value.buffer.slice(0)), uploaded: new Date() }); },
     async get(key) { const o = files.get(key); return o ? { arrayBuffer: async () => o.bytes.slice().buffer } : null; },
     async list({ prefix, cursor, limit }) {
       const keys = [...files.keys()].filter(k => k.startsWith(prefix) && k > (cursor || '')).sort(), page = keys.slice(0, Math.min(limit, 2));
@@ -37,11 +38,12 @@ async function server(t, count = 40) {
 }
 // One browser: its Cache Storage and localStorage outlive its pages.
 function browser(f) {
-  const store = new Map(), local = new Map(), asked = [], b = { store, local, asked, full: false, on: null };
+  const store = new Map(), local = new Map(), asked = [], b = { store, local, asked, full: false, on: null, chrome: true };
   b.page = (extra, plain) => {
     const timers = [];
     const context = vm.createContext({
-      window: { addEventListener() {}, crypto, TextDecoder }, crypto, URL, Response, TextEncoder, TextDecoder, Uint8Array, Promise, console,
+      window: { addEventListener() {}, crypto, TextDecoder }, crypto,
+      navigator: b.chrome ? { userAgentData: { brands: [{ brand: 'Not)A;Brand', version: '24' }, { brand: 'Chromium', version: '150' }] } } : {}, URL, Response, TextEncoder, TextDecoder, Uint8Array, Promise, console,
       location: new URL(ORIGIN + '/search'), setTimeout: (fn, ms) => { if (!ms) timers.push(fn); else setTimeout(fn, ms / 100).unref(); },
       document: { baseURI: ORIGIN + '/search', cookie: '', querySelector: () => null },
       localStorage: { getItem: k => local.has(k) ? local.get(k) : null, setItem: (k, v) => local.set(k, String(v)), removeItem: k => local.delete(k) },
@@ -57,7 +59,7 @@ function browser(f) {
         const path = String(url).replace(ORIGIN, '');
         asked.push(path);
         const answer = b.on && await b.on(path, options);
-        return answer || f.request(path);
+        return answer || f.request(path, b.chrome ? { headers: CHROME } : {});
       }, ...extra });
     vm.runInContext(DATA_JS, context);
     if (!plain) vm.runInContext(CHANGES_JS, context);
@@ -81,14 +83,13 @@ const SINCE = /&since=/;
 
 test('a patch rebuilds the feed exactly, whatever moved, came or went', () => {
   let s = 7; const rnd = n => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) % n;
-  const row = i => ({ slug: 's' + i, text: 'a,\n"},{" ' + rnd(1e6), n: [1, 2] });
+  const row = i => ({ slug: 's' + i, text: 'é太\ud83d\ude00\ud83d,\n"},{" ' + rnd(1e6), n: [1, 2] });
   const apply = (body, patch) => {
-    const old = body.slice(2, -2).split(',\n'), out = [];
-    for (const line of patch.split('\n').slice(1)) {
-      if (line[0] === '{') { out.push(line); continue; }
-      const [from, count] = line.split(',').map(Number); out.push(...old.slice(from, from + count));
-    }
-    return out.length ? '[\n' + out.join(',\n') + '\n]' : '[]';
+    const old = Buffer.from(body), out = patch.split('\n').slice(1).map(line => {
+      if (line[0] === '{') return Buffer.from(line);
+      const [from, length] = line.split(',').map(Number); return old.subarray(from, from + length);
+    });
+    return '[' + out.join(',') + ']';
   };
   for (let round = 0; round < 400; round++) {
     const before = Array.from({ length: rnd(30) }, (_, i) => row(i)), after = before.slice();
@@ -100,11 +101,10 @@ test('a patch rebuilds the feed exactly, whatever moved, came or went', () => {
       else if (what === 3) after.reverse();
       else if (after[at]) after.push(after[at]);        // the same row twice
     }
-    const a = feedText(before), b = feedText(after);
-    same(JSON.parse(b), after);
-    const marks = unpackMarks(packMarks(feedRows(a).marks).slice().buffer);
-    if (!before.length) { assert.equal(marks, null); continue; }
-    assert.equal(apply(a, feedPatch(marks, b, feedRows(b), {})), b, 'round ' + round);
+    const a = JSON.stringify(before), b = JSON.stringify(after), old = feedMarks(before, a), now = feedMarks(after, b);
+    if (!before.length) assert.equal(old, null);
+    if (!old || !now) continue;
+    assert.equal(apply(a, feedPatch(unpackMarks(old.buffer), now, b, {})), b, 'round ' + round);
   }
 });
 
@@ -136,7 +136,7 @@ test('a returning reader downloads the changed rows and gets the same feed', asy
       const path = 'characters.json?fields=' + fields, got = await b.visit(path);
       same(got, await truth(f, '/' + path), 'step ' + i);
       assert.equal(b.asked.length, 1); assert.match(b.asked[0], SINCE);
-      const answer = await (await f.request(b.asked[0])).text(), whole = await (await f.request('/' + path)).text();
+      const answer = await (await f.request(b.asked[0], { headers: CHROME })).text(), whole = await (await f.request('/' + path)).text();
       assert.ok(answer.length < whole.length / 4, `step ${i}: ${answer.length} of ${whole.length}`);
     }
     if (i === 3) assert.ok(before !== JSON.stringify(await truth(f)), 'the collection did change its characters');
@@ -160,7 +160,7 @@ test('everything that can go wrong ends in the whole feed', async t => {
     'marks gone': () => f.env.ART.files.clear(),
     'R2 down': () => { f.env.ART.get = async () => { throw new Error('R2 is down'); }; },
     'no R2 at all': () => { f.env.ART = undefined; },
-    'marks of another list': () => { for (const o of f.env.ART.files.values()) o.bytes = o.bytes.slice(4); },
+    'marks of another list': () => { for (const o of f.env.ART.files.values()) o.bytes = o.bytes.slice(12); },
     'another feed format': b => { const kept = b.store.get(key); kept.headers.ETag = kept.headers.ETag.replace(/-f\d+/, '-f1'); b.local.set('botc_feed:card', kept.headers.ETag + ' ' + Date.now()); },
     'a copy that is not what it says': b => { const kept = b.store.get(key); kept.body = new TextEncoder().encode(new TextDecoder().decode(kept.body).replace('Name 7', 'Name X')).buffer; },
     'a copy cut short': b => { const kept = b.store.get(key); kept.body = kept.body.slice(0, 900); },
@@ -214,7 +214,7 @@ test('drafts are never kept, and never in a change', async t => {
   f.insert('characters', 'secret', { name: 'Secret', team: 'demon', ability: 'Hidden.' }, 'draft');
   f.db.exec("INSERT INTO users(id,username,password_hash,is_admin) VALUES(1,'boss','x',1)");
   f.state.sessions.set('sess:a', { userId: 1, username: 'boss', isAdmin: true });
-  b.on = path => f.request(path, { headers: { Cookie: 'botc_session=a' } });
+  b.on = path => f.request(path, { headers: { ...CHROME, Cookie: 'botc_session=a' } });
   const drafts = await b.visit('characters.json?fields=card&drafts=1');
   assert.ok(drafts.some(c => c.slug === 'secret'));
   assert.deepEqual([b.store.size, b.local.size], [0, 0]);
@@ -232,7 +232,7 @@ test('the plain feed keeps its ETag and its 304, and the marks are pruned', asyn
   assert.ok(Array.isArray(await (await f.request('/scripts.json?fields=browse&since=x')).json()));
   assert.ok(Array.isArray(await (await f.request('/characters.json?since=x')).json()));
   await f.settle();
-  for (let i = 0; i < 5; i++) await f.env.ART.put('feed-marks/old-' + i, new Uint8Array(4));
+  for (let i = 0; i < 5; i++) await f.env.ART.put('feed-marks/old-' + i, new Uint32Array(3));
   for (const [key, o] of f.env.ART.files) if (/old/.test(key)) o.uploaded = new Date(Date.now() - 20 * 86400000);
   await f.hooks.pruneFeedMarks(f.env);
   assert.deepEqual([...f.env.ART.files.keys()].map(k => k.replace(/-.{16}$/, '')), ['feed-marks/grid']);
@@ -295,7 +295,7 @@ test('only the five pages that wait on the list load it', async () => {
   for (const name of await readdir(root)) if (/\.html$/.test(name)) {
     const html = await readFile(new URL(name, root), 'utf8');
     if (/feed-changes\.js"/.test(html)) { found.push(name); assert.match(html, /assets\/data\.js"><\/script>\n<script src="assets\/feed-changes\.js"/, name); }
-    if (/data-feed-preload/.test(html)) assert.match(html, /feed-changes\.js"/, name);
+    assert.equal(/data-feed-preload/.test(html), name === 'search.html', name);
   }
   assert.deepEqual(found.sort(), ['grimoire.html', 'publish-script.html', 'script.html', 'search.html', 'tokens.html']);
 });
@@ -314,12 +314,15 @@ test('switched off, nothing is asked for, kept or written, and it goes off witho
   assert.deepEqual([b.store.size, b.local.size], [0, 0], 'the first visit after it goes off clears up');
   for (let i = 0; i < 2; i++) { same(await b.visit(), await truth(f)); assert.deepEqual(b.asked, ['/' + path]); }
   assert.deepEqual([b.store.size, b.local.size, f.env.ART.files.size], [0, 0, marks]);
-  assert.equal((await f.request('/' + path + '&since=x')).headers.get('X-Botc-Feed-Changes'), 'off');
+  assert.equal((await f.request('/' + path + '&since=x', { headers: CHROME })).headers.get('X-Botc-Feed-Changes'), 'off');
   assert.equal((await flip(true)).status, 200);
   await b.visit(); assert.equal(b.store.size, 1);
   // A site that never set it is off.
   const g = await fixture(); t.after(() => g.finish());
-  assert.equal((await g.request('/' + path)).headers.get('X-Botc-Feed-Changes'), 'off');
+  const first = await g.request('/' + path, { headers: CHROME }), tag = first.headers.get('ETag');
+  assert.equal(first.headers.get('X-Botc-Feed-Changes'), 'off');
+  // A 304 has to say it too, or the browser goes by its stored copy's "on".
+  if (tag) assert.equal((await g.request('/' + path, { headers: { ...CHROME, 'If-None-Match': tag } })).headers.get('X-Botc-Feed-Changes'), 'off');
 });
 
 test('a long run of real saves, drafts, deletes, renames and collection edits stays byte for byte the feed', async t => {
@@ -363,4 +366,28 @@ test('a long run of real saves, drafts, deletes, renames and collection edits st
   }
   for (const path of ['/api/character', '/api/collection', '/api/publish', '/api/delete', '/api/admin/curata']) assert.ok(done[path + ' 200'] > 3, path + ' ' + JSON.stringify(done));
   assert.ok(small > 250 && whole === 0, small + ' changes, ' + whole + ' whole');
+});
+
+test('Safari and Firefox get exactly what they got, switched on or off', async t => {
+  const f = await server(t), path = 'characters.json?fields=card', all = async (url, headers) => {
+    const res = await f.request(url, { headers }); return { status: res.status, headers: [...res.headers].filter(h => h[0] !== 'server-timing'), body: await res.text() };
+  };
+  await b0(); async function b0() { const b = browser(f); await b.visit(); }   // a Chromium reader has made copies and marks
+  const etag = (await f.request('/' + path)).headers.get('ETag');
+  edit(f, 'char-1', { ability: 'Newer.' }); await f.hooks.bumpContentVersion(f.env);
+  const ask = async () => [await all('/' + path, {}), await all('/' + path, { 'If-None-Match': etag }), await all('/characters.json?fields=grid', {}),
+    // Even one that asks: the server decides who is on the list.
+    await all('/' + path + '&since=' + encodeURIComponent(etag), {}), await all('/' + path + '&since=' + encodeURIComponent(etag), { 'Sec-CH-UA': '"Safari";v="26"' })];
+  const on = await ask();
+  assert.doesNotMatch(JSON.stringify(on.map(r => r.headers)), /feed-changes/i);
+  assert.equal(on[0].body, JSON.stringify(JSON.parse(on[0].body)), 'the feed as JSON.stringify writes it, as it always was');
+  for (const i of [3, 4]) assert.equal(on[i].body, on[0].body);
+  f.db.exec("UPDATE settings SET value='0' WHERE key='feed_changes'"); await f.hooks.bumpContentVersion(f.env);
+  const off = await ask(), tagless = r => JSON.stringify(r).replace(/-v[\w.-]+-h/g, '-h');
+  assert.equal(tagless(off), tagless(on));
+  // In the page the script stops before it reads, asks or keeps anything.
+  f.db.exec("UPDATE settings SET value='1' WHERE key='feed_changes'"); await f.hooks.bumpContentVersion(f.env);
+  const b = browser(f); b.chrome = false;
+  assert.equal(b.page().open, undefined);
+  for (let i = 0; i < 2; i++) { same(await b.visit(), await truth(f)); assert.deepEqual([b.asked, b.store.size, b.local.size], [['/' + path], 0, 0]); }
 });
