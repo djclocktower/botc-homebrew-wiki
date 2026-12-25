@@ -357,18 +357,18 @@ import base64 as _b64
 # size (about 0.4 MB a character, 0.16 MB a reminder at 400 dpi). A run keeps
 # only its own tokens, up to KEEP_MAX bytes; what does not fit is drawn again.
 KEEP_MAX = 64 * 1024 * 1024
-_kept, _kept_from, _blanks = {}, [], {}
+_tokens_kept, _tokens_from, _blanks = {}, [], {}
 
 def _drawn_from():
     return [deco.BARE, deco.FLOWER, deco.CUSTOM_TOP, deco.L_FIRST, deco.L_OTHER,
             reminder.BLANK] + list(glyphs._drawn.values())
 
 def _check_kept():
-    global _kept_from
+    global _tokens_from
     now = _drawn_from()
-    if len(now) != len(_kept_from) or any(a is not b for a, b in zip(now, _kept_from)):
-        _kept.clear(); _blanks.clear()
-        _kept_from = now
+    if len(now) != len(_tokens_from) or any(a is not b for a, b in zip(now, _tokens_from)):
+        _tokens_kept.clear(); _blanks.clear()
+        _tokens_from = now
 
 def _blank(kind, margin, now, to, used):
     k = (kind, margin, now, to)
@@ -391,7 +391,7 @@ def _token(kind, o, what, draw, used):
     key = json.dumps([kind, margin, now, to, what], sort_keys=True)
     used.add(key)
     ref = _blank(kind, margin, now, to, used)
-    hit = _kept.get(key)
+    hit = _tokens_kept.get(key)
     if hit:
         data, size, plain, marks = hit
         a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
@@ -401,10 +401,10 @@ def _token(kind, o, what, draw, used):
     a = np.asarray(img)
     plain = a.shape != ref.shape          # a saved token of another shape
     data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
-    if sum(len(v[0]) for v in _kept.values()) + len(data) > KEEP_MAX:
-        for k in [k for k in _kept if k not in used]: del _kept[k]
-    if sum(len(v[0]) for v in _kept.values()) + len(data) <= KEEP_MAX:
-        _kept[key] = (data, img.size, plain, marks)
+    if sum(len(v[0]) for v in _tokens_kept.values()) + len(data) > KEEP_MAX:
+        for k in [k for k in _tokens_kept if k not in used]: del _tokens_kept[k]
+    if sum(len(v[0]) for v in _tokens_kept.values()) + len(data) <= KEEP_MAX:
+        _tokens_kept[key] = (data, img.size, plain, marks)
     return img, marks
 
 def _build(characters, o, notes=None):
@@ -479,7 +479,7 @@ def _build(characters, o, notes=None):
             rimg, letters = _token('reminder', o, [r['text'], a, art_id], draw_rem, used)
             if letters: note('letters', e)
             rems.extend([rimg] * rc)
-    for d in (_kept, _blanks):
+    for d in (_tokens_kept, _blanks):
         for k in [k for k in d if k not in used]: del d[k]
     return chars, rems
 

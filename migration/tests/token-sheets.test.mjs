@@ -42,7 +42,7 @@ def press(cs, **o):
     return len(drawn), r
 def pages(r): return [f['b64'] for f in r['files']]
 def fresh(cs, **o):
-    wr._kept.clear(); return press(cs, **o)[1]
+    wr._tokens_kept.clear(); return press(cs, **o)[1]
 ${code}
 `], { cwd: tokens, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8' });
     assert.equal(out.status, 0, out.stderr);
@@ -132,10 +132,10 @@ print(json.dumps(out))`);
 test('what is kept has a limit, and is only what the last sheets used', { skip }, async () => {
   const r = await python(`
 A = [token('One'), token('Two'), token('Three')]
-size = lambda: sum(len(v[0]) for v in wr._kept.values())
-full = press(A)[1]; all3 = size(); kept = len(wr._kept)
-press(A[:1]); one = len(wr._kept)
-wr._kept.clear(); wr.KEEP_MAX = all3 // 2
+size = lambda: sum(len(v[0]) for v in wr._tokens_kept.values())
+full = press(A)[1]; all3 = size(); kept = len(wr._tokens_kept)
+press(A[:1]); one = len(wr._tokens_kept)
+wr._tokens_kept.clear(); wr.KEEP_MAX = all3 // 2
 press(A); under = size() <= wr.KEEP_MAX; n, again = press(A)
 print(json.dumps([kept, one, under, 0 < n < 4, again == full]))`);
   assert.deepEqual(r, [4, 2, true, true, true]);
