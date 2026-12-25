@@ -675,12 +675,18 @@ body.gm-focus .gm-app { height: 100svh; }
 }
 .gm-rem:not(.gm-rem-add) { transition-property: left, top, width, font-size, opacity, scale; }
 /* who the table is waiting on */
-@keyframes gm-halo { 0%, 100% { box-shadow: 0 0 6px 1px var(--glow), 0 0 0 0 var(--glow); } 50% { box-shadow: 0 0 16px 4px var(--glow), 0 0 0 3px var(--glow); } }
-.gm-seat.wake .gm-token { --glow: var(--gm-gold); animation: gm-halo 1.8s ease-in-out infinite; }
-.gm-seat.lit .gm-token { box-shadow: 0 0 0 3px var(--gm-gold), 0 0 18px 4px var(--gm-gold); animation: none; }
-.gm-seat.marked .gm-token { --glow: var(--gm-h-demon); animation: gm-halo 1.6s ease-in-out infinite; }
-.gm-seat.nominee .gm-token { --glow: var(--gm-gold); animation: gm-halo 1.4s ease-in-out infinite; }
-.gm-app.gm-choose .gm-seat:not(.from) .gm-token { --glow: var(--gm-hi); animation: gm-halo 1.2s ease-in-out infinite; }
+/* The glow is two still shadows, the token's own and a brighter one on its
+   ::after that fades in and out: only opacity moves, so nothing is repainted. */
+@keyframes gm-halo { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+.gm-seat .gm-token::after {
+  content: var(--halo); position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 16px 4px var(--glow), 0 0 0 3px var(--glow); animation: gm-halo var(--beat) ease-in-out infinite;
+}
+.gm-seat.wake .gm-token { --halo: ''; --glow: var(--gm-gold); --beat: 1.8s; box-shadow: 0 0 6px 1px var(--glow); }
+.gm-seat.lit .gm-token { --halo: none; box-shadow: 0 0 0 3px var(--gm-gold), 0 0 18px 4px var(--gm-gold); }
+.gm-seat.marked .gm-token { --halo: ''; --glow: var(--gm-h-demon); --beat: 1.6s; box-shadow: 0 0 6px 1px var(--glow); }
+.gm-seat.nominee .gm-token { --halo: ''; --glow: var(--gm-gold); --beat: 1.4s; box-shadow: 0 0 6px 1px var(--glow); }
+.gm-app.gm-choose .gm-seat:not(.from) .gm-token { --halo: ''; --glow: var(--gm-hi); --beat: 1.2s; box-shadow: 0 0 6px 1px var(--glow); }
 .gm-seat.swept .gm-token { scale: 1.06; transition: translate .2s, box-shadow .3s, scale .3s; }
 /* entrances */
 @keyframes gm-pop { from { opacity: 0; scale: .2; } 70% { opacity: 1; scale: 1.18; } to { opacity: 1; scale: 1; } }
@@ -768,9 +774,9 @@ li.done .gm-tick svg path { animation: gm-draw .3s ease-out; }
 .gm-rem.dragging { z-index: 40; pointer-events: none; opacity: .85; transition: none; }
 .gm-rem { -webkit-touch-callout: none; touch-action: manipulation; }
 .gm-app.gm-dragging, .gm-app.gm-dragging * { cursor: grabbing; }
-.gm-seat.dragging .gm-token, .gm-seat.droptarget .gm-token { animation: none; }
+.gm-seat.dragging .gm-token, .gm-seat.droptarget .gm-token { --halo: none; }
 @media (prefers-reduced-motion: reduce) {
-  .gm-app *, .gm-app::before, .gm-app::after, .gm-modal *, .gm-toast { transition: none !important; animation: none !important; }
+  .gm-app *, .gm-app *::before, .gm-app *::after, .gm-app::before, .gm-app::after, .gm-modal *, .gm-toast { transition: none !important; animation: none !important; }
   .gm-timer.done { background: var(--gm-gold); }
 }
 </style>
