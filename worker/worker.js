@@ -7,6 +7,7 @@
  *
  * Routes it handles:
  *   GET  /characters.json     -> built from D1 (published pages only)
+ *                                ?fields=card&script={slug}: that script's rows
  *   GET  /collections.json    -> built from D1
  *   GET  /scripts.json        -> built from D1
  *     ?drafts=1               -> ADMINS ONLY: also includes draft rows, each
@@ -7748,11 +7749,21 @@ async function buildPublicJSON(env, table, opts = {}) {
   // Scripts and collections read their PK too: a legacy blob without a
   // `slug` is stamped with it below, or the browse feed had no key for it.
   const cols = (chars ? 'data, status, slug, url_slug' : 'data, status, slug') + ', updated_at';
+  // `opts.slugs`: only those rows, read by primary key and in the feed's own
+  // order. D1 takes 100 bound values, so in chunks, sorted here (an ORDER BY
+  // rowid beside the IN walks the whole table).
+  const readSlugs = async () => {
+    const chunks = [];
+    for (let i = 0; i < opts.slugs.length; i += 90) chunks.push(opts.slugs.slice(i, i + 90));
+    const got = await Promise.all(chunks.map(c => env.DB.prepare(
+      `SELECT ${cols}, rowid AS at FROM ${table} WHERE ${where} AND slug IN (${c.map(() => '?').join(',')})`).bind(...c).all()));
+    return { results: got.flatMap(g => g.results).sort((a, b) => a.at - b.at) };
+  };
   // Fail closed: a transient database error must not retry without the
   // published-only filter and expose drafts in a public, cached response.
   // The url_slug column is added (and the same query retried) only when the
   // read says it is missing — not by an ALTER in front of every build.
-  const readRows = () => env.DB.prepare(`SELECT ${cols} FROM ${table} WHERE ${where} ORDER BY rowid`).all();
+  const readRows = () => opts.slugs ? readSlugs() : env.DB.prepare(`SELECT ${cols} FROM ${table} WHERE ${where} ORDER BY rowid`).all();
   // The collection sets the two passes at the end read come from one shared,
   // memoised query: start it beside the character read, not after it.
   if (chars) { curataCollections(env).catch(() => {}); includeCollections(env).catch(() => {}); }
@@ -8777,6 +8788,38 @@ async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
     _feedBodyCache.set(memoKey, { version, body });
     return body;
   });
+}
+
+/* ---- the card feed, one script's rows of it ----
+   GET /characters.json?fields=card&script={slug or custom address}
+   For the pages that open one script (the Grimoire, the script editor): the
+   rows of ?fields=card for its roster and nothing else, the same bytes in the
+   same order, a few KB instead of the whole feed. Official `off-` entries are
+   not in the card feed and so not here either.
+
+   A script that is a draft, deleted or unknown is one and the same 404, so
+   nothing here says a draft exists; the page then asks for the whole feed.
+   The script's row is read on every request, never through the version memo,
+   so a roster saved a moment ago is answered as saved. Nothing is kept: it is
+   a read by primary key of one roster (200 at most), and the ETag
+   (the feed's version and the roster) answers a repeat visit before that. */
+async function scriptCards(env, request, key) {
+  const [version, bySlug] = await Promise.all([
+    contentVersion(env, FEED_DEPS.characters), contentPageRow(env, 'script', key)
+  ]);
+  const row = (await preferCustomUrl(env, 'script', key, bySlug)) || (await rowByCustomUrl(env, 'script', key));
+  if (!row || row.status !== 'published') return jsonResponse({ error: 'Not found' }, { status: 404 });
+  const roster = parseData(row).characters;
+  const slugs = [...new Set(Array.isArray(roster) ? roster : [])]
+    .filter(s => typeof s === 'string' && s && !s.startsWith('off-'));
+  const etag = `W/"characters-card-v${version}-f${FEED_FORMAT_V}-r${fnv1a(slugs.join('|'))}"`;
+  const headers = { ...JSON_HEADERS, ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL };
+  if ((request.headers.get('If-None-Match') || '') === etag) return new Response(null, { status: 304, headers });
+  const flags = {};
+  const body = JSON.stringify(slugs.length ? await buildPublicJSON(env, 'characters', { fields: 'card', slugs, flags }) : []);
+  return flags.degraded
+    ? new Response(DEGRADED_FEED + body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } })
+    : new Response(body, { headers });
 }
 
 /* ---- small summaries of the character feed ----
@@ -11590,6 +11633,13 @@ const app = {
       // note above.
       if (includeDrafts) {
         return jsonResponse(await buildPublicJSON(env, table, { includeDrafts, fields }));
+      }
+
+      const script = fields === 'card' && !wantsDrafts && url.searchParams.get('script');
+      if (script) {
+        const res = await scriptCards(env, request, script);
+        // No query count on a miss: a draft takes one fewer than nothing.
+        return res.status === 404 ? res : withServerTiming(env, res);
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);

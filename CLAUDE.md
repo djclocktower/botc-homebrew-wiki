@@ -49,7 +49,13 @@ Key dynamic behavior:
   top-bar search; homepage summaries now use `/api/home`), `?fields=card` (the
   tools: Script Builder, editors, Token Tool, importers — everything
   `buildSchema()` needs to export a script) and the bare URL (the whole
-  almanac, for `/api/seed` and a few admin tools). See "Caching" for which
+  almanac, for `/api/seed` and a few admin tools). A page that opens ONE
+  script asks `?fields=card&script={slug or custom address}` (`scriptCards()`):
+  the card feed's own rows for that roster, a few KB, read by primary key and
+  not kept. A draft or unknown script is the same 404. **The page loads the
+  whole feed whenever the answer leaves out anybody on the roster**
+  (`resolveScript()` in grimoire.js, `rosterReady()` in publish-script.html,
+  where nothing is filled in, rearranged or saved until it has). See "Caching" for which
   page uses which and why. A page that only COUNTS characters gets a small
   answer instead of a feed: `/api/tag-counts` (/tags), `/api/collection-tiles`
   (/all-collections) and `/api/did-you-mean` (the 404 page) — see "Caching".
