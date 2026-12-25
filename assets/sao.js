@@ -90,6 +90,21 @@
     return (a.name || '').localeCompare(b.name || '');
   }
 
+  /* The same order over a whole list, in place (dir -1 for descending). Each
+     row is ranked once, not once per comparison: a long list makes tens of
+     thousands of those, and ranking tries every prefix. */
+  function saoSort(list, dir) {
+    var flip = dir < 0 ? -1 : 1;
+    var rows = list.map(function (c) {
+      return { c: c, rank: saoRank(c.ability), len: (c.ability || '').length, name: c.name || '' };
+    });
+    rows.sort(function (a, b) {
+      return flip * ((a.rank - b.rank) || (a.len - b.len) || (a.name.length - b.name.length) || a.name.localeCompare(b.name));
+    });
+    rows.forEach(function (r, i) { list[i] = r.c; });
+    return list;
+  }
+
   /* Sort a roster of character slugs: group by team (TEAM_ORDER), SAO-sort
      within each group, unknown teams after, then slugs with no matching
      character object last in their original order (never dropped). */
@@ -117,12 +132,13 @@
     window.SAO_PREFIXES = SAO_PREFIXES;
     window.saoRank = saoRank;
     window.saoCompare = saoCompare;
+    window.saoSort = saoSort;
     window.sortRosterSAO = sortRosterSAO;
     window.SAO_TEAM_ORDER = TEAM_ORDER;
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-      SAO_PREFIXES: SAO_PREFIXES, saoRank: saoRank, saoCompare: saoCompare,
+      SAO_PREFIXES: SAO_PREFIXES, saoRank: saoRank, saoCompare: saoCompare, saoSort: saoSort,
       sortRosterSAO: sortRosterSAO, TEAM_ORDER: TEAM_ORDER
     };
   }
