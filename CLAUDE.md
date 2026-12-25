@@ -4163,6 +4163,9 @@ How the three pieces fit:
    one key across deploys) and takes subfolders, not the sealed vendor ones.
    On a page that arrives with cards in it, it skips what people wrote
    (`SiteText.skip`, plus the rest of each card).
+   Files are asked for a few at a time (`quiet`, live mode's rescan: three,
+   at low priority, a stale list only after the page has loaded) but read strictly in list order, so arrival order never
+   changes the list; `no-cache` still asks the server about every file.
 2. **Only the changes are stored.** `POST /api/admin/site-text` writes one row
    per rewritten string into `site_text` (`scope`, `original`, `replacement`).
    Saving a replacement equal to the original — or Undo — deletes the row and
