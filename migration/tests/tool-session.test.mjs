@@ -21,7 +21,11 @@ async function open(path, ls, me, { ss = store(), cookie = 'botc_li=1' } = {}) {
   const calls = [], on = {};
   const page = { me, reloads: 0, calls };
   const listen = (name, f) => { (on[name] = on[name] || []).push(f); };
-  const document = { baseURI: 'https://botchomebrew.wiki/', cookie, hidden: false, addEventListener: listen };
+  // Setting one cookie leaves the others, as in a browser.
+  const jar = new Map(cookie ? [cookie.split('=')] : []);
+  const document = { baseURI: 'https://botchomebrew.wiki/', hidden: false, addEventListener: listen,
+    get cookie() { return [...jar].map(c => c.join('=')).join('; '); },
+    set cookie(v) { const [k, x] = v.split(';')[0].split('='); if (/Max-Age=0/.test(v)) jar.delete(k); else jar.set(k, x); } };
   const context = vm.createContext({
     window: { addEventListener: listen }, URL, document, localStorage: ls, sessionStorage: ss,
     location: { pathname: path, protocol: 'https:', origin: 'https://botchomebrew.wiki', reload() { page.reloads++; } },

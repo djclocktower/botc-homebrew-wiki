@@ -6213,16 +6213,21 @@ the list pages) are now restorable. The rules that make it safe:
   reloads if it sees that happen (`fromStore()`).
 - **`botc_gen`** is a cookie the Worker changes on every login, logout and
   non-GET `/api/` call by a signed-in browser (`GEN_QUIET` lists the ones no
-  page's text depends on). data.js reloads a restored reading page (`READING`)
-  when it differs from what it was when the page was drawn, or after ten
-  minutes. Leaving an editor changes it too, since a save's reply can be lost.
-- The first page loaded after a change also tells the remembered ones over a
-  BroadcastChannel, which makes Chrome drop them, so a signed-out reader never
-  sees even one frame of the old page. A logout that loads no page calls
-  `BotcData.tellRemembered()` itself.
+  page's text depends on). The next page to load says so over a
+  BroadcastChannel, which makes Chrome drop every remembered reading page.
+  A page that saves or ends the login (`WRITER` in data.js) does it as it
+  opens and as it is left, so Back from an editor always asks the Worker. **A
+  new editor or login page goes in `WRITER`.**
+- **Nothing private stays in memory.** Code that draws owner or admin controls
+  on a reading page calls `BotcData.ownControls()` first; the next page a
+  signed-in reader opens then drops that page. Do the same in anything new.
+- **A restored page asks for its version** (a HEAD of its own address, against
+  the `page` entry of its own `Server-Timing`) and loads again if anybody has
+  changed the wiki since. Signed-in readers only; it is kept if the check
+  cannot be made, or while somebody is typing.
+- Where the browser did not drop the page, `pageshow` hides and reloads one
+  with another `botc_gen`, with private controls, or over ten minutes old.
 - Editors and tools are never reloaded by this: they may hold unsaved work.
-- A new non-GET route needs nothing. A write on a GET, or outside `/api/`,
-  would not be noticed.
 
 **The login hint.** The session cookie is HttpOnly, so every page used to ask
 `/api/me` — logged-out first visits included, and twice on `/c/` and

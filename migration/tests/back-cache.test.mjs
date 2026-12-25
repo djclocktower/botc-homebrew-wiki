@@ -36,6 +36,21 @@ test('published shared pages may be restored by Back, on a miss and on a hit', a
   }
 });
 
+// What a restored page compares with a HEAD of its own address.
+test('a page names its version, the same for a HEAD, and any edit moves it', async t => {
+  const f = await site(t);
+  const mark = async (path, opts) => /page;desc="([^"]+)"/.exec((await f.safeRequest(path, opts)).headers.get('Server-Timing') || '')?.[1];
+  for (const path of ['/c/test-set/open', '/all-characters']) {
+    const was = await mark(path, member(1)); await f.settle();
+    assert.ok(was, path);
+    assert.equal(await mark(path, member(2)), was);
+    assert.equal(await mark(path, { ...member(1), method: 'HEAD' }), was);
+    await f.hooks.bumpContentVersion(f.env, 'character');
+    assert.notEqual(await mark(path, { ...member(1), method: 'HEAD' }), was, path);
+  }
+  assert.equal(await mark('/c/test-set/hidden', member(1)), undefined);
+});
+
 test('drafts, private-parent pages, missing and degraded pages stay no-store', async t => {
   const f = await site(t);
   assert.equal(cc(await f.safeRequest('/c/test-set/hidden', member(1))), 'no-store');
@@ -81,16 +96,20 @@ async function page(path, cookie) {
     documentElement: { style: {}, setAttribute() {}, removeAttribute() {}, hasAttribute: () => false } };
   const storage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
   class D extends Date { static now() { return now; } }
-  const nav = { type: 'navigate', transferSize: 5000, decodedBodySize: 9000 };
+  const nav = { type: 'navigate', transferSize: 5000, decodedBodySize: 9000, serverTiming: [{ name: 'page', description: 'v1' }] };
+  const live = { version: 'v1', heads: 0 };
   const window = { addEventListener: (ev, fn) => (on[ev] ||= []).push(fn), document };
   const ctx = { window, document, localStorage: storage, sessionStorage: storage, Date: D, URL, Promise, Map, CustomEvent: class {}, history: {},
-    performance: { getEntriesByType: () => [nav] }, setTimeout, fetch: async () => { throw new Error('no network'); },
-    location: { pathname: path, protocol: 'https:', reload() { reloads++; } },
-    BroadcastChannel: class { postMessage(m) { sent.push(m); } close() {} } };
+    performance: { getEntriesByType: () => [nav] }, setTimeout, fetch: async (url, o) => {
+      if (!o || o.method !== 'HEAD' || live.version === null) throw new Error('no network');
+      live.heads++; return { headers: { get: () => 'page;desc="' + live.version + '", d1;desc="0 queries"' } };
+    },
+    location: { pathname: path, href: 'https://x' + path, protocol: 'https:', reload() { reloads++; } },
+    BroadcastChannel: class { constructor(n) { this.n = n; } postMessage() { sent.push(this.n); } close() {} } };
   vm.runInNewContext(src, ctx);
   const fire = (ev, e = {}) => { let stopped = false; e.stopImmediatePropagation = () => { stopped = true; };
     for (const fn of on[ev] || []) { fn(e); if (stopped) break; } return stopped; };
-  return { document, nav, sent, wait: ms => { now += ms; }, get reloads() { return reloads; },
+  return { document, nav, sent, live, data: window.BotcData, settle: () => new Promise(r => setTimeout(r, 5)), wait: ms => { now += ms; }, get reloads() { return reloads; },
     leave: () => fire('pagehide'), back: (persisted = true) => fire('pageshow', { persisted }) };
 }
 const IN = 'botc_li=1; botc_gen=a';
@@ -113,6 +132,31 @@ test('Back reloads a reading page after a save, a logout, a switch or a long tim
   }
 });
 
+test('a restored page asks for its version, and loads again only when somebody has changed it', async () => {
+  for (const [what, set, reload] of [
+    ['unchanged', () => {}, 0],
+    ['edited by somebody else', p => { p.live.version = 'v2'; }, 1],
+    ['taken down', p => { p.live.version = ''; }, 1],
+    ['no connection', p => { p.live.version = null; }, 0],
+    ['a comment half written', p => { p.live.version = 'v2'; p.document.activeElement = { tagName: 'TEXTAREA', value: 'I think' }; }, 0]
+  ]) {
+    const p = await page('/c/set/name', IN);
+    p.leave(); set(p); p.back(); await p.settle();
+    assert.equal(p.reloads, reload, what);
+  }
+  const guest = await page('/c/set/name', '');
+  guest.leave(); guest.back(); await guest.settle();
+  assert.equal(guest.live.heads, 0, 'signed out it costs no request');
+});
+
+test('a page with private controls never comes back from memory', async () => {
+  const p = await page('/c/set/name', IN);
+  p.data.ownControls(); p.leave(); p.back();
+  assert.equal(p.reloads, 1);
+  // And every page a signed-in reader opens tells such pages to go.
+  assert.ok((await page('/tools', 'botc_li=1')).sent.includes('botc_own'));
+});
+
 test('a copy out of the browser\'s own store is loaded again; a first visit never is', async () => {
   const p = await page('/all-characters', IN);
   p.back(false); assert.equal(p.reloads, 0);
@@ -120,16 +164,20 @@ test('a copy out of the browser\'s own store is loaded again; a first visit neve
   p.nav.type = 'back_forward'; p.back(false); assert.equal(p.reloads, 1);
 });
 
-test('editors and tools are never reloaded by this, and leaving an editor counts as a save', async () => {
-  for (const path of ['/edit', '/create', '/publish-script', '/script', '/tokens']) {
+test('editors and tools are never reloaded by this, and opening or leaving a page that saves counts as a save', async () => {
+  for (const [path, writer] of [['/edit', 1], ['/create', 1], ['/publish-news', 1], ['/dashboard', 1], ['/account', 1], ['/login', 1], ['/script', 0], ['/tokens', 0]]) {
     const p = await page(path, IN);
+    // Told as it opens, before a save or a logout can happen there.
+    assert.equal(/botc_gen=(?!a)/.test(p.document.cookie), !!writer, path);
+    if (writer) assert.ok(p.sent.includes('botc_gen'), path);
+    const opened = p.document.cookie;
     p.leave();
-    assert.equal(/botc_gen=(?!a)/.test(p.document.cookie), !/script$|tokens/.test(path) || path === '/publish-script', path);
+    assert.equal(p.document.cookie !== opened, !!writer, path);
     p.document.cookie = ''; p.back();
     assert.equal(p.reloads, 0, path);
   }
 });
 
 test('the first page after a change tells the remembered ones', async () => {
-  assert.deepEqual((await page('/', 'botc_gen=z')).sent, ['false|z']);
+  assert.deepEqual((await page('/', 'botc_gen=z')).sent, ['botc_gen']);
 });

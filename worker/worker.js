@@ -11408,6 +11408,9 @@ function onceAsync(fn) {
    in caches.default, so a cache hit never replays a miss's numbers. */
 const SERVER_TIMING = Symbol('server-timing');
 const SERVER_TIMING_PATHS = /^\/(?:c|s|collection|news|p)\/|^\/(?:characters|scripts|collections)\.json$|^\/api\/(?:boot|home)$/;
+// `page` is what a page restored by Back compares with a HEAD of its own
+// address (stillCurrent() in data.js). The one entry that is not diagnostics.
+const pageMark = version => 'page;desc="' + encodeURIComponent(version + '-' + BUILD_ID) + '"';
 function timedEnv(env) {
   try {
     const t = { start: Date.now(), d1: 0 };
@@ -11428,10 +11431,10 @@ function timedEnv(env) {
     return out;
   } catch { return env; /* diagnostics must never cost a page */ }
 }
-function withServerTiming(env, res, cacheState) {
+function withServerTiming(env, res, cacheState, page) {
   const t = env && env[SERVER_TIMING];
   if (!t || !res || !res.headers) return res;
-  const value = (cacheState ? 'cache;desc="' + cacheState + '", ' : '') +
+  const value = (page ? pageMark(page) + ', ' : '') + (cacheState ? 'cache;desc="' + cacheState + '", ' : '') +
     'd1;desc="' + t.d1 + ' queries", app;dur=' + Math.max(0, Date.now() - t.start);
   try { res.headers.set('Server-Timing', value); return res; }
   catch {
@@ -11463,17 +11466,18 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
   const headers = new Headers(request.headers);
   headers.delete('Cookie'); headers.delete('Authorization');
   const publicRequest = new Request(request, { headers });
-  let cacheReq = null, early = false;
+  let cacheReq = null, early = false, mark = '';
   try {
     if (prefetch && !contentVersionFresh()) { early = true; prefetch(); }
     const version = await contentVersion(env, SSR_DEPS[url.pathname.split('/')[1]]);
+    mark = version;
     cacheReq = new Request('https://ssr.internal' + url.pathname + '?v=' + encodeURIComponent(version) +
       '&o=' + encodeURIComponent(url.origin) + '&r=' + SSR_RENDER_V, { method: 'GET' });
     const hit = await caches.default.match(cacheReq);
     if (hit) {
       const [type, slug] = (hit.headers.get(VIEW_HEADER) || '').split('|');
       if (type && slug && ctx) ctx.waitUntil(bumpView(env, request, type, slug));
-      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers }), true), 'hit');
+      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers }), true), 'hit', mark);
     }
   } catch { cacheReq = null; }
   const res = (await build(publicRequest)) || await assetsOrNotFound(env, publicRequest);
@@ -11500,7 +11504,7 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
       if (ctx) ctx.waitUntil(put);
     } catch { /* cache storage never blocks the response */ }
   }
-  return withServerTiming(env, stripViewHeader(res, publicPage), 'miss');
+  return withServerTiming(env, stripViewHeader(res, publicPage), 'miss', publicPage && mark);
 }
 
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
@@ -11508,9 +11512,11 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
 // and the same for everybody, so Back may show it from memory).
 const LIST_HELPERS = {
   contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
-  htmlPage: (html, shared) => {
+  htmlPage: (html, shared, version) => {
     const res = htmlPage(html);
-    if (shared) for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) res.headers.set(k, v);
+    if (!shared) return res;
+    for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) res.headers.set(k, v);
+    res.headers.set('Server-Timing', pageMark(version));
     return res;
   },
   cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V

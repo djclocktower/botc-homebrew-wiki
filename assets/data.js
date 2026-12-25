@@ -114,63 +114,100 @@
     try { return /(?:^|;\s*)botc_li=1(?:;|$)/.test(document.cookie || ''); } catch (e) { return false; }
   }
   /* A page the Back button restores from memory (the back/forward cache) is
-     the page that was left: whoever was signed in then, whatever it said
-     then. The Worker changes the botc_gen cookie on every login, logout and
-     save this browser makes, in any tab. If it, or the login hint, is not
-     what it was when this page was drawn, or the page is over ten minutes
-     old, it is hidden at once and loaded again. Only the pages the Worker
-     draws (BACK_CACHE_HEADERS in worker.js): a tool or an editor may hold
-     work nobody has saved. First listener on the page, so none of the others
-     starts work on a page that is going.
-     Back with no such copy asks the Worker again (Vary: *). Something on the
-     way may have dropped that header, and then the browser reuses its stored
-     file however old it is, so that is loaded again too.
-     Hiding comes one frame late. So the first page to load after a change
-     also says so on a channel every signed-in reading page listens to, and
-     Chrome throws away a remembered page that is spoken to: after a logout
-     there is nothing left to show. */
+     the page that was left. What keeps an old or a private one from showing:
+       - the Worker changes the botc_gen cookie on every login, logout and
+         save this browser makes, in any tab. The next page to load says so on
+         a channel every signed-in reading page listens to, and Chrome throws
+         away a remembered page that is spoken to. A page that can save or end
+         the login (WRITER) says so as it opens, before anything can happen;
+       - a page with private controls on it (ownControls(), page-viewer.js)
+         is dropped by the next page that loads, whatever it is;
+       - where neither happened, a restored page with another botc_gen, with
+         private controls or over ten minutes old is hidden and loaded again;
+       - one that passes is shown, and asks the Worker for its version: if
+         anybody has changed the wiki since, it is loaded again.
+     Only the pages the Worker draws (BACK_CACHE_HEADERS in worker.js): a tool
+     or an editor may hold work nobody has saved. First listener on the page,
+     so none of the others starts work on a page that is going.
+     Back with nothing remembered asks the Worker again (Vary: *). Something on
+     the way may have dropped that header, and then the browser reuses its
+     stored file however old it is, so that is loaded again too. */
   var READING = /^\/(?:(?:c|s|collection|p|news)\/|(?:all-characters|team|tag)$)/;
-  var EDITOR = /^\/(?:create|edit|publish-[a-z]+)$/;
+  var WRITER = /^\/(?:create|edit|publish-[a-z]+|mass-upload|suggestions|history|dashboard|account|login|reset-password)$/;
   var BACK_MAX_AGE = 10 * 60 * 1000;
+  var listening = [], owned = false;
   function generation() {
     try { return loginHint() + '|' + ((/(?:^|;\s*)botc_gen=([^;]*)/.exec(document.cookie || '') || [])[1] || ''); } catch (e) { return ''; }
   }
-  function fromStore() {
-    try {
-      var n = performance.getEntriesByType('navigation')[0];
-      return n.type === 'back_forward' && n.transferSize === 0 && n.decodedBodySize > 0;
-    } catch (e) { return false; }
+  function newGeneration() {
+    try { document.cookie = 'botc_gen=' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '; Path=/; Max-Age=2592000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
   }
-  var CHANNEL = 'botc_gen', listener = null;
+  function say(name) {
+    try { var ch = new BroadcastChannel(name); ch.postMessage(1); ch.close(); } catch (e) { /* the check on pageshow stands */ }
+  }
+  function listen(name) {
+    try { listening.push(new BroadcastChannel(name)); } catch (e) {}
+  }
   function tellRemembered() {
     try {
       var now = generation(), seen = localStorage.getItem('botc_gen_seen');
       if (seen === now || (seen === null && /\|$/.test(now))) return;   // nothing has changed yet
       localStorage.setItem('botc_gen_seen', now);
-      var ch = new BroadcastChannel(CHANNEL);
-      ch.postMessage(now); ch.close();
-    } catch (e) { /* no storage, no channel: the check on pageshow stands */ }
+    } catch (e) { /* no storage: say it every time */ }
+    say('botc_gen');
+  }
+  function ownControls() {
+    if (owned) return;
+    owned = true;
+    listen('botc_own');
+  }
+  function navEntry() {
+    try { return performance.getEntriesByType('navigation')[0] || {}; } catch (e) { return {}; }
+  }
+  function fromStore() {
+    var n = navEntry();
+    return n.type === 'back_forward' && n.transferSize === 0 && n.decodedBodySize > 0;
+  }
+  function drawnVersion() {
+    var v = '';
+    (navEntry().serverTiming || []).forEach(function (t) { if (t.name === 'page') v = t.description; });
+    return v;
+  }
+  function loadAgain() {
+    document.documentElement.style.visibility = 'hidden';
+    location.reload();
+  }
+  // Not hidden first: what is on screen is public and a moment old.
+  function stillCurrent() {
+    fetch(location.href, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      var now = (/(?:^|,\s*)page;desc="([^"]*)"/.exec(r.headers.get('Server-Timing') || '') || [])[1] || '';
+      if (now === drawnVersion()) return;
+      var el = document.activeElement;
+      if (el && /^(?:TEXTAREA|INPUT)$/.test(el.tagName) && el.value) return;   // somebody is writing
+      location.reload();
+    }).catch(function () { /* offline: the page stays */ });
   }
   function backCache() {
     var path = location.pathname;
-    tellRemembered();
-    if (EDITOR.test(path)) {
-      // Leaving an editor counts as a save: the answer that would have
-      // carried the new cookie may have been lost on the way.
-      window.addEventListener('pagehide', function () {
-        try { document.cookie = 'botc_gen=' + Date.now().toString(36) + 'e; Path=/; Max-Age=2592000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
-      });
-      return;
+    if (WRITER.test(path)) {
+      newGeneration();
+      // And on the way out: a save's answer, cookie and all, may be lost.
+      window.addEventListener('pagehide', newGeneration);
     }
+    tellRemembered();
+    if (loginHint()) say('botc_own');
     if (!READING.test(path)) return;
-    var drawn = generation(), left = 0;
-    if (loginHint()) try { listener = new BroadcastChannel(CHANNEL); } catch (e) {}
+    var drawn = generation(), member = loginHint(), left = 0;
+    if (member) listen('botc_gen');
     window.addEventListener('pagehide', function () { left = Date.now(); });
     window.addEventListener('pageshow', function (e) {
-      if (e.persisted ? generation() === drawn && Date.now() - left < BACK_MAX_AGE : !fromStore()) return;
+      if (!e.persisted) { if (fromStore()) { e.stopImmediatePropagation(); loadAgain(); } return; }
+      if (!owned && generation() === drawn && Date.now() - left < BACK_MAX_AGE) {
+        if (member) stillCurrent();
+        return;
+      }
       e.stopImmediatePropagation();
-      document.documentElement.style.visibility = 'hidden';
-      location.reload();
+      loadAgain();
     });
   }
   if (window.addEventListener) backCache();
@@ -679,7 +716,7 @@
   window.BotcData = {
     toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
-    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent, tellRemembered: tellRemembered,
+    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent, tellRemembered: tellRemembered, ownControls: ownControls,
     fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
