@@ -6583,6 +6583,12 @@ keeps `content-visibility: auto`.
    Trade Gothic lacks: Open Sans first (Cyrillic, Greek, Vietnamese), then the
    browser's fonts. Joined and right-to-left scripts are drawn but always
    warned about.
+   **Finished tokens are kept between presses of Generate** (`_token()` in
+   web_render.py), so a change of paper, layout or copies draws none again.
+   The key is the whole payload, the art file's content, the margin and the
+   printed size; anything else a render reads from a module (custom art, the
+   browser's letters) must be listed in `_drawn_from()`, or an old token can
+   land on a new sheet.
    Two more in `deco.py`: **one leaf per reminder up to 12.** The official
    art stops at six; `assets/tokens/leaf_gen/leaf-top7..12.png` continue its
    arc round the rim (`migration/make-leaf-tops.py` generates them from the

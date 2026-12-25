@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os
+import io, re, math, json, os, hashlib, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -228,6 +228,14 @@ def _scaled(img, disk_now_px, disk_target_px):
     s = disk_target_px / disk_now_px
     return img.resize((max(1, round(img.width * s)), max(1, round(img.height * s))), Image.LANCZOS)
 
+def _disk_px(kind, o):
+    """(disk in a fresh render, disk as printed), px. o has DEFAULTS in it."""
+    if kind == 'char':
+        now, mm = _char_disk_px(o.get('char_margin', 1.05)), o['char_disk_mm']
+    else:
+        now, mm = _rem_disk_px(o.get('rem_margin', 1.10)), o['rem_disk_mm']
+    return now, mm * o['dpi'] / MM_PER_IN
+
 # A custom page ('Custom', with paper_w_mm / paper_h_mm). The floor fits one
 # character token and the page margins; the ceiling is 17 in (432 mm), which
 # takes A3 and Tabloid, and keeps a 400 dpi page inside what the browser can
@@ -252,12 +260,8 @@ def pack_sheets(tokens, kind, opts=None):
     px = lambda mm: mm * o['dpi'] / MM_PER_IN
     PW, PH = round(px(pw_mm)), round(px(ph_mm))
     M = px(o['page_margin_mm']); PAD = px(o['pad_mm'])
-    if kind == 'char':
-        disk_now = _char_disk_px(o.get('char_margin', 1.05)); disk_mm = o['char_disk_mm']
-    else:
-        disk_now = _rem_disk_px(o.get('rem_margin', 1.10));   disk_mm = o['rem_disk_mm']
-    disk_t = px(disk_mm)
-    toks = [_scaled(t, disk_now, disk_t) for t in tokens]
+    disk_now, disk_t = _disk_px(kind, o)
+    toks = tokens if o.get('_sized') else [_scaled(t, disk_now, disk_t) for t in tokens]
 
     pitch_x = disk_t + PAD
     usable_w = PW - 2 * M
@@ -341,16 +345,80 @@ def sheets_to_pdf(pages, dpi=400):
 # ----------------------------------------------------------------------------
 import base64 as _b64
 
+# FINISHED TOKENS, KEPT BETWEEN PRESSES. Changing the paper, the layout or a
+# copy count prints the same tokens again, and drawing them is most of the
+# work. What must never happen is an old token on a new sheet, so:
+#   - the key is everything the token is drawn from: the whole payload, the
+#     adjustments, the CONTENT of its art file, the margin, the printed size;
+#   - what a render reads besides its arguments (_drawn_from: custom art, the
+#     browser's letters) empties the lot when any of it is replaced. Anything
+#     new a render reads from a module has to be added there.
+# Kept as the difference from the blank token, which packs to a sixth of the
+# size (about 0.4 MB a character, 0.16 MB a reminder at 400 dpi). A run keeps
+# only its own tokens, up to KEEP_MAX bytes; what does not fit is drawn again.
+KEEP_MAX = 64 * 1024 * 1024
+_kept, _kept_from, _blanks = {}, [], {}
+
+def _drawn_from():
+    return [deco.BARE, deco.FLOWER, deco.CUSTOM_TOP, deco.L_FIRST, deco.L_OTHER,
+            reminder.BLANK] + list(glyphs._drawn.values())
+
+def _check_kept():
+    global _kept_from
+    now = _drawn_from()
+    if len(now) != len(_kept_from) or any(a is not b for a, b in zip(now, _kept_from)):
+        _kept.clear(); _blanks.clear()
+        _kept_from = now
+
+def _blank(kind, margin, now, to, used):
+    k = (kind, margin, now, to)
+    used.add(k)
+    if k not in _blanks:
+        b = deco.BARE if kind == 'char' else reminder.BLANK
+        b = b.resize((round(b.width * margin), round(b.height * margin)), Image.LANCZOS)
+        _blanks[k] = np.asarray(_scaled(b, now, to))
+    return _blanks[k]
+
+def _file_hash(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+def _token(kind, o, what, draw, used):
+    """One token at its printed size, and its (long, letters) marks: the kept
+    one when `what` (all it is drawn from) is unchanged, else draw()n."""
+    margin = float(o.get('char_margin', 1.05) if kind == 'char' else o.get('rem_margin', 1.10))
+    now, to = _disk_px(kind, o)
+    key = json.dumps([kind, margin, now, to, what], sort_keys=True)
+    used.add(key)
+    ref = _blank(kind, margin, now, to, used)
+    hit = _kept.get(key)
+    if hit:
+        data, size, plain, marks = hit
+        a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
+        return Image.fromarray(a if plain else a ^ ref), marks
+    img, marks = draw(margin)
+    img = _scaled(img, now, to)
+    a = np.asarray(img)
+    plain = a.shape != ref.shape          # a saved token of another shape
+    data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
+    if sum(len(v[0]) for v in _kept.values()) + len(data) > KEEP_MAX:
+        for k in [k for k in _kept if k not in used]: del _kept[k]
+    if sum(len(v[0]) for v in _kept.values()) + len(data) <= KEEP_MAX:
+        _kept[key] = (data, img.size, plain, marks)
+    return img, marks
+
 def _build(characters, o, notes=None):
     """notes collects what the reader should be told, by character: 'skipped'
     (no art arrived), 'long' (ability too long to fit), 'letters' (writing
-    that could not be drawn properly)."""
+    that could not be drawn properly). The tokens come back at the size they
+    are printed at."""
     notes = {} if notes is None else notes
     def note(kind, e):
         who = notes.setdefault(kind, [])
         nm = e.get('_label') or e.get('name') or '?'
         if nm not in who: who.append(nm)
-    cm = float(o.get('char_margin', 1.05)); rm = float(o.get('rem_margin', 1.10))
+    o = dict(DEFAULTS, **o)
+    _check_kept(); used = set()
     inc = bool(o.get('include_global', True))
     chars, rems = [], []
     for e in characters:
@@ -373,16 +441,22 @@ def _build(characters, o, notes=None):
         if not art_ok and not pm_ok:
             continue
         a = e.get('_adj') or {}
+        art_id = _file_hash(art) if art_ok else None
         _c = e.get('_count', 1)
         cnt = max(0, min(50, int(1 if _c is None else _c)))
         if cnt > 0:
             if pm_ok:
-                img = _premade_token(pm, cm)
+                img, _ = _token('char', o, ['saved', _file_hash(pm)],
+                                lambda m: (_premade_token(pm, m), None), used)
             else:
-                glyphs.begin()
-                img = render_character_token(e, art, cm, a)
-                if not gen.fits: note('long', e)
-                if glyphs.bad: note('letters', e)
+                def draw(m):
+                    glyphs.begin()
+                    t = render_character_token(e, art, m, a)
+                    return t, (not gen.fits, bool(glyphs.bad))
+                img, (long, letters) = _token('char', o, [
+                    {k: v for k, v in e.items() if k[0] != '_'}, a, art_id], draw, used)
+                if long: note('long', e)
+                if letters: note('letters', e)
             chars.extend([img] * cnt)
         if not art_ok:
             continue
@@ -398,10 +472,15 @@ def _build(characters, o, notes=None):
             rc = max(0, min(50, int(1 if _rc is None else _rc)))
             if rc == 0 or not r.get('text'):
                 continue
-            glyphs.begin()
-            rimg = render_reminder_token(art, r['text'], rm, a)
-            if glyphs.bad: note('letters', e)
+            def draw_rem(m):
+                glyphs.begin()
+                t = render_reminder_token(art, r['text'], m, a)
+                return t, bool(glyphs.bad)
+            rimg, letters = _token('reminder', o, [r['text'], a, art_id], draw_rem, used)
+            if letters: note('letters', e)
             rems.extend([rimg] * rc)
+    for d in (_kept, _blanks):
+        for k in [k for k in d if k not in used]: del d[k]
     return chars, rems
 
 def _placed_box(deco, draw_fn, fallback):
@@ -484,6 +563,7 @@ def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)
     notes = {}
     chars, rems = _build(characters, o, notes)
+    o['_sized'] = True
     fmt = o.get('format', 'png'); dpi = int(o.get('dpi', 400))
     cpages = pack_sheets(chars, 'char', o) if (o.get('want_char', True) and chars) else []
     rpages = pack_sheets(rems, 'reminder', o) if (o.get('want_rem', True) and rems) else []
