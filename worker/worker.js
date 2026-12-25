@@ -1150,6 +1150,7 @@ const SESSION_INDEX_MAX = 40;
 let _authColsReady = false;
 async function ensureAuthColumns(env) {
   if (_authColsReady) return;
+  if (await schemaHas(env, { tables: { users: ['session_gen', 'password_gen'] } })) { _authColsReady = true; return; }
   for (const col of ['session_gen', 'password_gen']) {
     try { await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`).run(); }
     catch { /* already there */ }
@@ -1438,9 +1439,15 @@ async function readSession(env, request) {
   // never gets here, so this costs nothing for them. If D1 cannot be reached
   // the session stands as stored, the way every other check here fails soft.
   try {
-    await ensureAuthColumns(env);
-    const row = await env.DB.prepare('SELECT is_admin, session_gen FROM users WHERE id=?')
+    // Read first: every signed-in request comes through here, so the column is
+    // only looked into when the read itself says it is missing.
+    const read = () => env.DB.prepare('SELECT is_admin, session_gen FROM users WHERE id=?')
       .bind(sess.userId).first();
+    const row = await read().catch(async e => {
+      if (!isMissingSchema(e)) throw e;
+      await ensureAuthColumns(env);
+      return read();
+    });
     if (!row) return null; // the account is gone
     if ((Number(sess.gen) || 0) !== (Number(row.session_gen) || 0)) return null;
     sess.isAdmin = !!row.is_admin;
