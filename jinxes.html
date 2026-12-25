@@ -29,6 +29,12 @@
   }
   .jg-stage:active { cursor: grabbing; }
   .jg-svg { display: block; width: 100%; height: 100%; }
+  .jg-wait {
+    position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center;
+    font-family: 'Trade Gothic', sans-serif; font-size: .88rem; color: var(--fg-5b4632); cursor: default;
+  }
+  /* Until there is a map to drag, a finger on it scrolls the page. */
+  .jg-stage:has(.jg-wait) { touch-action: auto; }
   .jg-edge { stroke-width: 1.4; stroke-opacity: .5; }
   .jg-edge.jg-lit { stroke-width: 2.6; stroke-opacity: .95; }
   .jg-edge.jg-dim { stroke-opacity: .07; }
@@ -56,7 +62,7 @@
     font-family: 'Trade Gothic', sans-serif; font-size: .88rem; color: var(--fg-5b4632);
   }
   .jg-bar select {
-    padding: 7px 10px; max-width: 260px;
+    padding: 7px 10px; width: 210px; max-width: 100%;   /* fixed: its names arrive later and would push the map */
     border: 1px solid var(--parch-frame); background: var(--bg-fffdf8);
     font-family: 'Trade Gothic', sans-serif; font-size: .88rem; color: var(--fg-5b4632);
   }
@@ -240,7 +246,7 @@
       <div class="jg-bar">
         <button type="button" class="filter-chip" id="jg-f-homebrew">Wiki characters only</button>
         <button type="button" class="filter-chip" id="jg-f-official">Official only</button>
-        <button type="button" class="filter-chip" id="jg-f-base" hidden>Show base-game jinxes</button>
+        <button type="button" class="filter-chip" id="jg-f-base">Show base-game jinxes</button>
         <button type="button" class="filter-chip" id="jg-f-fit">Fit all</button>
         <button type="button" class="filter-chip" id="jg-f-reset">Reset view</button>
         <button type="button" class="filter-chip" id="jg-f-relayout">Reset layout</button>
@@ -362,7 +368,10 @@
         }
         $('jg-summary').textContent =
           GRAPH.nodeCount + ' characters, ' + GRAPH.edgeCount + ' jinxes between them.';
-        if (GRAPH.baseCount) $('jg-f-base').hidden = false;
+        // The buttons may have been pressed before there was a map.
+        applyGraphFilter();
+        if (!GRAPH.baseCount) $('jg-f-base').hidden = true;
+        else if ($('jg-f-base').classList.contains('active')) GRAPH.setBaseLayer(true);
 
         /* /jinxes?c={slug} opens focused on that character: where the "See
            this on the jinx map" link on every /c/ page points, and what makes
@@ -839,13 +848,14 @@
             (NEIGHBOURS[e.a] = NEIGHBOURS[e.a] || []).push(e.b);
             (NEIGHBOURS[e.b] = NEIGHBOURS[e.b] || []).push(e.a);
           });
-          buildAuthorList();
           if (!DATA.edges.length) {
+            buildAuthorList();
             $('jg-summary').textContent = 'No jinxes on the wiki yet.';
             $('jx-list').innerHTML = '<p style="opacity:.7">No jinxes yet. Add the first one above.</p>';
           } else {
-            buildGraph();
+            // The list first, and on the screen before the map is begun.
             renderList();
+            setTimeout(function () { buildAuthorList(); buildGraph(); }, 0);
           }
           setupForm();
         })

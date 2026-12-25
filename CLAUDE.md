@@ -427,7 +427,16 @@ assets/
                        small spring layout, no library and no CDN. Positions are
                        seeded from a hash of the node id so the map looks the
                        same every visit, and the simulation runs a fixed number
-                       of ticks and STOPS rather than animating forever. Read the
+                       of ticks and STOPS rather than animating forever. It
+                       runs in a worker made from layoutEngine()'s own source
+                       text (so that function may use nothing from outside
+                       itself), or on the page 8 ms at a time where there is
+                       no worker, and the last result is kept in localStorage
+                       (`botc_jinx_layout`) against a hash of the characters,
+                       the lines and the code. The map must stay the same to
+                       the last bit: migration/tests/jinx-graph.test.mjs
+                       compares it with the plain version. Icons are fetched
+                       as they come near the visible part. Read the
                        header before touching the physics: REPEL_CAP, the
                        DRAG_SLOP threshold and MIN_ICON_PX all exist because of
                        specific bugs. NODE_GAP/LINK_REST set how far apart the
