@@ -11,7 +11,7 @@ import { stickersFor, currentPage, commit } from './page.js';
 import {
   bindings, makeRow, makeButton, makeUpload, makeLabel, makeHint, makeSlider, signed, pct, fmtDeg, makeToggle,
   makeArtPicker, makeSelect, fmtNum, syncControls, makeText, makeFont, fmtPx, fmtEm, makeColor, bindPath,
-  keepingFocus,
+  keepingFocus, artThumb,
 } from './controls.js';
 import { closePicker } from './colorpicker.js';
 import { restackCover } from './cards.js';
@@ -96,8 +96,7 @@ function fillElementPanel(box) {
       btn.type = 'button';
       btn.className = 'fs-art';
       btn.title = c.label;
-      const im = document.createElement('img');
-      im.src = c.src; im.alt = ''; im.loading = 'lazy'; im.decoding = 'async';
+      const im = artThumb(c.src);
       const cap = document.createElement('span');
       cap.textContent = c.label;
       btn.append(im, cap);
