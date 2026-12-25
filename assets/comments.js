@@ -564,7 +564,6 @@
         if (d.error) { root.hidden = true; return; }
         state.comments = d.comments || [];
         state.me = d.me || null;
-        if (state.me && state.me.canModerate) window.BotcData.ownControls();
         state.loaded = true;
         var first = lastSeenId() === null;
         render();

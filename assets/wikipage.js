@@ -20,7 +20,6 @@
      after this file, hence DOMContentLoaded. A draft cannot be featured. */
   function featureButton(me) {
     if (!me || !me.isAdmin) return;
-    window.BotcData.ownControls();
     var head = document.querySelector('.wiki-page-head');
     if (!head || head.querySelector('.wiki-feature')) return;
     fetch('/api/featured-articles?all=1', { credentials: 'same-origin', cache: 'no-store' })

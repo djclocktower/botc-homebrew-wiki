@@ -3,14 +3,11 @@
   if (!window.botcMePromise || !window.PAGE_TYPE || !window.PAGE_SLUG) return;
   window.botcMePromise.then(function (me) {
     if (!me || !me.loggedIn) return;
-    // Before any of it is drawn: Back must not keep it (data.js).
-    if (me.isAdmin) window.BotcData.ownControls();
     if (me.isAdmin && window.PAGE_TYPE === 'character') draftButton();
     return fetch('/api/page-viewer?type=' + encodeURIComponent(window.PAGE_TYPE) +
       '&slug=' + encodeURIComponent(window.PAGE_SLUG), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('Viewer controls unavailable'); return r.json(); })
       .then(function (data) {
-        if (data.notice || data.editHref || data.pages) window.BotcData.ownControls();
         if (data.notice && !document.querySelector('.page-notice-partial')) {
           var holder = document.createElement('div'); holder.innerHTML = data.notice;
           var note = holder.firstElementChild;
