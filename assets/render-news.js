@@ -56,8 +56,9 @@
     opts = opts || {};
     var root = opts.linkRoot || '';
     var w = W();
+    var src = /^https?:\/\//i.test(a.image) ? a.image : root + 'assets/' + a.image;
     var hero = a.image
-      ? '<img class="news-hero" src="' + esc(/^https?:\/\//i.test(a.image) ? a.image : root + 'assets/' + a.image) +
+      ? '<img class="news-hero" src="' + esc(w && w.copySrc ? w.copySrc(src) : src) +
         '" alt="" loading="lazy" decoding="async">'
       : '';
 

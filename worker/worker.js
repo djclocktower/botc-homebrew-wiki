@@ -484,6 +484,9 @@ const MEDIA_WIDTHS = [320, 640, 1280];
        MEDIA_FULL_MAX) as WebP, ~37 KB against the PNG's ~166 KB. Only what a
        page DRAWS large (the /c/ emblem, the homepage Featured card) uses it;
        exports, the official script tool and the Token Tool keep the original.
+       A page's background, a wiki page's banner and a news picture (PNG or
+       JPEG) have the same `full` copy, capped at PAGE_FULL_MAX wide. It keeps
+       its original's size, so it is as sharp on any screen.
    Every variant carries its original's ETag (customMetadata.sourceETag) and
    is served only while that still matches (serveMedia), so a replaced
    original can never show its old face; the upload also deletes them.
@@ -491,9 +494,11 @@ const MEDIA_WIDTHS = [320, 640, 1280];
    (uploadSlotDenied maps the key back). */
 const MEDIA_FULL = 'full';
 const MEDIA_FULL_MAX = 1024;
+const PAGE_FULL_MAX = 1920;
 function mediaParts(key) {
   if (String(key).includes('..')) return null;
   let m = /^media\/(320|640|1280)\/((?:scripts|collections)\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
+  if (!m) m = /^media\/(full)\/((?:scripts|collections|pages|news)\/[^/]+\.(?:png|jpe?g))\.webp$/i.exec(key);
   if (!m) {
     m = /^media\/(full)\/(art\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
     if (m && /-token\.[a-z]+$/i.test(m[2])) m = null;
@@ -505,14 +510,19 @@ function mediaSource(key) {
   return parts ? parts.source : '';
 }
 // The widest a slot's file may be, given the source's own width (0: unknown).
-function mediaSlotMax(slot, sourceWidth) {
-  const cap = slot === MEDIA_FULL ? MEDIA_FULL_MAX : Number(slot);
+function mediaSlotMax({ slot, source }, sourceWidth) {
+  const cap = slot !== MEDIA_FULL ? Number(slot) : source.startsWith('art/') ? MEDIA_FULL_MAX : PAGE_FULL_MAX;
   return sourceWidth > 0 ? Math.min(cap, sourceWidth) : cap;
 }
-// The display copy of a character's art, or '' when it has none.
-function artDisplayKey(artKey) {
-  const k = 'media/full/' + artKey + '.webp';
+// The display copy of a character's art or a page's picture, or '' when it has none.
+function artDisplayKey(key) {
+  const k = 'media/full/' + key + '.webp';
   return mediaParts(k) ? k : '';
+}
+// Every copy of a page's picture, for whoever replaces the picture.
+function pageCopyKeys(key) {
+  if (!/^(scripts|collections|pages|news)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) return [];
+  return MEDIA_WIDTHS.map(w => 'media/' + w + '/' + key + '.webp').concat(artDisplayKey(key) || []).filter(k => mediaParts(k));
 }
 
 /* An image's pixel size from its first bytes — PNG, GIF, JPEG or WebP — or
@@ -769,6 +779,7 @@ function imageOrphaned(key, refs, userIds) {
   else if (key.startsWith('media/')) {
     key = mediaSource(key);
     if (!key) return true;   // not a copy of anything the route would serve
+    if (/^(pages|news)\//.test(key)) return false;   // the sweep does not judge their originals either
   }
   return !refs.has(key.toLowerCase());
 }
@@ -15427,8 +15438,10 @@ const app = {
         } while (cursor);
         return keys;
       };
-      const [r2Thumbs, r2ArtList, media] = await Promise.all([listAll(THUMB_PREFIX), listMeta('art/'), listMeta('media/')]);
+      const [r2Thumbs, r2ArtList, media, ...pagePics] = await Promise.all([listAll(THUMB_PREFIX), listMeta('art/'), listMeta('media/'),
+        ...['scripts/', 'collections/', 'pages/', 'news/'].map(listMeta)]);
       const r2Art = new Set(r2ArtList.keys());
+      for (const list of pagePics) for (const [k, v] of list) r2ArtList.set(k, v);
       let committed = new Set();
       try {
         const m = await env.ASSETS.fetch(new Request(url.origin + '/assets/thumb/manifest.json'));
@@ -15469,11 +15482,25 @@ const app = {
         missing.push({ slug: r.slug, name: r.name, art, blank: isBlank, thumb: needThumb, display: needDisplay });
       }
       const pagesMissing = [];
-      for (const table of ['scripts', 'collections']) {
+      await ensurePagesTable(env);
+      await ensureNewsTable(env);
+      for (const table of ['scripts', 'collections', 'pages', 'news']) {
         const { results: pages } = await env.DB.prepare(`SELECT slug, data FROM ${table} WHERE status IN ('published','draft')`).all();
         const seen = new Set();
         for (const row of pages || []) {
           const d = parseData(row);
+          // Drawn from the display copy: the background, a wiki page's banner,
+          // a news picture. Tile and actual size draw the original.
+          const t = d.theme || {};
+          const big = [t.bgFit === 'tile' || t.bgFit === 'center' ? '' : t.background];
+          const pic = String((table === 'pages' ? d.header : table === 'news' ? d.image : '') || '').replace(/^\/?assets\//, '');
+          if (/^(pages|news)\//.test(pic)) big.push(pic);
+          for (const art of big) {
+            if (typeof art !== 'string' || !artDisplayKey(art) || seen.has('full ' + art)) continue;
+            seen.add('full ' + art); withArt++;
+            if (variantOk(artDisplayKey(art), art)) continue;
+            pagesMissing.push({ slug: row.slug, name: d.name || d.displayName || d.title || row.slug, art, thumb: false, display: true });
+          }
           for (const art of [d.header, d.logo]) {
             if (typeof art !== 'string' || !/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(art) || seen.has(art)) continue;
             seen.add(art); withArt++;
@@ -16421,7 +16448,7 @@ const app = {
         let mediaSrcWidth = 0;
         if (mediaKey) {
           mediaSrcWidth = await sourceImageWidth(env, url.origin, mediaKey);
-          const max = mediaSlotMax(mediaParts(key).slot, mediaSrcWidth);
+          const max = mediaSlotMax(mediaParts(key), mediaSrcWidth);
           if (dims && dims.w > max + 1) {
             return jsonResponse({ error: 'A resized copy cannot be larger than its original (' + max + 'px wide at most).' }, { status: 400 });
           }
@@ -16434,9 +16461,8 @@ const app = {
           }
         });
         dropThumbFor(env, ctx, key);
-        if (/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) {
-          await env.ART.delete(MEDIA_WIDTHS.map(width => 'media/' + width + '/' + key + '.webp')).catch(() => {});
-        }
+        const copies = pageCopyKeys(key);
+        if (copies.length) await env.ART.delete(copies).catch(() => {});
         if (mediaKey && mediaSrcWidth) await stampMediaWidth(env, mediaKey, mediaSrcWidth);
         // Uploads were never recorded anywhere, so there was no way to answer
         // "who put this image here" or to see a flood while it was happening.
@@ -16923,9 +16949,8 @@ const app = {
         dropThumbFor(env, ctx, key);
         // A logo or a header copied over an existing one retires its resized
         // copies, exactly as /api/upload does, or the page keeps serving them.
-        if (/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) {
-          await env.ART.delete(MEDIA_WIDTHS.map(width => 'media/' + width + '/' + key + '.webp')).catch(() => {});
-        }
+        const copies = pageCopyKeys(key);
+        if (copies.length) await env.ART.delete(copies).catch(() => {});
         await logActivity(env, sess, 'upload', 'image', key, Math.round(bytes.length / 1024) + ' KB (Bloodstar)');
         await touchArtRow(env, key);   // a re-import over an existing page: see touchArtRow
         return jsonResponse({ ok: true, path: '/assets/' + key });
