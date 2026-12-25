@@ -6203,7 +6203,9 @@ published HTML for both anonymous and signed-in readers. Only a cookie-free
 GET build marked `X-Botc-View` can be cached; redirects, failures, drafts,
 private-parent fallback renders and personalized responses are not stored.
 Hits still count views and strip the internal marker. Browser HTML remains
-`no-store`. `/api/page-viewer` separately checks the current account and page
+`private, no-cache` with `Vary: *` (`BACK_CACHE_HEADERS`; see "Back from memory"
+below), and `no-store` for a draft, a private-parent page or a degraded one.
+`/api/page-viewer` separately checks the current account and page
 permissions before returning edit controls, the incomplete-page notice, or
 the draft wiki-page links and new-page button. Those two go to the owner and
 to the parent's approved editors (see the wiki-page waterfall under "Approved
@@ -6236,12 +6238,37 @@ caches, so site.js injects its own `<script type="speculationrules">`:
 `/s/`, `/collection/`, `/p/`, `/news/`, `/u/`, `/author` and the static browse
 pages. Editors, `/random`, `/api/` and account pages are simply never on it;
 `target=_blank`, `rel=nofollow` and `data-no-prefetch` links are skipped.
-Chrome uses the prefetched copy even though SSR HTML is `no-store` (checked:
+Chrome uses the prefetched copy even though SSR HTML may not be reused (checked:
 `deliveryType` is `navigational-prefetch`). **Views:** `bumpView()` skips any
 request marked `Sec-Purpose`/`Purpose: prefetch`, and a page that is actually
 shown from a prefetch sends one beacon to `POST /api/view {type, slug}` —
 no login, same bot filter and daily counter, published pages only,
 rate-limited per connection, always 204.
+
+**Back from memory.** Chrome keeps no `no-store` page of a signed-in reader, so
+Back used to load every server-drawn page again. Published shared pages (and
+the list pages) are now restorable, in Chromium browsers only
+(`mayRemember()`; Safari and Firefox still get `no-store`). The rules that make it safe:
+- **`Vary: *` is load-bearing.** With `private, no-cache` alone the browser
+  reuses its stored file on Back, however old, without asking. data.js also
+  reloads if it sees that happen (`fromStore()`).
+- **`botc_gen`** is a cookie the Worker changes on every login, logout and
+  non-GET `/api/` call by a signed-in browser (`GEN_QUIET` lists the ones no
+  page's text depends on). The next page to load says so over a
+  BroadcastChannel, which makes Chrome drop every remembered reading page.
+  A page that saves or ends the login (`WRITER` in data.js) does it as it
+  opens and as it is left, so Back from an editor always asks the Worker. **A
+  new editor or login page goes in `WRITER`.**
+- **Nothing private stays in memory.** Code that draws owner or admin controls
+  on a reading page calls `BotcData.ownControls()` first; the next page a
+  signed-in reader opens then drops that page. Do the same in anything new.
+- **A restored page asks for its version** (a HEAD of its own address, against
+  the `page` entry of its own `Server-Timing`) and loads again if anybody has
+  changed the wiki since. Signed-in readers only; it is kept if the check
+  cannot be made, or while somebody is typing.
+- Where the browser did not drop the page, `pageshow` hides and reloads one
+  with another `botc_gen`, with private controls, or over ten minutes old.
+- Editors and tools are never reloaded by this: they may hold unsaved work.
 
 **The login hint.** The session cookie is HttpOnly, so every page used to ask
 `/api/me` — logged-out first visits included, and twice on `/c/` and
@@ -6266,7 +6293,7 @@ architecture notes) are cached the same way but by `worker/list-pages.js`
 itself: one cookie-free copy per normalised query (team id, lower-cased
 tag), keyed on the character + collection (+ script, for All Characters'
 Source chips) versions and `SSR_RENDER_V`; built from the published grid
-feed only, no view counting, `no-store` to the browser. The server copy
+feed only, no view counting, `BACK_CACHE_HEADERS` to the browser. The server copy
 drops the feed `<link rel=preload>`s: the cards are already there, so the
 1 MB feed waits for idle instead of competing with the first screen.
 

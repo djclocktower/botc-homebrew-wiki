@@ -22,6 +22,7 @@
     .then(function (r) { return r.json(); })
     .then(function (me) {
       if (!me || !me.isAdmin) return;
+    window.BotcData.ownControls();
       editBtn.href = ROOT + 'publish-news?n=' + encodeURIComponent(SLUG);
       editBtn.style.display = '';
       if (window.placeEditButton) window.placeEditButton();
