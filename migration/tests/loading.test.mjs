@@ -383,7 +383,7 @@ test('uploading derivatives requires the current original ETag and replacing ori
   assert.equal(stored[0].options.customMetadata.sourceETag, 'current-source');
   const original = await upload({ key: 'scripts/demo.png', data: 'data:image/png;base64,' + Buffer.alloc(1000, 1).toString('base64') });
   assert.equal(original.status, 200); assert.equal((await original.json()).etag, 'new-source');
-  assert.deepEqual(removed, [[320, 640, 1280].map(width => 'media/' + width + '/scripts/demo.png.webp')]);
+  assert.deepEqual(removed, [[320, 640, 1280, 'full'].map(width => 'media/' + width + '/scripts/demo.png.webp')]);
 });
 
 test('writing character art into its slot rolls the row version so cached icons refresh', async t => {
@@ -632,7 +632,7 @@ test('a custom page background is a root-absolute URL, whatever stylesheet consu
   // under /assets/immutable/, which turned '../assets/x-bg.png' into
   // /assets/assets/x-bg.png. A root-absolute URL cannot be moved by anything.
   const attrs = PageRender.themeAttrs({ background: 'scripts/demo-bg.png' }, '../');
-  assert.match(attrs.style, /--pg-bgl:url\("\/assets\/scripts\/demo-bg\.png"\)/);
+  assert.match(attrs.style, /--pg-bgl:url\("\/assets\/media\/full\/scripts\/demo-bg\.png\.webp"\)/);
   assert.doesNotMatch(attrs.style, /\.\.\//);
   assert.match(attrs.cls, /\btheme-bg\b/);
   const f = await fixture();
@@ -643,10 +643,10 @@ test('a custom page background is a root-absolute URL, whatever stylesheet consu
   f.insert('collections', 'demo', { id: 'demo', slug: 'demo', include: ['char-0'], displayName: 'Demo',
     theme: { background: 'collections/demo-bg.png' } });
   const script = await (await f.request('/s/demo')).text();
-  assert.match(script, /<body class="[^"]*\btheme-bg\b[^"]*" style="[^"]*--pg-bgl:url\(&quot;\/assets\/scripts\/demo-bg\.png&quot;\)/);
+  assert.match(script, /<body class="[^"]*\btheme-bg\b[^"]*" style="[^"]*--pg-bgl:url\(&quot;\/assets\/media\/full\/scripts\/demo-bg\.png\.webp&quot;\)/);
   assert.doesNotMatch(script, /--pg-bgl:url\(&quot;\.\.\//);
   const collection = await (await f.request('/collection/demo')).text();
-  assert.match(collection, /--pg-bgl:url\(&quot;\/assets\/collections\/demo-bg\.png&quot;\)/);
+  assert.match(collection, /--pg-bgl:url\(&quot;\/assets\/media\/full\/collections\/demo-bg\.png\.webp&quot;\)/);
 });
 
 test('a picture made in a script is told to load lazily before it is given its address', async () => {

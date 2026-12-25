@@ -6210,6 +6210,15 @@ retires all three sizes; an absent/stale variant falls back to the original
 with revalidation and **no immutable edge copy**, so backfill takes effect on
 the next visit. Remote images and GIFs keep their existing source behavior.
 
+**A page's own large pictures have the same `full` copy** (`PAGE_FULL_MAX`,
+1920 wide, so none is smaller than the 1600px the editors store): the page
+background of a script, collection, wiki page or article, a wiki page's banner
+and a news picture, PNG or JPEG only. `themeAttrs()` draws it for the cover,
+contain and stretch fits; tile and actual size go by the file's own pixels and
+keep the original. `WikiRender.copySrc()` is the banner's. No copy yet: the
+original, revalidated. The JSON export and link previews keep the original.
+Creator page and gallery backgrounds are already JPEG/WebP and have none.
+
 **A copy is never enlarged, and a srcset only claims true widths.** Each
 slot holds the source at min(slot, source width); the Worker refuses an
 upload wider than that (`imageDims()` reads the header) and stamps every

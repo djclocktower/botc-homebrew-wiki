@@ -268,6 +268,13 @@
     return '';
   }
 
+  /* The address of a banner or a news picture, turned into its WebP copy's if
+     it is an upload in pages/ or news/. The Worker answers with the original
+     when there is no copy. */
+  function copySrc(url) {
+    return url.replace(/^((?:\.\.\/|\/)*assets\/)((?:pages|news)\/[^\/?#]+\.(?:png|jpe?g))$/i, '$1media/full/$2.webp');
+  }
+
   /* ── the colour marks ──
      {{blue|Undertaker}} / {{red|Imp}}, and the same two under the names the
      game gives them ({{good|…}} / {{evil|…}}). Writers colour the character
@@ -997,7 +1004,7 @@
 
     var banner = p.header
       ? (function () {
-          var url = safeImg(p.header, root);
+          var url = copySrc(safeImg(p.header, root));
           return url ? '<div class="wiki-banner-wrap"><img class="wiki-banner" src="' + esc(url) + '" alt=""></div>' : '';
         })()
       : '';
@@ -1055,7 +1062,7 @@
   var API = {
     setCharLinks: setCharLinks, setOfficialNames: setOfficialNames,
     setReminderTokens: setReminderTokens, linkKey: normName,
-    esc: esc, kebab: kebab, safeHref: safeHref, safeImg: safeImg,
+    esc: esc, kebab: kebab, safeHref: safeHref, safeImg: safeImg, copySrc: copySrc,
     inlineFormat: inlineFormat, plainText: plainText,
     renderBody: renderBody, tocHTML: tocHTML, tableHTML: tableHTML,
     autoSummary: autoSummary, formatDate: formatDate,
