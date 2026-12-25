@@ -61,11 +61,9 @@ bad = []
 def check(what, adj, **more):
     preview({})                                  # what a slider starts from is what is kept
     got = preview(adj, **more)
-    wr._kept.clear()
-    if got != preview(adj, **more): bad.append(what)
+    if got != preview(adj, quick=False, **more): bad.append(what)
     return got
 first = check('nothing', {})
-if preview({}, quick=False) != first: bad.append('the PNG a page keeps is another picture')
 step = dict(name_gaps={'2': 0.3}, leaves='off', flower='off')
 for k, v in wr.ADJ_DEFAULTS.items():
     if k.startswith('rem_'): continue            # reminder tokens only
@@ -74,6 +72,9 @@ for k, v in wr.ADJ_DEFAULTS.items():
 for what, more in (('name', dict(name='Someone Else')), ('ability', dict(ability='You are drunk.')), ('first night', dict(firstNight=0)),
                    ('other nights', dict(otherNight=0)), ('no setup', dict(setup=False)), ('reminders', dict(reminders=['A']))):
     if check(what, {}, **more) == first: bad.append(what + ' did not show')
+for size in (0.6, 1.4, 0.6):                     # the flower dodges a long name
+    long = dict(adj={'name_size': size}, name='Bad Omen Of The North')
+    if preview(**long) != preview(**long, quick=False): bad.append('the flower did not follow the name')
 art = icon('leaf.png', (30, 200, 30, 255))
 for kind in ('token_bg', 'flower', 'leaves', 'fn_leaf', 'on_leaf'):
     preview({}); wr.set_asset(kind, art)
@@ -92,6 +93,87 @@ wr.add_glyphs(json.dumps([dict(role='name', c=c, w=80, h=100, left=5, top=-100, 
 if preview({}, name='\\u592a\\u4e00')[4]: bad.append('letters still missing')
 print(json.dumps(bad))`);
   assert.deepEqual(bad, []);
+});
+
+/* quick is the preview; quick=False draws everything from nothing, as a saved
+   token does. TOKEN_STEPS=3000 (and TOKEN_SEED) for a long run. */
+test('any run of changes, art swaps and undos shows what a clean drawing shows', { skip }, () => {
+  const [bad, seen] = python(`
+import random
+seed = int(os.environ.get('TOKEN_SEED') or 7); R = random.Random(seed); bad = []; seen = {}
+colors = [(200, 30, 30, 255), (30, 200, 30, 160), (30, 30, 200, 255), (240, 240, 20, 90)]
+pool = [icon('p%d.png' % i, c, (20 + 40 * i, 60, 200 + 60 * i, 260 + 50 * i)) for i, c in enumerate(colors)]
+art = os.path.join(tmp, 'now.png')
+def draw(i):
+    with open(pool[i], 'rb') as f, open(art, 'wb') as g: g.write(f.read())
+chars = [dict(name=n, ability=a, firstNight=f, otherNight=o, setup=s, reminders=['X'] * r) for n, a, f, o, s, r in (
+    ('Imp', 'Each night*, choose a player: they die.', 0, 24, False, 1), ('Bad Omen Of The North', 'You are drunk. [+1 Outsider]', 3, 0, True, 0),
+    ('H\u00f3-moryn', 'Each night, choose a player & learn if they are evil, drunk or poisoned. ' * 5, 0.5, 9998.2, True, 12),
+    ('\u592a\u4e00', '\u592a [\u4e00]', None, None, None, 7))]
+spare = {k: v for k, v in wr.ADJ_DEFAULTS.items() if not k.startswith('rem_')}
+state = dict(c=0, adj={}, margin=1.05); past = []; custom = {}; draw(0)
+def letters(n):
+    p = os.path.join(tmp, 'g'); open(p, 'wb').write(bytes([n]) * 16000)
+    wr.add_glyphs(json.dumps([dict(role=r, c='\u592a', w=80, h=100, left=5, top=-100, adv=90) for r in ('name', 'ability')]), p)
+for step in range(int(os.environ.get('TOKEN_STEPS') or 60)):
+    past.append(json.dumps(state)); op = R.choice(['adj'] * 8 + ['undo'] * 3 + ['char', 'reset', 'icon', 'art', 'art off', 'letters', 'margin', 'same'])
+    if op == 'adj':
+        k = R.choice(list(spare)); v = spare[k]
+        state['adj'][k] = (R.choice(['auto', 'on', 'off']) if v == 'auto' else {str(R.randrange(4)): R.choice([-0.2, 0.3])} if k == 'name_gaps'
+                           else R.randrange(-60, 60) if isinstance(v, int) else round(R.uniform(0, 0.3) if k == 'name_kern' else R.uniform(0.5, 1.5), 2))
+        op = k
+    elif op == 'undo': past.pop(); state = json.loads(past.pop(R.randrange(len(past)))) if past else state
+    elif op == 'char': state['c'] = R.randrange(len(chars))
+    elif op == 'reset': state['adj'] = {}
+    elif op == 'icon': draw(R.randrange(4))
+    elif op == 'art': wr.set_asset(R.choice(['token_bg', 'flower', 'leaves', 'fn_leaf', 'on_leaf']), R.choice(pool))
+    elif op == 'art off': wr.clear_asset(R.choice(['token_bg', 'flower', 'leaves', 'fn_leaf', 'on_leaf']))
+    elif op == 'letters': letters(R.choice([90, 255]))
+    elif op == 'margin': state['margin'] = R.choice([1.0, 1.05, 1.15])
+    e = json.dumps(dict(chars[state['c']], _art=art, _adj=state['adj'])); o = dict(char_margin=state['margin'], preview_scale=0.4)
+    q = json.loads(wr.web_preview(e, json.dumps(dict(o, quick=True)))); f = json.loads(wr.web_preview(e, json.dumps(o)))
+    a, b = Image.open(io.BytesIO(wr.take_quick())), Image.open(io.BytesIO(base64.b64decode(f.pop('png'))))
+    if q != f or a.size != b.size or a.tobytes() != b.tobytes(): bad.append('seed %d step %d: %s' % (seed, step, op))
+    if len(wr._kept) > 4: bad.append('more is kept than one of each')
+    seen[op] = seen.get(op, 0) + 1
+print(json.dumps([bad[:5], sum(seen.values())]))`);
+  assert.deepEqual(bad, []);
+  assert.ok(seen >= 60);
+});
+
+test('when a kept layer fails, the token is drawn from nothing', { skip }, () => {
+  const bad = python(`
+bad = []
+clean = preview({'icon_dx': 9}, quick=False)
+for broken in ('_trimmed', '_icon', '_frame_layer', '_keep'):
+    preview({}); real = getattr(wr, broken)
+    def boom(*a, **kw): raise MemoryError()
+    setattr(wr, broken, boom); wr._kept.clear()
+    if preview({'icon_dx': 9}) != clean: bad.append(broken)
+    setattr(wr, broken, real)
+    if wr._kept: bad.append(broken + ' left something kept')
+    if preview({'icon_dx': 9}) != clean: bad.append('after ' + broken)
+# a layer that looks at its settings some way that cannot be noted
+real = deco.frame_for
+deco.frame_for = lambda **kw: (list(kw['adj']), real(**kw))[1]
+if preview({'icon_dx': 9}) != clean or preview({'icon_dx': 9}) != clean: bad.append('a loop over the settings')
+deco.frame_for = real
+# and one that starts to read something new needs no list kept up to date
+wr_name = wr._name_layer
+wr._name_layer = lambda e, a: (wr_name(e, a), e.get('team'), a['rem_icon_scale'])[0]
+preview({}); at = wr._kept['name']; preview({}, team='demon')
+if wr._kept['name'] is at: bad.append('a new input was not noticed')
+print(json.dumps(bad))`);
+  assert.deepEqual(bad, []);
+});
+
+test('sheets and saved tokens never use a kept layer', { skip }, () => {
+  const n = python(`
+wr._kept.clear()
+e = dict(E, _count=2, _rem=[dict(text='DEAD', count=1)], _adj={})
+preview({}, quick=False); wr.web_sheets(json.dumps([e]), json.dumps(dict(dpi=72)))
+print(len(wr._kept))`);
+  assert.equal(n, 0);
 });
 
 async function tool() {

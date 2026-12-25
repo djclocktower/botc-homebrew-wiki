@@ -96,7 +96,6 @@ def _fit_into(img, ref):
     return img.resize((max(1, int(img.width*s)), max(1, int(img.height*s))), Image.LANCZOS)
 
 def set_asset(kind, path):
-    _kept.clear()
     img = Image.open(path).convert('RGBA')
     if kind == 'token_bg':
         _ASSET_ORIG.setdefault('token_bg', deco.BARE)
@@ -120,7 +119,6 @@ def set_asset(kind, path):
     return json.dumps({'ok': True})
 
 def clear_asset(kind):
-    _kept.clear()
     if kind == 'leaves':
         deco.CUSTOM_TOP = None
     elif kind == 'token_bg' and 'token_bg' in _ASSET_ORIG:
@@ -135,23 +133,73 @@ def clear_asset(kind):
         deco.L_OTHER = _ASSET_ORIG['on_leaf']
     return json.dumps({'ok': True})
 
+def render_character_token(entry, art_path, char_margin=1.05, adj=None):
+    a = _adj(adj)
+    fn = float(entry.get('firstNight', 0) or 0) > 0
+    on = float(entry.get('otherNight', 0) or 0) > 0
+    nl = gen.render_name(entry['name'], float(a['name_size']), int(a['name_dy']),
+                         int(a['name_dx']), float(a['name_arc']),
+                         float(a['name_kern']), a['name_gaps'])
+    nm = np.array(nl)[:, :, 3] > 40
+    frame = deco.frame_for(first_night=fn, other_night=on,
+                           setup=bool(entry.get('setup')),
+                           reminders=len(entry.get('reminders', []) or []),
+                           name=entry['name'], adj=a, name_mask=nm)
+    content = Image.new('RGBA', frame.size, (0, 0, 0, 0))
+    gen.place_art(content, art_path, nm,
+                  int(a['icon_dx']), int(a['icon_dy']), float(a['icon_scale']),
+                  float(a['icon_rot']))
+    content.alpha_composite(gen.render_ability(entry['ability'],
+                                               float(a['abil_size']), int(a['abil_dy'])))
+    content.alpha_composite(nl)
+    if float(a['all_scale']) != 1.0:
+        content = _clip_to_disk(content, deco._DISK)
+    nw, nh = round(frame.width * char_margin), round(frame.height * char_margin)
+    big = frame.resize((nw, nh), Image.LANCZOS)
+    big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
+                                  round(gen.DCY * (char_margin - 1))))
+    return big
+
 # ----------------------------------------------------------------------------
-# WHAT DID NOT CHANGE IS NOT DRAWN AGAIN
+# PREVIEWS ONLY: WHAT DID NOT CHANGE IS NOT DRAWN AGAIN
 # ----------------------------------------------------------------------------
-# Moving one slider changes one layer of a token. The last of each layer is
-# kept, one per kind and no more, beside everything it was drawn from; when
-# any of that differs it is drawn afresh. An icon is compared by its bytes, so
-# a new file under the same name is seen. Custom art and the browser's letters
-# are not in the keys: setting either empties the lot (set_asset, clear_asset,
-# add_glyphs). A kept picture must never be drawn on: copy it first.
+# Moving one slider changes one layer of a token, so the last of each layer is
+# kept, one per kind and no more. Nobody lists what a layer depends on: it is
+# drawn from _Watched copies of its inputs, which note every value it reads,
+# and it is used again only while all of those are the same. What it uses that
+# is not a value (the name's outline, all of deco.py's art, the browser's
+# letters) must be the very same objects. An icon is compared by its bytes.
+# A kept picture must never be drawn on: copy it first.
+#
+# Sheets and saved tokens never come here: render_character_token() above draws
+# them from nothing, and so is a preview if anything below fails.
 _kept = {}
 KEEP_ART_PX = 2000000                # a bigger icon is used and let go
+_NOT_THERE = 'not there'             # no repr() is this
 
-def _keep(kind, key, make):
-    if kind not in _kept or _kept[kind][0] != key:
-        _kept.pop(kind, None)        # let the old one go before making the new
-        _kept[kind] = (key, make())
-    return _kept[kind][1]
+class _Watched:
+    """A dict to read from, noting what was read. Anything else a layer tries
+    on it (a loop, len) is an error, and the token is drawn from nothing."""
+    __iter__ = None
+    def __init__(self, src): self.src, self.read = src, {}
+    def _note(self, k): self.read[k] = repr(self.src[k]) if k in self.src else _NOT_THERE
+    def __getitem__(self, k): self._note(k); return self.src[k]
+    def get(self, k, default=None): self._note(k); return self.src.get(k, default)
+    def __bool__(self): return True
+    def same(self, now): return all((repr(now[k]) if k in now else _NOT_THERE) == v for k, v in self.read.items())
+
+def _keep(kind, make, sources, objects=()):
+    objects = (glyphs.version, *objects)
+    old = _kept.get(kind)
+    if (old and len(old[1]) == len(objects) and all(x is y for x, y in zip(old[1], objects))
+            and all(w.same(now) for w, now in zip(old[0], sources))):
+        return old[2]
+    old = None
+    _kept.pop(kind, None)            # let the old one go before making the new
+    watched = [_Watched(s) for s in sources]
+    out = make(*watched)
+    _kept[kind] = (watched, objects, out)
+    return out
 
 def _trimmed(img):
     """(the part with anything on it, where it goes), or None for a blank layer."""
@@ -168,60 +216,50 @@ def _noting(draw):
     glyphs.bad.update(before)
     return out, bad
 
-def _name_layer(name, a):
-    def make():
-        img, bad = _noting(lambda: gen.render_name(
-            name, float(a['name_size']), int(a['name_dy']), int(a['name_dx']),
-            float(a['name_arc']), float(a['name_kern']), a['name_gaps']))
-        return _trimmed(img), np.array(img)[:, :, 3] > 40, bad
-    layer, mask, bad = _keep('name', _name_key(name, a), make)
-    glyphs.bad.update(bad)
-    return layer, mask
+def _name_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_name(
+        entry['name'], float(a['name_size']), int(a['name_dy']), int(a['name_dx']),
+        float(a['name_arc']), float(a['name_kern']), a['name_gaps']))
+    return _trimmed(img), np.array(img)[:, :, 3] > 40, bad
 
-def _name_key(name, a):
-    return name, [a[k] for k in ADJ_DEFAULTS if k.startswith('name_')]
+def _ability_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_ability(entry['ability'], float(a['abil_size']), int(a['abil_dy'])))
+    return _trimmed(img), gen.fits, bad
 
-def _ability_layer(text, a):
-    def make():
-        img, bad = _noting(lambda: gen.render_ability(text, float(a['abil_size']), int(a['abil_dy'])))
-        return _trimmed(img), bad, gen.fits
-    layer, bad, gen.fits = _keep('ability', (text, [a[k] for k in ADJ_DEFAULTS if k.startswith('abil_')]), make)
-    glyphs.bad.update(bad)
-    return layer
-
-def _frame_layer(entry, a, name_mask, char_margin):
-    """The background with its leaves and flower, at the size it is printed."""
-    fn = float(entry.get('firstNight', 0) or 0) > 0
-    on = float(entry.get('otherNight', 0) or 0) > 0
-    setup = bool(entry.get('setup'))
-    n = len(entry.get('reminders', []) or [])
-    # every adjustment but the ones that only move what is drawn on top
-    adj = [a[k] for k in ADJ_DEFAULTS if not k.startswith(('icon_', 'name_', 'abil_', 'rem_'))]
-    flower = setup if a['flower'] == 'auto' else a['flower'] == 'on'
-    name = _name_key(entry['name'], a) if flower else None      # the flower dodges a long name
-    def make():
-        frame = deco.frame_for(first_night=fn, other_night=on, setup=setup, reminders=n,
-                               name=entry['name'], adj=a, name_mask=name_mask)
-        return frame.size, frame.resize((round(frame.width * char_margin), round(frame.height * char_margin)), Image.LANCZOS)
-    return _keep('frame', (fn, on, setup, n, adj, name, char_margin), make)
+def _frame_layer(entry, a, o, name_mask):
+    """The background with its leaves and flower, at the size it is shown."""
+    frame = deco.frame_for(first_night=float(entry.get('firstNight', 0) or 0) > 0,
+                           other_night=float(entry.get('otherNight', 0) or 0) > 0,
+                           setup=bool(entry.get('setup')),
+                           reminders=len(entry.get('reminders', []) or []),
+                           name=entry['name'], adj=a, name_mask=name_mask)
+    cm = o['char_margin']
+    return frame.size, frame.resize((round(frame.width * cm), round(frame.height * cm)), Image.LANCZOS)
 
 def _icon(path):
     with open(path, 'rb') as f:
         raw = f.read()
-    img = _keep('icon', raw, lambda: gen.autocrop(Image.open(io.BytesIO(raw)).convert('RGBA')))
-    if img.width * img.height > KEEP_ART_PX:
-        del _kept['icon']
+    old = _kept.get('icon')
+    if old and old[0] == raw:
+        return old[1]
+    _kept.pop('icon', None)
+    img = gen.autocrop(Image.open(io.BytesIO(raw)).convert('RGBA'))
+    if img.width * img.height <= KEEP_ART_PX:
+        _kept['icon'] = (raw, img)
     return img
 
-def render_character_token(entry, art_path, char_margin=1.05, adj=None):
+def _preview_character_token(entry, art_path, char_margin, adj):
+    """render_character_token(), the same steps in the same order, from kept layers."""
     a = _adj(adj)
-    name, nm = _name_layer(entry['name'], a)
-    size, base = _frame_layer(entry, a, nm, char_margin)
+    name, nm, bad_name = _keep('name', _name_layer, (entry, a))
+    size, base = _keep('frame', lambda e, d, o: _frame_layer(e, d, o, nm),
+                       (entry, a, {'char_margin': char_margin}), (nm, *vars(deco).values()))
     content = Image.new('RGBA', size, (0, 0, 0, 0))
     gen.place_art(content, _icon(art_path), nm,
                   int(a['icon_dx']), int(a['icon_dy']), float(a['icon_scale']),
                   float(a['icon_rot']))
-    for layer in (_ability_layer(entry['ability'], a), name):
+    ability, fits, bad_ability = _keep('ability', _ability_layer, (entry, a))
+    for layer in (ability, name):
         if layer:
             content.alpha_composite(*layer)
     if float(a['all_scale']) != 1.0:
@@ -229,7 +267,17 @@ def render_character_token(entry, art_path, char_margin=1.05, adj=None):
     big = base.copy()
     big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
                                   round(gen.DCY * (char_margin - 1))))
+    gen.fits = fits
+    glyphs.bad.update(bad_name | bad_ability)
     return big
+
+def preview_character_token(entry, art_path, char_margin=1.05, adj=None):
+    try:
+        return _preview_character_token(entry, art_path, char_margin, adj)
+    except Exception:
+        _kept.clear()
+        glyphs.begin(); gen.fits = True
+        return render_character_token(entry, art_path, char_margin, adj)
 
 def _premade_token(path, char_margin=1.05):
     """A finished token image (the wiki's saved art/{slug}-token.png), used in
@@ -518,10 +566,7 @@ def geometry():
 
 # the browser's letters (see glyphs.py), asked for by the worker before a render
 missing_glyphs = glyphs.missing
-
-def add_glyphs(list_json, path):
-    _kept.clear()
-    glyphs.add(list_json, path)
+add_glyphs = glyphs.add
 
 def _quick_png(img):
     """A PNG with nothing squeezed. Squeezing was most of what a preview cost,
@@ -558,7 +603,8 @@ def web_preview(entry_json, opts_json):
     else:
         if not art_ok:
             return json.dumps({'error': 'art-missing'})
-        img = render_character_token(e, art, float(o.get('char_margin', 1.05)), a)
+        draw = preview_character_token if o.get('quick') else render_character_token
+        img = draw(e, art, float(o.get('char_margin', 1.05)), a)
     sc = float(o.get('preview_scale', 0.42))
     img = img.resize((max(1, round(img.width*sc)), max(1, round(img.height*sc))), Image.LANCZOS)
     out = {'long': not gen.fits, 'letters': bool(glyphs.bad)}
