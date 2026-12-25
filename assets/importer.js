@@ -297,6 +297,55 @@
     };
   }
 
+  /* `one(item)` for every item, `width()` at a time, started in order; a width
+     that drops while it runs is kept to from the next item on. The first
+     failure stops anything new; it is thrown once what was running has ended. */
+  function pool(items, width, one) {
+    var next = 0, busy = 0, failed = null, running = [];
+    function lane() {
+      if (failed || next >= items.length || busy >= width()) return null;
+      var item = items[next++];
+      busy++;
+      return Promise.resolve().then(function () { return one(item); })
+        .then(function () { busy--; }, function (e) { busy--; failed = failed || { error: e }; }).then(lane);
+    }
+    for (var i = width(); i > 0; i--) running.push(lane());
+    return Promise.all(running).then(function () { if (failed) throw failed.error; });
+  }
+
+  /* An identity (row.slug) for every row, and each added to `claimed`.
+     `ask(row, avoid)` is the wiki's answer. All are asked at once, then handed
+     out in file order; an answer an earlier row has just taken is asked again,
+     so each row gets what it would have got one at a time. */
+  function settle(rows, claimed, width, ask) {
+    var known = claimed.slice(), offers = [];
+    return pool(rows.map(function (r, i) { return i; }), width, function (i) {
+      return ask(rows[i], known).then(function (s) { offers[i] = s; });
+    }).then(function () {
+      return rows.reduce(function (before, r, i) {
+        return before.then(function () {
+          return claimed.indexOf(offers[i]) === -1 ? offers[i] : ask(r, claimed);
+        }).then(function (s) { r.slug = s; claimed.push(s); });
+      }, Promise.resolve());
+    });
+  }
+
+  /* `prepare(row)` (its art) for `width()` rows at a time, then `save(row, it)`
+     strictly one at a time in file order, so addresses, dates and Recently
+     Added come out as the file has them. A row waits for an earlier one that
+     draws on the same art file ("imp" and "imp-alt") to be saved first. */
+  function writeAll(rows, width, prepare, save) {
+    var art = table(), turn = Promise.resolve();
+    return pool(rows, width, function (r) {
+      var file = String(r.slug || '').replace(/-(alt2?|token|alm)$/, ''), before = turn;
+      var ready = Promise.resolve(art[file]).then(function () { return prepare(r); });
+      ready.catch(function () {});   // reported when its turn comes
+      var job = before.then(function () { return save(r, ready); });
+      turn = art[file] = job.catch(function () {});
+      return job;
+    });
+  }
+
   // A row this import writes a page for, and its identity once settled.
   function pageSlug(row) {
     return row && row.include && (row.kind === 'new' || row.kind === 'update') ? (row.slug || '') : '';
@@ -580,7 +629,7 @@
 
   var api = {
     TEAMS: TEAMS, MECHANICS: MECHANICS, IF_PRESENT: IF_PRESENT, FILL_EMPTY: FILL_EMPTY,
-    key: key, nameKey: nameKey, fit: fit, abilityKey: abilityKey, ownIndex: ownIndex, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
+    key: key, nameKey: nameKey, fit: fit, abilityKey: abilityKey, ownIndex: ownIndex, pool: pool, settle: settle, writeAll: writeAll, ownInfo: ownInfo, wikiIndex: wikiIndex, plan: plan,
     character: character, merge: merge,
     artPlan: artPlan, rosterSlug: rosterSlug, roster: roster, jinxes: jinxes,
     nightOrder: nightOrder, metaNight: metaNight, setPage: setPage, mergeSetPage: mergeSetPage,
