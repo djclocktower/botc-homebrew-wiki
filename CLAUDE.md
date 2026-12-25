@@ -4354,6 +4354,11 @@ uploaded — except for the one opt-in save described below.
   supersample 1 immediately, then a crisp pass at 2 after 220 ms idle. Export
   always renders one-shot at full quality. Do not "simplify" that into a
   single render — a full pipeline run is ~750 ms.
+  The renderer keeps one set of stages for each of the two sizes (they used
+  to evict each other), plus the finished icon before it is turned: `rotate`
+  and `flipH` start from that and are drawn crisp at once. `clear()` or new
+  artwork lets go of the old stages. An ungraded texture field is shared
+  with its raw one, so never draw on either.
 - **"Smart remove" runs in a Web Worker** (`bg-worker.js`) and must stay there. The
   segmentation is one uninterruptible burst of CPU: on the main thread it
   froze the whole tab — no scrolling, no clicking, and the progress bar could
