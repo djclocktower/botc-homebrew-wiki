@@ -878,7 +878,7 @@
      the Worker's mediaParts(). Anything else falls back to artSrc(). */
   function displaySrc(c, root) {
     var a = c && typeof c.art === 'string' ? c.art : '';
-    if (/^art\/[^/?#]+\.(png|jpe?g|webp)$/i.test(a) && !/-token\.[a-z]+$/i.test(a)) {
+    if (/^art\/[^/?#]+\.(png|jpe?g|webp)$/i.test(a)) {
       return root + 'assets/media/full/' + a + '.webp' + artVer(c);
     }
     return artSrc(c, root);

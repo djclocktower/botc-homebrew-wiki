@@ -479,7 +479,7 @@ const MEDIA_WIDTHS = [320, 640, 1280];
        has some slots holding the same picture. The row records the source's
        true width as `imageW` (stampPageImageWidths) so a srcset only claims
        widths that exist (PageRender.responsiveAttrs); or
-     - a character's art (art/{file}, not the -token slot, not a GIF), at the
+     - a character's art (art/{file}, the printable token too, not a GIF), at the
        one slot `full`: the DISPLAY copy, the icon at its own size (capped at
        MEDIA_FULL_MAX) as WebP, ~37 KB against the PNG's ~166 KB. Only what a
        page DRAWS large (the /c/ emblem, the homepage Featured card) uses it;
@@ -494,10 +494,7 @@ const MEDIA_FULL_MAX = 1024;
 function mediaParts(key) {
   if (String(key).includes('..')) return null;
   let m = /^media\/(320|640|1280)\/((?:scripts|collections)\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
-  if (!m) {
-    m = /^media\/(full)\/(art\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
-    if (m && /-token\.[a-z]+$/i.test(m[2])) m = null;
-  }
+  if (!m) m = /^media\/(full)\/(art\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
   return m ? { slot: m[1].toLowerCase(), source: m[2] } : null;
 }
 function mediaSource(key) {
@@ -11164,7 +11161,7 @@ async function serveMedia(env, ctx, request, url, key) {
   // because until the backfill runs that is every character page on the
   // wiki, and each would otherwise go back to R2 on every view.
   if (source.startsWith('art/') && url.searchParams.has('v')) {
-    const res = (env.ART && await r2ImageResponse(env, source, request, IMAGE_CACHE_STANDIN, false)) ||
+    const res = (env.ART && await r2ImageResponse(env, source, request, IMAGE_CACHE_STANDIN, true)) ||
       await committedImageResponse(env, url.origin, source, request, IMAGE_CACHE_STANDIN, false);
     if (res) { edgeImagePut(ctx, request, res); return res; }
     return new Response('Not found', { status: 404 });
@@ -15448,8 +15445,19 @@ const app = {
       ).all();
       const missing = []; let withArt = 0, blank = 0, displays = 0;
       for (const r of results || []) {
-        let art = '';
-        try { art = String(JSON.parse(r.data).art || ''); } catch { continue; }
+        let art = '', token = '';
+        try {
+          const d = JSON.parse(r.data);
+          art = String(d.art || '');
+          // The printable token's display copy, on a page that shows it.
+          if (d.tokenArt) token = String(d.token || '');
+        } catch { continue; }
+        const tokenKey = token && artDisplayKey(token);
+        if (tokenKey) {
+          withArt++;
+          if (variantOk(tokenKey, token)) displays++;
+          else missing.push({ slug: r.slug, name: r.name, art: token, thumb: false, display: true });
+        }
         if (!/^art\/[^/]+\.(png|jpe?g|webp|gif)$/i.test(art)) continue;
         withArt++;
         const thumbKey = THUMB_PREFIX + art.slice(4) + '.webp';
