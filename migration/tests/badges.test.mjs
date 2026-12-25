@@ -215,6 +215,26 @@ test('helping hand is somebody else\u2019s page, not one you made and handed ove
   assert.deepEqual(has(2), { 'helping-hand': 1 });
 });
 
+test('helping hand looks at each edited page once, however many you made', async t => {
+  const { f, char, log, sweep, award, call, has } = await auto(t);
+  for (let i = 0; i < 30; i++) { char('mine-' + i, i % 2 ? 2 : 3); log(2, 'create', 'character', 'mine-' + i); log(2, 'update', 'character', 'mine-' + i); }
+  // A create with no page, another kind of page or somebody else's rules nothing out.
+  char('theirs', 3); log(2, 'update', 'character', 'theirs'); log(2, 'create', 'character', null); log(2, 'create', 'script', 'theirs'); log(3, 'create', 'character', 'theirs');
+  await sweep(false);
+  assert.equal(has(2)['helping-hand'], 1);
+  await award({ badge: 'helping-hand' });
+  const ran = f.calls.length;
+  const { body } = await call(null, '/api/badge?u=member&badge=helping-hand');
+  assert.deepEqual([body.n, body.items.map(i => i.name)], [1, ['theirs']]);
+  // The list and the count. Neither may read a whole set through again for each page.
+  const asked = f.calls.slice(ran).map(c => c.sql).filter(sql => sql.includes('edited'));
+  assert.equal(asked.length, 2);
+  for (const sql of asked) {
+    const top = f.db.prepare('EXPLAIN QUERY PLAN ' + sql).all(2, 2).filter(r => !r.parent && /^SCAN /.test(r.detail)).map(r => r.detail);
+    assert.deepEqual(top, ['SCAN e']);
+  }
+});
+
 test('a character lent Curata by its collection counts', async t => {
   const { f, char, has, sweep } = await auto(t);
   char('a', 2);
