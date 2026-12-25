@@ -179,7 +179,7 @@
       // The icon, and under it the Favorites / Add to Script quick actions
       // (assets/card-actions.js fills the slot).
       '<span class="card-side">' +
-      '<img loading="lazy" decoding="async" class="char-card-thumb" src="' + esc(thumb(c)) + '" alt="' + esc(c.name) + ' art" onerror="this.src=\'assets/logo/favicon.png\'">' +
+      '<img loading="lazy" decoding="async" class="char-card-thumb" src="' + esc(thumb(c)) + '" alt="' + esc(c.name) + ' art" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
       (dep('CardActions') ? dep('CardActions').slotHTML(c) : '') + '</span>' +
       '<div class="char-card-info">' +
       '<div class="char-card-name">' + m(c.name) +
