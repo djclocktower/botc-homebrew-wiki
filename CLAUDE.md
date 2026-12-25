@@ -6593,6 +6593,11 @@ keeps `content-visibility: auto`.
    through `shareRead(map, key, start)`, which drops a dead one and reads
    again. Node has no such rule, so the tests cannot catch it by accident:
    `shared-reads.test.mjs` checks the source for it.
+17b. **`app.fetch` is three functions, so a new isolate compiles only what it
+   needs.** V8 compiles a function whole on its first call, so routes readers
+   hit first (pages, feeds, `/api/boot`) go above `return moreRoutes()`, and
+   writes go in `postRoutes()`. Do not wrap either in `(async () => {...})()`:
+   that form is compiled at once. `cold-start.test.mjs` counts it.
 18. **The Token Tool bolds setup text** — anything in `[square brackets]`,
    as the official tokens do — in `render_ability()` (gen.py). There is no
    Trade Gothic Bold in the toolkit, so it is a stroke in the text colour; the
