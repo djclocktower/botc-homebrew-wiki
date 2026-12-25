@@ -7,8 +7,11 @@
  *
  * Routes it handles:
  *   GET  /characters.json     -> built from D1 (published pages only)
+ *                                ?fields=card&script={slug}: that script's rows
  *   GET  /collections.json    -> built from D1
  *   GET  /scripts.json        -> built from D1
+ *     characters.json?fields=grid|card&since={etag}
+ *                             -> the changes since that copy, or the whole feed
  *     ?drafts=1               -> ADMINS ONLY: also includes draft rows, each
  *                                stamped with `status`. Non-admins asking for
  *                                it get the ordinary published-only feed.
@@ -351,6 +354,7 @@
  *   POST /api/admin/nest-urls -> give every character a nested /c/{set}/{character}
  *                                address ({dryRun:true} to preview; re-runnable)
  *   POST /api/lock            -> lock/unlock the wiki
+ *   POST /api/admin/feed-changes -> {on}: smaller downloads on a return visit
  *   POST /api/backup          -> run a D1 -> R2 backup now
  *   POST /api/seed            -> one-time data load from repo JSON
  *
@@ -436,6 +440,7 @@ import OfficialRoles from '../assets/official-roles.js';
 // between requests, see shareRead.)
 const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
+import { feedMarks, feedPatch, unpackMarks } from './feed-patch.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
@@ -479,11 +484,14 @@ const MEDIA_WIDTHS = [320, 640, 1280];
        has some slots holding the same picture. The row records the source's
        true width as `imageW` (stampPageImageWidths) so a srcset only claims
        widths that exist (PageRender.responsiveAttrs); or
-     - a character's art (art/{file}, not the -token slot, not a GIF), at the
+     - a character's art (art/{file}, the printable token too, not a GIF), at the
        one slot `full`: the DISPLAY copy, the icon at its own size (capped at
        MEDIA_FULL_MAX) as WebP, ~37 KB against the PNG's ~166 KB. Only what a
        page DRAWS large (the /c/ emblem, the homepage Featured card) uses it;
        exports, the official script tool and the Token Tool keep the original.
+       A page's background, a wiki page's banner and a news picture (PNG or
+       JPEG) have the same `full` copy, capped at PAGE_FULL_MAX wide. It keeps
+       its original's size, so it is as sharp on any screen.
    Every variant carries its original's ETag (customMetadata.sourceETag) and
    is served only while that still matches (serveMedia), so a replaced
    original can never show its old face; the upload also deletes them.
@@ -491,13 +499,12 @@ const MEDIA_WIDTHS = [320, 640, 1280];
    (uploadSlotDenied maps the key back). */
 const MEDIA_FULL = 'full';
 const MEDIA_FULL_MAX = 1024;
+const PAGE_FULL_MAX = 1920;
 function mediaParts(key) {
   if (String(key).includes('..')) return null;
   let m = /^media\/(320|640|1280)\/((?:scripts|collections)\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
-  if (!m) {
-    m = /^media\/(full)\/(art\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
-    if (m && /-token\.[a-z]+$/i.test(m[2])) m = null;
-  }
+  if (!m) m = /^media\/(full)\/((?:scripts|collections|pages|news)\/[^/]+\.(?:png|jpe?g))\.webp$/i.exec(key);
+  if (!m) m = /^media\/(full)\/(art\/[^/]+\.(?:png|jpe?g|webp))\.webp$/i.exec(key);
   return m ? { slot: m[1].toLowerCase(), source: m[2] } : null;
 }
 function mediaSource(key) {
@@ -505,14 +512,19 @@ function mediaSource(key) {
   return parts ? parts.source : '';
 }
 // The widest a slot's file may be, given the source's own width (0: unknown).
-function mediaSlotMax(slot, sourceWidth) {
-  const cap = slot === MEDIA_FULL ? MEDIA_FULL_MAX : Number(slot);
+function mediaSlotMax({ slot, source }, sourceWidth) {
+  const cap = slot !== MEDIA_FULL ? Number(slot) : source.startsWith('art/') ? MEDIA_FULL_MAX : PAGE_FULL_MAX;
   return sourceWidth > 0 ? Math.min(cap, sourceWidth) : cap;
 }
-// The display copy of a character's art, or '' when it has none.
-function artDisplayKey(artKey) {
-  const k = 'media/full/' + artKey + '.webp';
+// The display copy of a character's art or a page's picture, or '' when it has none.
+function artDisplayKey(key) {
+  const k = 'media/full/' + key + '.webp';
   return mediaParts(k) ? k : '';
+}
+// Every copy of a page's picture, for whoever replaces the picture.
+function pageCopyKeys(key) {
+  if (!/^(scripts|collections|pages|news)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) return [];
+  return MEDIA_WIDTHS.map(w => 'media/' + w + '/' + key + '.webp').concat(artDisplayKey(key) || []).filter(k => mediaParts(k));
 }
 
 /* An image's pixel size from its first bytes — PNG, GIF, JPEG or WebP — or
@@ -592,12 +604,9 @@ function pageImageWidths(d, add) {
 }
 async function stampPageImageWidths(env, origin, d) {
   const add = {};
-  for (const p of [d.header, d.logo]) {
-    if (typeof p === 'string' && PAGE_IMG_RE.test(p) && !(p in add)) {
-      const w = await sourceImageWidth(env, origin, p);
-      if (w) add[p] = w;
-    }
-  }
+  const own = [...new Set([d.header, d.logo])].filter(p => typeof p === 'string' && PAGE_IMG_RE.test(p));
+  const widths = await Promise.all(own.map(p => sourceImageWidth(env, origin, p)));
+  own.forEach((p, i) => { if (widths[i]) add[p] = widths[i]; });
   // Only what was just measured: a client cannot hand in a width.
   delete d.imageW;
   const w = pageImageWidths(d, add);
@@ -769,6 +778,7 @@ function imageOrphaned(key, refs, userIds) {
   else if (key.startsWith('media/')) {
     key = mediaSource(key);
     if (!key) return true;   // not a copy of anything the route would serve
+    if (/^(pages|news)\//.test(key)) return false;   // the sweep does not judge their originals either
   }
   return !refs.has(key.toLowerCase());
 }
@@ -1150,6 +1160,7 @@ const SESSION_INDEX_MAX = 40;
 let _authColsReady = false;
 async function ensureAuthColumns(env) {
   if (_authColsReady) return;
+  if (await schemaHas(env, { tables: { users: ['session_gen', 'password_gen'] } })) { _authColsReady = true; return; }
   for (const col of ['session_gen', 'password_gen']) {
     try { await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`).run(); }
     catch { /* already there */ }
@@ -1409,12 +1420,15 @@ function lowerFirst(str) { return str.charAt(0).toLowerCase() + str.slice(1); }
 // One answer per request: several routes ask more than once (the admin gate,
 // then the route itself), and each answer now costs a D1 read.
 const _sessionOf = new WeakMap();
-function getSession(env, request) {
+// `onUser(userId)` runs once the cookie has named an account and BEFORE that
+// account is checked, so a caller can start reads of its own beside the check.
+// Nothing it starts may be acted on until this function has answered.
+function getSession(env, request, onUser) {
   let p = _sessionOf.get(request);
-  if (!p) { p = readSession(env, request); _sessionOf.set(request, p); }
+  if (!p) { p = readSession(env, request, onUser); _sessionOf.set(request, p); }
   return p;
 }
-async function readSession(env, request) {
+async function readSession(env, request, onUser) {
   const cookie = request.headers.get('Cookie') || '';
   // Anchored to the start of a cookie, so `xbotc_session=` (any other site's
   // cookie that happens to end in the name) can never be read as ours.
@@ -1431,6 +1445,7 @@ async function readSession(env, request) {
   let sess;
   try { sess = { token: m[1], ...JSON.parse(raw) }; } catch { return null; }
   if (!sess || !sess.userId) return null;
+  if (onUser) onUser(sess.userId);
   // The account as it is NOW, one primary-key read: a session minted before
   // the last revoke is over, and isAdmin is D1's answer rather than whatever
   // the cookie was minted with — so a promotion counts at once and a demotion
@@ -1438,9 +1453,15 @@ async function readSession(env, request) {
   // never gets here, so this costs nothing for them. If D1 cannot be reached
   // the session stands as stored, the way every other check here fails soft.
   try {
-    await ensureAuthColumns(env);
-    const row = await env.DB.prepare('SELECT is_admin, session_gen FROM users WHERE id=?')
+    // Read first: every signed-in request comes through here, so the column is
+    // only looked into when the read itself says it is missing.
+    const read = () => env.DB.prepare('SELECT is_admin, session_gen FROM users WHERE id=?')
       .bind(sess.userId).first();
+    const row = await read().catch(async e => {
+      if (!isMissingSchema(e)) throw e;
+      await ensureAuthColumns(env);
+      return read();
+    });
     if (!row) return null; // the account is gone
     if ((Number(sess.gen) || 0) !== (Number(row.session_gen) || 0)) return null;
     sess.isAdmin = !!row.is_admin;
@@ -2323,8 +2344,19 @@ async function writeCharacterData(env, pages) {
   return failed;
 }
 
+// The username behind a session, for the history and the log: the one the write
+// gate read with the account's flags, else a read. Null when it cannot be read.
+async function actorName(env, sess) {
+  if (sess && sess.nameNow !== undefined) return sess.nameNow;
+  try {
+    const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
+    return u ? u.username : null;
+  } catch { return null; /* non-fatal */ }
+}
+
 // ---- activity log helper ----
-async function logActivity(env, sess, action, entityType, slug, name) {
+// With `ctx`, the creator mark is refreshed without the caller waiting for it.
+async function logActivity(env, sess, action, entityType, slug, name, ctx) {
   // Bulk actions arrive as 'bulk-publish', 'bulk-delete', ...
   if (FEED_CHANGING_ACTIONS.has(action) || String(action || '').startsWith('bulk-')) {
     await bumpContentVersion(env, entityType);
@@ -2332,13 +2364,11 @@ async function logActivity(env, sess, action, entityType, slug, name) {
   // Creator marks follow new credit names straight away (see refreshMarkNames).
   if (entityType === 'creator') await refreshMarkNames(env).catch(() => {});
   else if (['create', 'update', 'publish', 'restore', 'rollback', 'suggestion-approve'].includes(action)) {
-    await markNamesAfterSave(env, entityType, slug);
+    // After the bump above: a refresh reads lists cached on the version.
+    const marks = markNamesAfterSave(env, entityType, slug);
+    if (ctx) ctx.waitUntil(marks); else await marks;
   }
-  let username = null;
-  try {
-    const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
-    username = u ? u.username : null;
-  } catch { /* non-fatal: still log with null username */ }
+  const username = await actorName(env, sess);
   try {
     await env.DB.prepare(
       `INSERT INTO activity_log (user_id, username, action, entity_type, entity_slug, entity_name)
@@ -2471,8 +2501,10 @@ function diffFieldLabels(beforeJSON, afterJSON) {
 }
 
 // Snapshot an existing row before it gets overwritten. `edited_by` records
-// who made the edit that replaced this version. Never blocks the save.
-async function saveRevision(env, sess, type, row) {
+// who made the edit that replaced this version. Never blocks the save. The
+// snapshot is always stored before this returns; with `ctx`, taking the oldest
+// versions off the end is not waited for.
+async function saveRevision(env, sess, type, row, ctx) {
   // Drafts have no history: they are saved over constantly while being
   // written and nobody wants those versions back, so a page's history starts
   // at the version that was published. What is snapshotted is the version
@@ -2480,18 +2512,15 @@ async function saveRevision(env, sess, type, row) {
   if ((row.status || 'published') !== 'published') return;
   try {
     await ensureRevisionsTable(env);
-    let by = null;
-    try {
-      const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
-      by = u ? u.username : null;
-    } catch { /* non-fatal */ }
+    const by = await actorName(env, sess);
     await env.DB.prepare(
       'INSERT INTO revisions (entity_type, slug, name, status, data, edited_by) VALUES (?,?,?,?,?,?)'
     ).bind(type, row.slug, row.name || null, row.status || 'published', row.data, by).run();
-    await env.DB.prepare(
+    const prune = env.DB.prepare(
       `DELETE FROM revisions WHERE entity_type=? AND slug=? AND id NOT IN (
          SELECT id FROM revisions WHERE entity_type=? AND slug=? ORDER BY id DESC LIMIT ${REVISIONS_KEEP})`
-    ).bind(type, row.slug, type, row.slug).run();
+    ).bind(type, row.slug, type, row.slug).run().catch(() => { /* the next save prunes it */ });
+    if (ctx) ctx.waitUntil(prune); else await prune;
   } catch { /* history must never break a write */ }
 }
 
@@ -3773,7 +3802,7 @@ async function ensureCommentTables(env) {
   if (_commentsReady) return;
   if (await schemaHas(env, {
     tables: { comments: ['parent_id', 'pinned', 'images'], comment_reports: [], users: ['comment_terms'] },
-    indexes: ['idx_comments_page', 'idx_comment_reports_st', 'idx_comments_status_id']
+    indexes: ['idx_comments_page', 'idx_comment_reports_st', 'idx_comments_status_id', 'idx_comments_user']
   })) { _commentsReady = true; return; }
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS comments (
@@ -3812,6 +3841,13 @@ async function ensureCommentTables(env) {
   await env.DB.prepare(
     'CREATE INDEX IF NOT EXISTS idx_comments_status_id ON comments(status, id DESC)'
   ).run();
+  // How many comments one account wrote: the dashboard's new-accounts list
+  // asks it once per account, and scanned every comment each time. It only
+  // saves time, so failing to build it never stops the comments themselves;
+  // the next isolate tries again.
+  try {
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_comments_user ON comments(user_id)').run();
+  } catch (e) { console.error('[comments] idx_comments_user not built:', (e && e.message) || e); }
   // Which version of the comment terms this account has agreed to.
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN comment_terms TEXT').run(); }
   catch { /* already there */ }
@@ -4675,11 +4711,11 @@ function profileThemeBase(userId) { return 'avatars/u' + userId; }
 // but bans and demotions must apply immediately, not when the cookie expires.
 async function getAccountFlags(env, userId) {
   try {
-    return await env.DB.prepare('SELECT is_admin, banned FROM users WHERE id=?').bind(userId).first();
+    return await env.DB.prepare('SELECT is_admin, banned, username FROM users WHERE id=?').bind(userId).first();
   } catch {
     // banned column not created yet
-    const r = await env.DB.prepare('SELECT is_admin FROM users WHERE id=?').bind(userId).first().catch(() => null);
-    return r ? { is_admin: r.is_admin, banned: 0 } : null;
+    const r = await env.DB.prepare('SELECT is_admin, username FROM users WHERE id=?').bind(userId).first().catch(() => null);
+    return r ? { is_admin: r.is_admin, banned: 0, username: r.username } : null;
   }
 }
 
@@ -4991,6 +5027,14 @@ async function cachedCreatorAccount(env, ctx, name) {
 async function creatorNamesFor(env, userId, username) {
   const names = new Set();
   const disowned = new Set();
+  // Read beside the account's own pages: neither needs the other.
+  const aliasRead = (async () => {
+    try {
+      return (await env.DB.prepare(
+        `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
+      ).all()).results || [];
+    } catch { return []; /* no aliases set */ }
+  })();
   try {
     // Published only, for the same reason resolveCreatorAccount insists on it:
     // a draft nobody else can see must not be able to claim a name. Not
@@ -5011,12 +5055,7 @@ async function creatorNamesFor(env, userId, username) {
     // A disown beats any number of pages that did not tick it.
     for (const n of seen) if (dis.has(userId, n)) { disowned.add(n); names.delete(n); }
   } catch { /* leave whatever we got */ }
-  let aliasRows = [];
-  try {
-    aliasRows = (await env.DB.prepare(
-      `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
-    ).all()).results || [];
-  } catch { /* no aliases set */ }
+  const aliasRows = await aliasRead;
   /* Being credited on a page is not owning the name. "Gobinator, Questionably"
      on one of Gobinator's pages made Gobinator's profile claim "questionably"
      and gather all of Questionably's pages onto it, while /author?a= sent the
@@ -5213,15 +5252,21 @@ function isApprovedEditor(sess, d) {
 async function sanitizeEditors(env, v, ownerId) {
   const list = [], unknown = [], seen = new Set();
   if (!Array.isArray(v)) return { list, unknown };
-  for (const raw of v.slice(0, PAGE_EDITORS_MAX * 2)) {
+  const posted = v.slice(0, PAGE_EDITORS_MAX * 2);
+  const idOf = raw => raw && typeof raw === 'object' ? parseInt(raw.id, 10) : NaN;
+  // The ones already on the list come back as pairs: looked up together, and
+  // read below in the order they were posted.
+  const byId = posted.map(raw => idOf(raw) > 0
+    ? env.DB.prepare('SELECT id, username FROM users WHERE id=?').bind(idOf(raw)).first().catch(() => null) : null);
+  for (const [i, raw] of posted.entries()) {
     const name = typeof raw === 'string' ? raw
       : (raw && typeof raw === 'object' ? String(raw.username || '') : '');
     // A pair is resolved by id alone: a renamed editor stays on the list, and
     // a deleted one drops off instead of passing to the next owner of the name.
-    const id = raw && typeof raw === 'object' ? parseInt(raw.id, 10) : NaN;
+    const id = idOf(raw);
     if (!name.trim() && !(id > 0)) continue;
     const u = id > 0
-      ? await env.DB.prepare('SELECT id, username FROM users WHERE id=?').bind(id).first().catch(() => null)
+      ? await byId[i]
       : await selectUserByName(env, 'id, username', name).catch(() => null);
     if (!u) { if (unknown.length < PAGE_EDITORS_MAX) unknown.push(normUsername(name)); continue; }
     // The owner is not a guest on their own page, and an account listed twice
@@ -6037,6 +6082,22 @@ async function getEntityRow(env, type, slug, opts) {
   return opts && opts.strict ? q : q.catch(() => null);
 }
 
+/* What every save asks first, sent while the limiter is still counting: the
+   row it is about, and whether an admin has protected it. `row(slug)` and
+   `guarded(slug)` give those answers for the slug that was posted and read
+   afresh for any other. A row that could not be read still throws, and a
+   protection that could not be read still counts as protected. */
+function saveReads(env, sess, type, posted) {
+  const key = typeof posted === 'string' && posted.length <= 200 ? posted : '';
+  const row = key ? getEntityRow(env, type, key, { strict: true }) : null;
+  if (row) row.catch(() => {});   // reported where it is awaited, if it ever is
+  const guarded = key && !sess.isAdmin ? isProtected(env, type, key) : null;
+  return {
+    row: slug => row && slug === key ? row : getEntityRow(env, type, slug, { strict: true }),
+    guarded: slug => guarded && slug === key ? guarded : isProtected(env, type, slug)
+  };
+}
+
 // ---- history: resolving a page of any revisable type ----
 // `revisions` rows are written for wiki pages too (saveRevision is called on
 // every /api/wiki-page save), but both the read and the rollback route gated
@@ -6147,15 +6208,17 @@ function officialPrefixed(slug) {
    Throws on a read error; the save treats that as "try again", not "free". */
 async function identityParked(env, slug) {
   await ensureUrlSlugColumn(env);
+  const moved = (async () => {
+    await ensureRedirectsTable(env);
+    return env.DB.prepare(
+      `SELECT 1 AS hit FROM redirects r WHERE r.entity_type='character' AND r.from_slug=? AND ${LIVE_REDIRECT_SQL} LIMIT 1`
+    ).bind(slug).first();
+  })();
+  moved.catch(() => {});   // thrown below, unless the first answer settles it
   const own = await env.DB.prepare(
     "SELECT 1 AS hit FROM characters WHERE url_slug=? AND slug<>? AND status<>'deleted' LIMIT 1"
   ).bind(slug, slug).first();
-  if (own) return true;
-  await ensureRedirectsTable(env);
-  const r = await env.DB.prepare(
-    `SELECT 1 AS hit FROM redirects r WHERE r.entity_type='character' AND r.from_slug=? AND ${LIVE_REDIRECT_SQL} LIMIT 1`
-  ).bind(slug).first();
-  return !!r;
+  return !!own || !!(await moved);
 }
 
 /* Would this NEW identity share an R2 art slot with another character? Art
@@ -7544,15 +7607,26 @@ async function contentVersion(env, scopes) {
     const epoch = _contentVersionEpoch;
     const snapshot = { at: Date.now(), v: '0', scopes: null };
     try {
-      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes FROM settings WHERE key=?")
+      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes, (SELECT value FROM settings WHERE key='feed_changes') AS changes FROM settings WHERE key=?")
         .bind(CONTENT_VERSION_KEY).first();
       if (r && r.value) snapshot.v = String(r.value);
       if (r && r.scopes) snapshot.scopes = JSON.parse(r.scopes);
+      _feedChanges = !!(r && r.changes === '1');
       if (epoch === _contentVersionEpoch) _contentVersionCache = snapshot;
     } catch { snapshot.failed = true; /* retry; never match an old version-zero cache */ }
     return snapshot;
   }), scopes);
 }
+
+// Whether browsers may ask for only what changed in the character feed: the
+// dashboard's switch (settings.feed_changes), read with the version. Anything
+// but a clear yes is no.
+let _feedChanges = false;
+// The browsers it is given to: those built on Chromium, which name it in this
+// header. Safari (every browser on an iPhone) and Firefox send no such header
+// and get exactly what they always got. TO WIDEN IT, change this line and
+// SUPPORTED in assets/feed-changes.js together.
+const feedChangesFor = request => /"Chromium"/.test(request.headers.get('Sec-CH-UA') || '');
 
 // True when contentVersion() can answer from this isolate's memo without a
 // D1 read. ssrRoute() uses it to decide whether a page's own row should be
@@ -7731,11 +7805,21 @@ async function buildPublicJSON(env, table, opts = {}) {
   // Scripts and collections read their PK too: a legacy blob without a
   // `slug` is stamped with it below, or the browse feed had no key for it.
   const cols = (chars ? 'data, status, slug, url_slug' : 'data, status, slug') + ', updated_at';
+  // `opts.slugs`: only those rows, read by primary key and in the feed's own
+  // order. D1 takes 100 bound values, so in chunks, sorted here (an ORDER BY
+  // rowid beside the IN walks the whole table).
+  const readSlugs = async () => {
+    const chunks = [];
+    for (let i = 0; i < opts.slugs.length; i += 90) chunks.push(opts.slugs.slice(i, i + 90));
+    const got = await Promise.all(chunks.map(c => env.DB.prepare(
+      `SELECT ${cols}, rowid AS at FROM ${table} WHERE ${where} AND slug IN (${c.map(() => '?').join(',')})`).bind(...c).all()));
+    return { results: got.flatMap(g => g.results).sort((a, b) => a.at - b.at) };
+  };
   // Fail closed: a transient database error must not retry without the
   // published-only filter and expose drafts in a public, cached response.
   // The url_slug column is added (and the same query retried) only when the
   // read says it is missing — not by an ALTER in front of every build.
-  const readRows = () => env.DB.prepare(`SELECT ${cols} FROM ${table} WHERE ${where} ORDER BY rowid`).all();
+  const readRows = () => opts.slugs ? readSlugs() : env.DB.prepare(`SELECT ${cols} FROM ${table} WHERE ${where} ORDER BY rowid`).all();
   // The collection sets the two passes at the end read come from one shared,
   // memoised query: start it beside the character read, not after it.
   if (chars) { curataCollections(env).catch(() => {}); includeCollections(env).catch(() => {}); }
@@ -8715,12 +8799,13 @@ async function edgeCacheGet(key) {
     return hit ? await hit.text() : null;
   } catch { return null; }
 }
-function edgeCachePut(ctx, key, body, cacheControl, contentType) {
+function edgeCachePut(ctx, key, body, cacheControl, contentType, extraHeaders) {
   try {
     const stored = new Response(body, {
       headers: {
         'Content-Type': contentType || JSON_HEADERS['Content-Type'],
-        'Cache-Control': cacheControl
+        'Cache-Control': cacheControl,
+        ...extraHeaders
       }
     });
     const put = caches.default.put(new Request(key, { method: 'GET' }), stored).catch(() => {});
@@ -8736,30 +8821,172 @@ function edgeCachePut(ctx, key, body, cacheControl, contentType) {
 // from here. Completed bodies are shared across isolates in a colo; overlapping
 // misses for the same version and projection share one build within an isolate.
 // Separate isolates can still build concurrently on a cold edge cache.
-const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
+const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body, hash }
+const _feedHashCache = new Map();   // the same key -> { version, hash }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
 // 7: `classification` looks past invisible characters.
-const FEED_FORMAT_V = 7;
+// 8: the stored copy carries the hash of its body (FEED_HASH_HEADER).
+const FEED_FORMAT_V = 8;
+const FEED_HASH_HEADER = 'X-Botc-Feed-Hash';
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
+const feedEdgeKey = (table, fields, version) =>
+  `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
+  return (await cachedFeed(env, ctx, table, fields, knownVersion)).body;
+}
+// { body, hash }: the hash names the body itself, so that a version that
+// changed nothing in the feed is known to have. A degraded body has none.
+async function cachedFeed(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
   const memoKey = table + '|' + fields;
   const memo = _feedBodyCache.get(memoKey);
-  if (memo && memo.version === version) return memo.body;
-  const key = `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
+  if (memo && memo.version === version) return memo;
+  const key = feedEdgeKey(table, fields, version);
   return shareRead(_feedBodyPending, key, async () => {
-    let body = await edgeCacheGet(key);
+    let body = null, hash = '';
+    try {
+      const hit = await caches.default.match(new Request(key, { method: 'GET' }));
+      if (hit) { hash = hit.headers.get(FEED_HASH_HEADER) || ''; body = await hit.text(); }
+    } catch { body = null; }
     if (body === null) {
       const flags = {};
-      body = JSON.stringify(await buildPublicJSON(env, table, { fields, flags }));
-      if (flags.degraded) return DEGRADED_FEED + body;
-      edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
+      const rows = await buildPublicJSON(env, table, { fields, flags });
+      body = JSON.stringify(rows);
+      if (flags.degraded) return { body: DEGRADED_FEED + body, hash: '' };
+      const bytes = new TextEncoder().encode(body);
+      hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+      edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
+      if (table === 'characters' && fields !== 'full' && _feedChanges) keepFeedMarks(env, ctx, fields, rows, body, hash);
     }
-    _feedBodyCache.set(memoKey, { version, body });
-    return body;
+    const feed = { version, body, hash };
+    _feedBodyCache.set(memoKey, feed);
+    _feedHashCache.set(memoKey, feed.hash && { version, hash });
+    return feed;
   });
+}
+// The hash alone, off the stored copy's header, so telling a browser that its
+// copy is still good loads no body. '' when there is none to give.
+async function feedHash(env, ctx, table, fields, version) {
+  const memoKey = table + '|' + fields, memo = _feedHashCache.get(memoKey);
+  if (memo && memo.version === version) return memo.hash;
+  try {
+    const hit = await caches.default.match(new Request(feedEdgeKey(table, fields, version), { method: 'GET' }));
+    const hash = hit && hit.headers.get(FEED_HASH_HEADER);
+    if (hit && hit.body) hit.body.cancel().catch(() => {});
+    if (hash) { _feedHashCache.set(memoKey, { version, hash }); return hash; }
+  } catch { /* build it */ }
+  return (await cachedFeed(env, ctx, table, fields, version)).hash;
+}
+/* A feed's ETag says which version it was sent for and what was in it. The
+   version answers at once while nothing has been saved; the hash answers after
+   a save that changed nothing in this feed (a draft, a collection's synopsis),
+   which used to send the whole list again. */
+const feedETag = (table, fields, version, hash) => `W/"${table}-${fields}-v${version}-h${hash}-f${FEED_FORMAT_V}"`;
+async function feedUnchanged(env, ctx, table, fields, version, etag) {
+  const had = new RegExp(`^W/"${table}-${fields}-v([\\w.-]+)-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(etag || '');
+  if (!had) return '';
+  if (had[1] === String(version)) return etag;
+  return (await feedHash(env, ctx, table, fields, version)) === had[2] ? feedETag(table, fields, version, had[2]) : '';
+}
+
+/* ---- the character feed as a change from an older copy ----
+   `characters.json?fields=grid&since={etag}`: see worker/feed-patch.js for
+   what is compared and assets/data.js for the browser's half. Everything here
+   is named by the hash of a body, so it holds for every data centre and every
+   version that body went out under. A failure of any kind answers null, and
+   the caller sends the whole feed. */
+const FEED_MARKS_PREFIX = 'feed-marks/';
+const FEED_MARKS_DAYS = 14;
+const FEED_MARKS_WAIT = 2500;           // ms
+const FEED_PATCH_BODY_MAX = 16000000;   // past this the whole feed goes out, as it always did
+const _feedPatchPending = new Map();
+const _feedMarksCache = new Map();   // fields -> { hash, marks }: the newest body's
+function keepFeedMarks(env, ctx, fields, rows, body, hash) {
+  try {
+    const marks = feedMarks(rows, body);
+    if (!marks) return;
+    _feedMarksCache.set(fields, { hash, marks });
+    const put = env.ART.put(FEED_MARKS_PREFIX + fields + '-' + hash, marks)
+      .catch(() => { /* readers holding this copy get the whole feed */ });
+    if (ctx) ctx.waitUntil(put);
+  } catch { /* the same */ }
+}
+async function loadFeedMarks(env, fields, hash) {
+  const memo = _feedMarksCache.get(fields);
+  if (memo && memo.hash === hash) return memo.marks;
+  // A slow store is no better than a missing one: the feed is at hand.
+  return unpackMarks(await Promise.race([
+    env.ART.get(FEED_MARKS_PREFIX + fields + '-' + hash).then(o => o && o.arrayBuffer()),
+    new Promise(resolve => setTimeout(resolve, FEED_MARKS_WAIT, null))
+  ]));
+}
+async function cachedFeedPatch(env, ctx, fields, since, version) {
+  const from = new RegExp(`^W/"characters-${fields}-v[\\w.-]+-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(since);
+  if (!from) return null;
+  try {
+    const to = await feedHash(env, ctx, 'characters', fields, version);
+    if (!to) return null;
+    const key = `https://feed.internal/characters-patch.txt?fields=${fields}&from=${from[1]}&to=${to}&v=${version}&f=${FEED_FORMAT_V}`;
+    return await shareRead(_feedPatchPending, key, async () => {
+      const kept = await edgeCacheGet(key);
+      if (kept !== null) return kept;
+      const [old, now, { body, hash }] = await Promise.all([
+        loadFeedMarks(env, fields, from[1]), loadFeedMarks(env, fields, to),
+        cachedFeed(env, ctx, 'characters', fields, version)
+      ]);
+      if (!old || !now || hash !== to || body.length > FEED_PATCH_BODY_MAX) return null;
+      _feedMarksCache.set(fields, { hash, marks: now });
+      const patch = feedPatch(old, now, body, { etag: feedETag('characters', fields, version, hash) });
+      if (patch.length * 2 > body.length) return null;
+      edgeCachePut(ctx, key, patch, INTERNAL_CACHE_CONTROL);
+      return patch;
+    });
+  } catch { return null; }
+}
+async function pruneFeedMarks(env) {
+  const cutoff = Date.now() - FEED_MARKS_DAYS * 86400000;
+  let cursor;
+  do {
+    const page = await env.ART.list({ prefix: FEED_MARKS_PREFIX, cursor, limit: 1000 });
+    const old = page.objects.filter(o => +new Date(o.uploaded) < cutoff).map(o => o.key);
+    if (old.length) await env.ART.delete(old);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
+
+/* ---- the card feed, one script's rows of it ----
+   GET /characters.json?fields=card&script={slug or custom address}
+   For the pages that open one script (the Grimoire, the script editor): the
+   rows of ?fields=card for its roster and nothing else, the same bytes in the
+   same order, a few KB instead of the whole feed. Official `off-` entries are
+   not in the card feed and so not here either.
+
+   A script that is a draft, deleted or unknown is one and the same 404, so
+   nothing here says a draft exists; the page then asks for the whole feed.
+   The script's row is read on every request, never through the version memo,
+   so a roster saved a moment ago is answered as saved. Nothing is kept: it is
+   a read by primary key of one roster (200 at most), and the ETag
+   (the feed's version and the roster) answers a repeat visit before that. */
+async function scriptCards(env, request, key) {
+  const [version, bySlug] = await Promise.all([
+    contentVersion(env, FEED_DEPS.characters), contentPageRow(env, 'script', key)
+  ]);
+  const row = (await preferCustomUrl(env, 'script', key, bySlug)) || (await rowByCustomUrl(env, 'script', key));
+  if (!row || row.status !== 'published') return jsonResponse({ error: 'Not found' }, { status: 404 });
+  const roster = parseData(row).characters;
+  const slugs = [...new Set(Array.isArray(roster) ? roster : [])]
+    .filter(s => typeof s === 'string' && s && !s.startsWith('off-'));
+  const etag = `W/"characters-card-v${version}-f${FEED_FORMAT_V}-r${fnv1a(slugs.join('|'))}"`;
+  const headers = { ...JSON_HEADERS, ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL };
+  if ((request.headers.get('If-None-Match') || '') === etag) return new Response(null, { status: 304, headers });
+  const flags = {};
+  const body = JSON.stringify(slugs.length ? await buildPublicJSON(env, 'characters', { fields: 'card', slugs, flags }) : []);
+  return flags.degraded
+    ? new Response(DEGRADED_FEED + body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } })
+    : new Response(body, { headers });
 }
 
 /* ---- small summaries of the character feed ----
@@ -9956,22 +10183,32 @@ async function loadOfficialJinxes(env, origin) {
 // carrying contentVersion(), which logActivity() bumps on every content write.
 // Cold cost is one narrow read of the characters table (loadJinxRows).
 let _jinxIndexCache = null;      // { version, index }
-async function jinxIndex(env, ctx, origin) {
+// The edge address of the index, and of the short list kept beside it
+// (jinxIndexFor). One function, so the two can only be read as a pair.
+// `f` is the compact-row format and `s` the row shape (it carries `v` and
+// `jsonId` now): bump either when buildJinxIndex's rows change, or a cached
+// index from before keeps serving the old shape until the next save. The
+// build rides in the key too: the index's keys are worked out by render.js
+// (normJinxId), so a deploy that changes how they fold must not be served
+// an index keyed the old way.
+function jinxCacheKey(name, version) {
+  return `https://feed.internal/${name}.json?v=${version}&f=2&s=4&build=${BUILD_ID}`;
+}
+// `relist`: the caller looked for the short list and it was not there, so it
+// is written again even when the index itself is found.
+async function jinxIndex(env, ctx, origin, relist) {
   const version = await contentVersion(env, FEED_DEPS.characters);
   if (_jinxIndexCache && _jinxIndexCache.version === version) return _jinxIndexCache.index;
 
-  // `f` is the compact-row format and `s` the row shape (it carries `v` and
-  // `jsonId` now): bump either when buildJinxIndex's rows change, or a cached
-  // index from before keeps serving the old shape until the next save. The
-  // build rides in the key too: the index's keys are worked out by render.js
-  // (normJinxId), so a deploy that changes how they fold must not be served
-  // an index keyed the old way.
-  const cacheKey = new Request(`https://feed.internal/jinx-index.json?v=${version}&f=2&s=4&build=${BUILD_ID}`, { method: 'GET' });
+  const cacheKey = new Request(jinxCacheKey('jinx-index', version), { method: 'GET' });
+  const putTargets = index => edgeCachePut(ctx, jinxCacheKey('jinx-targets', version),
+    JSON.stringify(Object.keys(index.bySlug)), INTERNAL_CACHE_CONTROL);
   try {
     const hit = await caches.default.match(cacheKey);
     if (hit) {
       const index = unpackJinxIndex(await hit.json());
       _jinxIndexCache = { version, index };
+      if (relist) putTargets(index);
       return index;
     }
   } catch { /* cache miss is not an error */ }
@@ -9989,6 +10226,7 @@ async function jinxIndex(env, ctx, origin) {
   const index = buildJinxIndex(rows, names);
   if (!Object.keys(names).length) return index;
   _jinxIndexCache = { version, index };
+  putTargets(index);
   try {
     const stored = new Response(JSON.stringify(packJinxIndex(index)), {
       headers: { ...JSON_HEADERS, 'Cache-Control': INTERNAL_CACHE_CONTROL }
@@ -9996,6 +10234,32 @@ async function jinxIndex(env, ctx, origin) {
     if (ctx) ctx.waitUntil(caches.default.put(cacheKey, stored).catch(() => {}));
   } catch { /* the in-isolate copy is enough */ }
   return index;
+}
+
+// The index as ONE character's page needs it. Five pages in six have no jinx of
+// their own, no related character and nobody else's jinx pointing at them, so
+// nothing on them reads the index, and parsing its 2.7 MB was half or more of what
+// drawing them cost in an isolate that had not loaded it yet. Those get
+// NO_JINXES. What the page cannot know by itself is who points at it, which is
+// the short list: the identity of every page some other page's jinx names. It
+// is written from the index, at the same address but for the name; if it is
+// missing or unreadable the whole index is loaded, never a guess.
+const NO_JINXES = { chars: {}, rows: {}, bySlug: Object.create(null), edges: [] };
+let _jinxTargetsCache = null;    // { version, slugs: Set }
+async function jinxIndexFor(env, ctx, origin, slug, d) {
+  const version = await contentVersion(env, FEED_DEPS.characters);
+  if (_jinxIndexCache && _jinxIndexCache.version === version) return _jinxIndexCache.index;
+  if ((d.jinxes && d.jinxes.length) ||
+      (Array.isArray(d.related) && d.related.some(r => r && r.type === 'char'))) {
+    return jinxIndex(env, ctx, origin);
+  }
+  if (!_jinxTargetsCache || _jinxTargetsCache.version !== version) {
+    let list = null;
+    try { list = JSON.parse(await edgeCacheGet(jinxCacheKey('jinx-targets', version))); } catch { /* unreadable */ }
+    if (!Array.isArray(list)) return jinxIndex(env, ctx, origin, true);
+    _jinxTargetsCache = { version, slugs: new Set(list) };
+  }
+  return _jinxTargetsCache.slugs.has(slug) ? jinxIndex(env, ctx, origin) : NO_JINXES;
 }
 
 // The stored (edge) form of the index. In memory every key in `chars` points
@@ -11164,7 +11428,7 @@ async function serveMedia(env, ctx, request, url, key) {
   // because until the backfill runs that is every character page on the
   // wiki, and each would otherwise go back to R2 on every view.
   if (source.startsWith('art/') && url.searchParams.has('v')) {
-    const res = (env.ART && await r2ImageResponse(env, source, request, IMAGE_CACHE_STANDIN, false)) ||
+    const res = (env.ART && await r2ImageResponse(env, source, request, IMAGE_CACHE_STANDIN, true)) ||
       await committedImageResponse(env, url.origin, source, request, IMAGE_CACHE_STANDIN, false);
     if (res) { edgeImagePut(ctx, request, res); return res; }
     return new Response('Not found', { status: 404 });
@@ -11266,9 +11530,10 @@ async function artRowStamp(env, key, prefer) {
    path that is not its slug (art/vampire-good.png) is found by that path in
    its JSON — a scan, so only when the key matched no slug, which is also
    the case for a NEW character whose art is uploaded before its row exists.
-   Fails soft: a miss here costs a stale picture, never the upload. */
-async function touchArtRow(env, key) {
-  if (!key.startsWith('art/')) return false;
+   Fails soft: a miss here costs a stale picture, never the upload.
+   Given `prefer`, answers with the touched row's new stamp (artRowStamp). */
+async function touchArtRow(env, key, prefer) {
+  if (!key.startsWith('art/')) return null;
   // Every row the key can name (artRowSlugs): when it names two, both may be
   // drawing this very file, so both versions roll.
   const slugs = artRowSlugs(key);
@@ -11279,9 +11544,11 @@ async function touchArtRow(env, key) {
       r = await env.DB.prepare(`UPDATE characters SET updated_at=datetime('now') WHERE status IS NOT 'deleted' AND instr(data, ?) > 0`).bind('"' + key + '"').run();
       n = (r && r.meta && r.meta.changes) || 0;
     }
-    if (n) await bumpContentVersion(env, 'character');
-    return n > 0;
-  } catch { return false; }
+    if (!n) return null;
+    const stamp = prefer ? artRowStamp(env, key, prefer) : null;   // never rejects
+    await bumpContentVersion(env, 'character');
+    return await stamp;
+  } catch { return null; }
 }
 
 /* Public reading HTML is shared by every viewer. Only cookie-free GET
@@ -11473,10 +11740,24 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
 }
 
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
-// edge cache as the SSR pages, and the same no-store HTML response.
+// edge cache as the SSR pages, and the same no-store HTML response, except to
+// a browser built on Chromium (they all send Sec-CH-UA). That may keep the
+// list in memory for the Back button, which no-store forbids once a reader is
+// signed in. `Vary: *` keeps it from ever reusing its stored file unasked, and
+// `page` is what data.js compares to see whether the list has changed since.
 const LIST_HELPERS = {
   contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
-  htmlPage: html => htmlPage(html), cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
+  htmlPage: html => htmlPage(html),
+  listResponse(html, request, version) {
+    const res = htmlPage(html);
+    if (request.headers.has('Sec-CH-UA')) {
+      res.headers.set('Cache-Control', 'private, no-cache');
+      res.headers.set('Vary', '*');
+      res.headers.set('Server-Timing', 'page;desc="' + encodeURIComponent(version + '-' + BUILD_ID) + '"');
+    }
+    return res;
+  },
+  cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
 };
 
 const app = {
@@ -11538,29 +11819,53 @@ const app = {
         return jsonResponse(await buildPublicJSON(env, table, { includeDrafts, fields }));
       }
 
-      const version = await contentVersion(env, FEED_DEPS[table]);
-      const etag = `W/"${table}-${fields}-v${version}-f${FEED_FORMAT_V}"`;
+      const script = fields === 'card' && !wantsDrafts && url.searchParams.get('script');
+      if (script) {
+        const res = await scriptCards(env, request, script);
+        // No query count on a miss: a draft takes one fewer than nothing.
+        return res.status === 404 ? res : withServerTiming(env, res);
+      }
 
-      // A matching ETag means the browser already has this exact version.
-      if ((request.headers.get('If-None-Match') || '') === etag) {
+      const version = await contentVersion(env, FEED_DEPS[table]);
+      // "off" is said out loud: on a 304 the browser keeps the headers of its
+      // stored copy, so one that only went missing would still read "on".
+      const changes = table === 'characters' && fields !== 'full' && feedChangesFor(request)
+        ? { 'X-Botc-Feed-Changes': _feedChanges ? 'on' : 'off' } : null;
+
+      // The browser already has this feed, whichever version it came with.
+      const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
+      if (same) {
         return withServerTiming(env, new Response(null, {
           status: 304,
-          headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL }
+          headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL, ...changes }
         }));
+      }
+
+      // A browser that kept an older copy names it and gets what changed.
+      const since = changes && _feedChanges && url.searchParams.get('since');
+      if (since) {
+        const still = await feedUnchanged(env, ctx, table, fields, version, since);
+        const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);
+        if (patch !== null) {
+          return withServerTiming(env, new Response(patch, {
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...changes }
+          }));
+        }
       }
 
       // Isolate + edge cache, keyed on the content version so a bump misses
       // automatically rather than needing an explicit purge (cachedFeedBody
       // owns both layers; the stored copy carries the long INTERNAL ttl).
-      const body = await cachedFeedBody(env, ctx, table, fields, version);
+      const { body, hash } = await cachedFeed(env, ctx, table, fields, version);
       if (isDegradedFeed(body)) {
         return withServerTiming(env, new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } }));
       }
       return withServerTiming(env, new Response(body, {
         headers: {
           ...JSON_HEADERS,
-          ETag: etag,
-          'Cache-Control': FEED_CACHE_CONTROL
+          ETag: feedETag(table, fields, version, hash),
+          'Cache-Control': FEED_CACHE_CONTROL,
+          ...changes
         }
       }));
     }
@@ -12245,7 +12550,7 @@ const app = {
             const [setHref, icons, names, jx, ownLinkMap, , , marks] = await Promise.all([
               appearsInHref(env, ctx, d.appearsIn).catch(() => undefined),
               officialIconMap(env, url.origin), officialNameMap(env, url.origin),
-              jinxIndex(env, ctx, url.origin).catch(() => null),
+              jinxIndexFor(env, ctx, url.origin, d.slug, d).catch(() => null),
               ownLinks ? cachedCharLinkMap(env, ctx) : null,
               curataCollections(env).catch(() => null),
               includeCollections(env).catch(() => null),
@@ -12287,7 +12592,7 @@ const app = {
             Render.setOfficialIconUrls(icons);
             Render.setOfficialNames(names);
             WikiRender.setCharLinks(links || {});
-            Render.setWikiChars(jx ? jx.chars : {});
+            if (jx !== NO_JINXES) Render.setWikiChars(jx ? jx.chars : {});
             // The row's version rides along for the emblem's versioned image
             // URLs (render.js artVersions) — same stamp as the feeds carry.
             const rv = rowVersion(row.updated_at);
@@ -12510,6 +12815,13 @@ const app = {
       return serveProfileShell(env, request, url);
     }
 
+    // The rest of the routes sit in two functions of their own, not indented,
+    // because V8 compiles a function whole the first time it is called: as one
+    // body, a cached page on a new isolate paid for every route on the wiki
+    // (about 20 ms). Pages and feeds go above this line, POSTs in postRoutes.
+    return moreRoutes();
+    async function moreRoutes() {
+
     // ---------- CREATOR PAGE DATA (?u=username or ?a=creator name) ----------
     // Returns everything one person made: pages their account owns, UNION pages
     // credited to any name that account has published under. An unclaimed name
@@ -12554,6 +12866,16 @@ const app = {
           if (full) u.profile_json = full.profile_json;
         }
       }
+
+      // Reads that need nothing below start here and are awaited where they are
+      // used. hold() is only so that one failing early is not reported as
+      // unhandled; whoever awaits it still sees the failure.
+      const hold = p => { p.catch(() => {}); return p; };
+      const adminsRead = hold(adminUserIds(env));
+      const badgesRead = u ? hold(badgesOf(env, u.id)) : null;
+      // Puts the collections in this isolate's memory for the two applyCollection
+      // calls. It never throws, and a failed read is tried again there.
+      const collectionsWarm = hold(curataCollections(env));
 
       // Every creator name this page covers, lower-cased for matching, plus
       // the names this account has ticked "not mine" — those pages come off
@@ -12637,17 +12959,42 @@ const app = {
         } catch { degraded = true; return []; }
       }
 
-      const [charRows, scriptRows] = await Promise.all([
-        pagesFrom('characters', 'creator'),
-        pagesFrom('scripts', 'author')
-      ]);
+      // This person's wiki pages, newest first, with each script or collection
+      // they hang off read once however many of the pages are on it. Only the
+      // sets of the first 200 are started here: 200 pages are all that is shown.
+      const parentKey = r => r.parent_type + '|' + r.parent_slug;
+      async function wikiRows() {
+        await ensurePagesTable(env);
+        const lists = await Promise.all(wheresFor('author').map(async w => (await env.DB.prepare(
+          `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
+           WHERE ${w.sql} AND status='published'
+           ORDER BY updated_at DESC`
+        ).bind(...w.binds).all()).results || []));
+        const admins = await adminsRead;
+        // Owned by this account, or credited to one of its names — and an
+        // article credited by somebody else's hand is not proof of that
+        // (articleCreditStands).
+        const rows = newestFirst(lists).filter(r => (u && Number(r.owner_id) === Number(u.id)) ||
+          (creditHas(r.author, names) && articleCreditStands(r, u, admins)));
+        const parents = new Map();
+        for (const r of rows.slice(0, 200)) {
+          const key = parentKey(r);
+          if (!parents.has(key)) parents.set(key, hold(wikiParentRow(env, r.parent_type, r.parent_slug)));
+        }
+        return { rows, parents };
+      }
+
+      const charRead = pagesFrom('characters', 'creator'), scriptRead = pagesFrom('scripts', 'author');
+      const collRead = hold((async () => env.DB.prepare(
+        `SELECT slug, data, status, owner_id, updated_at FROM collections WHERE status IN ${statusIn}`
+      ).all())());
+      const wikiRead = hold(wikiRows());
+      const [charRows, scriptRows] = await Promise.all([charRead, scriptRead]);
       // Collections keep their author in the JSON blob (no column), so they are
       // filtered in JS — the same full-table read applyCollectionCurata does.
       let collRows = [];
       try {
-        const { results } = await env.DB.prepare(
-          `SELECT slug, data, status, owner_id, updated_at FROM collections WHERE status IN ${statusIn}`
-        ).all();
+        const { results } = await collRead;
         collRows = (results || []).filter(r => {
           if (!draftOk(r)) return false;
           const d = parseData(r);
@@ -12732,6 +13079,7 @@ const app = {
       const collections = collRows.map(r => card(r, 'collection'));
       // A Curata collection lends its status to its characters here too, so
       // the mark on a profile card agrees with the mark on the character page.
+      await collectionsWarm;
       await applyCollectionCurata(env, characters);
       // And the collections that list a character by hand, so "Group: By
       // script or collection" on this page files it where its own page's
@@ -12759,39 +13107,31 @@ const app = {
       // shows up on the page for that name.
       let pages = [];
       try {
-        await ensurePagesTable(env);
-        const lists = await Promise.all(wheresFor('author').map(async w => (await env.DB.prepare(
-          `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
-           WHERE ${w.sql} AND status='published'
-           ORDER BY updated_at DESC`
-        ).bind(...w.binds).all()).results || []));
-        if (lists.length) {
-          const admins = await adminUserIds(env);
-          for (const r of newestFirst(lists)) {
-            if (pages.length >= 200) break;
-            // Owned by this account, or credited to one of its names — and an
-            // article credited by somebody else's hand is not proof of that
-            // (articleCreditStands).
-            if (!(u && Number(r.owner_id) === Number(u.id)) &&
-                !(creditHas(r.author, names) && articleCreditStands(r, u, admins))) continue;
-            const d = parseData(r);
-            const parent = await wikiParentRow(env, r.parent_type, r.parent_slug);
-            if (!wikiParentPublic(parent)) continue;
-            pages.push({
-              slug: r.slug, title: r.title,
-              blurb: d.blurb || WikiRender.autoSummary(d.body, 140),
-              parentType: r.parent_type,
-              parentKey: parent ? parent.key : r.parent_slug,
-              parentName: parent ? parent.name : null,
-              updatedAt: r.updated_at
-            });
-          }
+        const { rows, parents } = await wikiRead;
+        for (const r of rows) {
+          if (pages.length >= 200) break;
+          const d = parseData(r);
+          const key = parentKey(r);
+          if (!parents.has(key)) parents.set(key, wikiParentRow(env, r.parent_type, r.parent_slug));
+          const parent = await parents.get(key);
+          // "No such set" is also what a failed read looks like, so it is never
+          // shared: one blip hides one page, not every page on that set.
+          if (!parent) parents.delete(key);
+          if (!wikiParentPublic(parent)) continue;
+          pages.push({
+            slug: r.slug, title: r.title,
+            blurb: d.blurb || WikiRender.autoSummary(d.body, 140),
+            parentType: r.parent_type,
+            parentKey: parent ? parent.key : r.parent_slug,
+            parentName: parent ? parent.name : null,
+            updatedAt: r.updated_at
+          });
         }
       } catch { degraded = true; /* the creator page still works without them */ }
 
       let badges = [];
       if (u) {
-        try { badges = await badgesOf(env, u.id); }
+        try { badges = await badgesRead; }
         catch { degraded = true; }
       }
 
@@ -12836,6 +13176,20 @@ const app = {
     // what most of the edges actually point at. Official↔official jinxes are
     // not here: this is a map of the homebrew wiki, not of the base game.
     if (method === 'GET' && path === '/api/jinxes') {
+      // Asked before anything is built: a tag is only ever sent with a whole
+      // map, so a matching one needs neither the index nor the roster.
+      // Same edge-cache treatment as the JSON feeds: the index underneath is
+      // already keyed by contentVersion, so the response can be too.
+      // `i2`: the node icons moved to thumbnails — a browser holding the old
+      // body under the old tag must not be told it is still current.
+      // BUILD_ID: the official names, icons and jinxes come from files a
+      // deploy can change. The scoped read throws when the version cannot be
+      // read, where the plain one would answer 0; then there is no tag.
+      const etag = await contentVersion(env, FEED_DEPS.characters)
+        .then(async () => `W/"jinxes-v${await contentVersion(env)}-i2-${BUILD_ID}"`).catch(() => '');
+      if (etag && (request.headers.get('If-None-Match') || '') === etag) {
+        return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL } });
+      }
       let index;
       try {
         index = await jinxIndex(env, ctx, url.origin);
@@ -12909,18 +13263,9 @@ const app = {
       const body = JSON.stringify({
         nodes: [...nodes.values()], edges, baseEdges
       });
-      // Same edge-cache treatment as the JSON feeds: the index underneath is
-      // already keyed by contentVersion, so the response can be too.
-      // `i2`: the node icons moved to thumbnails — a browser holding the old
-      // body under the old tag must not be told it is still current.
-      // BUILD_ID: the official names, icons and jinxes come from files a
-      // deploy can change. A map drawn without them is served, not kept.
-      if (!officialIds.size || !Object.keys(officialNames).length) {
+      // A map drawn without the official characters is served, not kept.
+      if (!etag || !officialIds.size || !Object.keys(officialNames).length) {
         return new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } });
-      }
-      const etag = `W/"jinxes-v${await contentVersion(env)}-i2-${BUILD_ID}"`;
-      if ((request.headers.get('If-None-Match') || '') === etag) {
-        return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL } });
       }
       return new Response(body, {
         headers: { ...JSON_HEADERS, ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL }
@@ -14607,7 +14952,8 @@ const app = {
            UNION ALL SELECT 'collection', slug, display_name, updated_at, data FROM collections WHERE status='deleted'
            UNION ALL SELECT 'script', slug, name, updated_at, data FROM scripts WHERE status='deleted'
            ORDER BY updated_at DESC LIMIT 200`),
-        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`)
+        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`),
+        env.DB.prepare(`SELECT value FROM settings WHERE key='feed_changes'`)
       ]);
 
       const lockVal = batch[6].results[0];
@@ -14635,6 +14981,7 @@ const app = {
         recentActivity: batch[4].results,
         recentSignups: batch[5].results,
         locked: !!lockVal && lockVal.value === '1',
+        feedChanges: (batch[10].results[0] || {}).value === '1',
         unowned: batch[7].results,
         deleted: deleted,
         protectedPages: protectedPages
@@ -15427,8 +15774,10 @@ const app = {
         } while (cursor);
         return keys;
       };
-      const [r2Thumbs, r2ArtList, media] = await Promise.all([listAll(THUMB_PREFIX), listMeta('art/'), listMeta('media/')]);
+      const [r2Thumbs, r2ArtList, media, ...pagePics] = await Promise.all([listAll(THUMB_PREFIX), listMeta('art/'), listMeta('media/'),
+        ...['scripts/', 'collections/', 'pages/', 'news/'].map(listMeta)]);
       const r2Art = new Set(r2ArtList.keys());
+      for (const list of pagePics) for (const [k, v] of list) r2ArtList.set(k, v);
       let committed = new Set();
       try {
         const m = await env.ASSETS.fetch(new Request(url.origin + '/assets/thumb/manifest.json'));
@@ -15448,8 +15797,19 @@ const app = {
       ).all();
       const missing = []; let withArt = 0, blank = 0, displays = 0;
       for (const r of results || []) {
-        let art = '';
-        try { art = String(JSON.parse(r.data).art || ''); } catch { continue; }
+        let art = '', token = '';
+        try {
+          const d = JSON.parse(r.data);
+          art = String(d.art || '');
+          // The printable token's display copy, on a page that shows it.
+          if (d.tokenArt) token = String(d.token || '');
+        } catch { continue; }
+        const tokenKey = token && artDisplayKey(token);
+        if (tokenKey) {
+          withArt++;
+          if (variantOk(tokenKey, token)) displays++;
+          else missing.push({ slug: r.slug, name: r.name, art: token, thumb: false, display: true });
+        }
         if (!/^art\/[^/]+\.(png|jpe?g|webp|gif)$/i.test(art)) continue;
         withArt++;
         const thumbKey = THUMB_PREFIX + art.slice(4) + '.webp';
@@ -15469,11 +15829,25 @@ const app = {
         missing.push({ slug: r.slug, name: r.name, art, blank: isBlank, thumb: needThumb, display: needDisplay });
       }
       const pagesMissing = [];
-      for (const table of ['scripts', 'collections']) {
+      await ensurePagesTable(env);
+      await ensureNewsTable(env);
+      for (const table of ['scripts', 'collections', 'pages', 'news']) {
         const { results: pages } = await env.DB.prepare(`SELECT slug, data FROM ${table} WHERE status IN ('published','draft')`).all();
         const seen = new Set();
         for (const row of pages || []) {
           const d = parseData(row);
+          // Drawn from the display copy: the background, a wiki page's banner,
+          // a news picture. Tile and actual size draw the original.
+          const t = d.theme || {};
+          const big = [t.bgFit === 'tile' || t.bgFit === 'center' ? '' : t.background];
+          const pic = String((table === 'pages' ? d.header : table === 'news' ? d.image : '') || '').replace(/^\/?assets\//, '');
+          if (/^(pages|news)\//.test(pic)) big.push(pic);
+          for (const art of big) {
+            if (typeof art !== 'string' || !artDisplayKey(art) || seen.has('full ' + art)) continue;
+            seen.add('full ' + art); withArt++;
+            if (variantOk(artDisplayKey(art), art)) continue;
+            pagesMissing.push({ slug: row.slug, name: d.name || d.displayName || d.title || row.slug, art, thumb: false, display: true });
+          }
           for (const art of [d.header, d.logo]) {
             if (typeof art !== 'string' || !/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(art) || seen.has(art)) continue;
             seen.add(art); withArt++;
@@ -15766,21 +16140,8 @@ const app = {
     }
 
     // ---------- WRITES (logged-in users; ownership enforced) ----------
-    if (method === 'POST' && path.startsWith('/api/')) {
-      const sess = await getSession(env, request);
-      if (!sess) return jsonResponse({ error: 'Not logged in. Create an account or log in first.' }, { status: 401 });
-
-      // Fresh account flags from D1: bans and admin promotions/demotions
-      // apply immediately instead of when the 30-day session cookie expires.
-      const acctFlags = await getAccountFlags(env, sess.userId);
-      if (!acctFlags) return jsonResponse({ error: 'Not logged in.' }, { status: 401, 'Set-Cookie': clearCookie() });
-      sess.isAdmin = !!acctFlags.is_admin;
-
-      // Every /api/admin/* endpoint (plus lock/seed/backup) is admin-only.
-      const adminOnly = path.startsWith('/api/admin/') ||
-                        path === '/api/lock' || path === '/api/seed' || path === '/api/backup';
-      if (adminOnly && !sess.isAdmin) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
-
+    if (method === 'POST' && path.startsWith('/api/')) return postRoutes();
+    async function postRoutes() {
       // Content writes are blocked while the wiki is locked (true freeze,
       // applies to admins too). Lock toggle + seed are intentionally exempt.
       // Posting a comment counts as a content write: a wiki locked because of
@@ -15792,6 +16153,30 @@ const app = {
       // would belong to is refused here anyway.
       const isContentWrite = ['/api/character', '/api/collection', '/api/script', '/api/wiki-page', '/api/publish', '/api/delete', '/api/upload', '/api/bloodstar-art', '/api/comments', '/api/jinx',
         '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/fancy-design', '/api/script-image', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path) && method !== 'GET';
+
+      // The session, the account's flags and the lock are three independent
+      // reads, sent together and answered in the order they always were.
+      let flagsRead = null, lockRead = null;
+      const sess = await getSession(env, request, userId => {
+        flagsRead = getAccountFlags(env, userId);
+        flagsRead.catch(() => {});   // reported where it is awaited, if it ever is
+        if (isContentWrite) lockRead = isWikiLocked(env);
+      });
+      if (!sess) return jsonResponse({ error: 'Not logged in. Create an account or log in first.' }, { status: 401 });
+
+      // Fresh account flags from D1: bans and admin promotions/demotions
+      // apply immediately instead of when the 30-day session cookie expires.
+      const acctFlags = await (flagsRead || getAccountFlags(env, sess.userId));
+      if (!acctFlags) return jsonResponse({ error: 'Not logged in.' }, { status: 401, 'Set-Cookie': clearCookie() });
+      sess.isAdmin = !!acctFlags.is_admin;
+      // For the history and the log (actorName). None of these routes can
+      // change a username.
+      if (isContentWrite) sess.nameNow = acctFlags.username;
+
+      // Every /api/admin/* endpoint (plus lock/seed/backup) is admin-only.
+      const adminOnly = path.startsWith('/api/admin/') ||
+                        path === '/api/lock' || path === '/api/seed' || path === '/api/backup';
+      if (adminOnly && !sess.isAdmin) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
 
       // What a SUSPENDED account may still reach. Everything else that writes
       // is closed to them. The old rule only covered the content-write list
@@ -15814,7 +16199,7 @@ const app = {
       if (acctFlags.banned && !BANNED_ALLOWED.has(path)) {
         return jsonResponse({ error: 'This account is suspended. You can contact the admins from your account page.' }, { status: 403 });
       }
-      if (isContentWrite && await isWikiLocked(env)) {
+      if (isContentWrite && await (lockRead || isWikiLocked(env))) {
         return jsonResponse({ error: 'The wiki is locked. Editing and page creation are temporarily disabled.' }, { status: 423 });
       }
 
@@ -16346,6 +16731,9 @@ const app = {
         // made by the browser right after the image it copies, so it draws on
         // its own allowance rather than the one an import's art is counted
         // against (see WRITE_LIMITS).
+        // Whose slot it is gets asked at the same time, and answered below.
+        const slotRead = uploadSlotDenied(env, sess, key);
+        slotRead.catch(() => {});
         {
           const limited = await writeLimited(env, request, sess, uploadLimitKind(key));
           if (limited) return limited;
@@ -16386,7 +16774,7 @@ const app = {
         }
 
         {
-          const denied = await uploadSlotDenied(env, sess, key);
+          const denied = await slotRead;
           if (denied) return denied;
         }
         // The character editors upload the art and THEN save the row, and
@@ -16421,7 +16809,7 @@ const app = {
         let mediaSrcWidth = 0;
         if (mediaKey) {
           mediaSrcWidth = await sourceImageWidth(env, url.origin, mediaKey);
-          const max = mediaSlotMax(mediaParts(key).slot, mediaSrcWidth);
+          const max = mediaSlotMax(mediaParts(key), mediaSrcWidth);
           if (dims && dims.w > max + 1) {
             return jsonResponse({ error: 'A resized copy cannot be larger than its original (' + max + 'px wide at most).' }, { status: 400 });
           }
@@ -16434,9 +16822,8 @@ const app = {
           }
         });
         dropThumbFor(env, ctx, key);
-        if (/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) {
-          await env.ART.delete(MEDIA_WIDTHS.map(width => 'media/' + width + '/' + key + '.webp')).catch(() => {});
-        }
+        const copies = pageCopyKeys(key);
+        if (copies.length) await env.ART.delete(copies).catch(() => {});
         if (mediaKey && mediaSrcWidth) await stampMediaWidth(env, mediaKey, mediaSrcWidth);
         // Uploads were never recorded anywhere, so there was no way to answer
         // "who put this image here" or to see a flood while it was happening.
@@ -16444,8 +16831,7 @@ const app = {
         // except for character art, where touchArtRow() rolls the row's
         // version so the year-long image cache lets the new picture through.
         await logActivity(env, sess, 'upload', 'image', key, Math.round(bytes.length / 1024) + ' KB');
-        const touched = await touchArtRow(env, key);
-        const stamp = touched ? await artRowStamp(env, key, { slug: artRow && artRow.slug }) : null;
+        const stamp = await touchArtRow(env, key, { slug: artRow && artRow.slug });
         return jsonResponse({
           ok: true, path: '/assets/' + key, etag: stored && stored.etag,
           ...(stamp && stamp.updated_at ? { updatedAt: stamp.updated_at } : {})
@@ -16923,9 +17309,8 @@ const app = {
         dropThumbFor(env, ctx, key);
         // A logo or a header copied over an existing one retires its resized
         // copies, exactly as /api/upload does, or the page keeps serving them.
-        if (/^(scripts|collections)\/[^/]+\.(png|jpe?g|webp)$/i.test(key)) {
-          await env.ART.delete(MEDIA_WIDTHS.map(width => 'media/' + width + '/' + key + '.webp')).catch(() => {});
-        }
+        const copies = pageCopyKeys(key);
+        if (copies.length) await env.ART.delete(copies).catch(() => {});
         await logActivity(env, sess, 'upload', 'image', key, Math.round(bytes.length / 1024) + ' KB (Bloodstar)');
         await touchArtRow(env, key);   // a re-import over an existing page: see touchArtRow
         return jsonResponse({ ok: true, path: '/assets/' + key });
@@ -17148,12 +17533,18 @@ const app = {
         if (acctFlags.banned) {
           return jsonResponse({ error: 'This account is suspended and cannot post comments.' }, { status: 403 });
         }
-        if (await rateLimited(env, request, 'comment', 30, 3600, { sess })) {
+        const counted = rateLimited(env, request, 'comment', 30, 3600, { sess });
+        const b = await request.json().catch(() => ({}));
+        const targetRead = (async () => commentTarget(env, String(b.type || ''), String(b.slug || '')))();
+        targetRead.catch(() => {});
+        // No column yet reads as not agreed, which is what it means.
+        const termsRead = env.DB.prepare('SELECT comment_terms FROM users WHERE id=?')
+          .bind(sess.userId).first().catch(() => null);
+        if (await counted) {
           return tooManyResponse('Too many comments in the last hour. Try again later.', 3600);
         }
-        const b = await request.json().catch(() => ({}));
+        const target = await targetRead;
         const type = String(b.type || '');
-        const target = await commentTarget(env, type, String(b.slug || ''));
         if (!target) return jsonResponse({ error: 'That page does not exist (or is not published yet).' }, { status: 404 });
         const body = String(b.body || '').replace(/\r\n/g, '\n').trim().slice(0, COMMENT_MAX);
         // An image on its own is a comment — a screenshot of the bug, the
@@ -17166,8 +17557,7 @@ const app = {
         await ensureCommentTables(env);
         // First-time commenters must accept the terms; the client sends
         // agree:true from the modal alongside their first comment.
-        const u = await env.DB.prepare('SELECT comment_terms FROM users WHERE id=?')
-          .bind(sess.userId).first().catch(() => null);
+        const u = await termsRead;
         let agreed = u && String(u.comment_terms || '') === COMMENT_TERMS_VERSION;
         if (!agreed && b.agree) {
           await env.DB.prepare('UPDATE users SET comment_terms=? WHERE id=?')
@@ -17282,14 +17672,16 @@ const app = {
 
       // ---- content create / update ----
       if (path === '/api/character') {
-        {
-          const limited = await writeLimited(env, request, sess, 'character');
-          if (limited) return limited;
-        }
+        const counted = writeLimited(env, request, sess, 'character');
         // `let`, not `const`: the tags-only branch below replaces the posted
         // page with the stored one, and esbuild refuses a const reassignment
         // at build time (which is what failed the Cloudflare deploy).
         let c = await readPost(request);
+        const early = saveReads(env, sess, 'character', c && c.slug);
+        {
+          const limited = await counted;
+          if (limited) return limited;
+        }
         if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (typeof c !== 'object' || !c.slug || !c.team)
           return jsonResponse({ error: 'Missing required fields' }, { status: 400 });
@@ -17376,7 +17768,7 @@ const app = {
           c.slug = renameFrom;
         }
         let existing;
-        try { existing = await getEntityRow(env, 'character', c.slug, { strict: true }); }
+        try { existing = await early.row(c.slug); }
         catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         if (!existing) {
           // A NEW identity: never the official-roster prefix, and never one a
@@ -17392,13 +17784,15 @@ const app = {
             return jsonResponse({ error: 'A character\u2019s URL cannot start with \u201coff-\u201d. Pick a different name.' }, { status: 400 });
           }
           let parked;
+          const clashRead = artSlotClash(env, c.slug);
+          clashRead.catch(() => {});
           try { parked = await identityParked(env, c.slug); }
           catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
           if (parked) {
             return jsonResponse({ error: 'That URL still belongs to a page that was renamed. Pick a different name.' }, { status: 409 });
           }
           let clash;
-          try { clash = await artSlotClash(env, c.slug); }
+          try { clash = await clashRead; }
           catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
           if (clash) {
             return jsonResponse({ error: 'That URL would share its icon file with another character. Pick a different name.' }, { status: 409 });
@@ -17421,7 +17815,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'character', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -17591,7 +17985,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(c, existing, status);
-        if (existing) await saveRevision(env, sess, 'character', existing);
+        if (existing) await saveRevision(env, sess, 'character', existing, ctx);
         // A create never lands on a row it did not load: one that appeared
         // since (two saves racing for one name) is a conflict, not an update
         // made in somebody else's name.
@@ -17612,7 +18006,9 @@ const app = {
         // Never lose a save over an address.
         const { address, movedFrom } = await refreshCharAddress(
           env, c.slug, c, existing ? existing.owner_id : sess.userId, existing);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name);
+        // The stamp this save left; nothing after this point moves it.
+        const savedRead = getEntityRow(env, 'character', c.slug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name, ctx);
         badgeSave(env, ctx, request, sess.userId, 'character', c.slug, existing, firstTags);
         if (tagLog) ctx.waitUntil(recordTagFeedback(env, sess, c.slug, tagLog, splitTags(c.tags)).catch(e => console.error('tag-feedback', e)));
         if (existing && perm !== 'owner') {
@@ -17631,7 +18027,7 @@ const app = {
         if (movedFrom) {
           await logActivity(env, sess, 'rename', 'character', c.slug, c.name + ' (was /c/' + movedFrom + ')');
         }
-        const savedRow = await getEntityRow(env, 'character', c.slug);
+        const savedRow = await savedRead;
         return jsonResponse({
           ok: true, slug: c.slug, page: 'c/' + address, address,
           // The address it used to have, when this save moved it.
@@ -17694,12 +18090,16 @@ const app = {
       }
 
       if (path === '/api/favorite') {
-        if (await rateLimited(env, request, 'fav', 300, 3600, { sess })) {
+        const counted = rateLimited(env, request, 'fav', 300, 3600, { sess });
+        const b = await request.json().catch(() => null);
+        const known = !!b && FAVORITE_TYPES.includes(b.type);
+        const targetRead = known ? favoriteTarget(env, b.type, b.slug, url.origin) : null;
+        if (targetRead) targetRead.catch(() => {});
+        if (await counted) {
           return tooManyResponse('Too many favorite changes in the last hour. Try again later.', 3600);
         }
-        const b = await request.json().catch(() => null);
-        if (!b || !FAVORITE_TYPES.includes(b.type)) return jsonResponse({ error: 'Unknown page type' }, { status: 400 });
-        const target = await favoriteTarget(env, b.type, b.slug, url.origin);
+        if (!known) return jsonResponse({ error: 'Unknown page type' }, { status: 400 });
+        const target = await targetRead;
         await ensureFavoritesTable(env);
         const on = b.on !== false && b.on !== 0 && b.on !== 'false';
         if (!target || target.status !== 'published') {
@@ -17927,11 +18327,13 @@ const app = {
       }
 
       if (path === '/api/collection') {
+        const counted = writeLimited(env, request, sess, 'collection');
+        const c = await readPost(request);
+        const early = saveReads(env, sess, 'collection', c && c.slug);
         {
-          const limited = await writeLimited(env, request, sess, 'collection');
+          const limited = await counted;
           if (limited) return limited;
         }
-        const c = await readPost(request);
         if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (!c.slug && !c.id && !c.displayName) {
           return jsonResponse({ error: 'Missing collection name' }, { status: 400 });
@@ -17944,7 +18346,7 @@ const app = {
         // (legacy rows have display-string PK slugs, e.g. "The Academy").
         let existing;
         try {
-          existing = c.slug ? await getEntityRow(env, 'collection', c.slug, { strict: true }) : null;
+          existing = c.slug ? await early.row(c.slug) : null;
           if (!existing) existing = await findCollectionRow(env, c.id || c.slug, { strict: true });
         } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         const perm = existing ? await editPermission(env, sess, 'collection', existing) : 'owner';
@@ -17960,7 +18362,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'collection', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -18049,7 +18451,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(c, existing, status);
-        if (existing) await saveRevision(env, sess, 'collection', existing);
+        if (existing) await saveRevision(env, sess, 'collection', existing, ctx);
         // A create never lands on a row it did not load (see /api/character).
         const written = await env.DB.prepare(
           `INSERT INTO collections (slug,display_name,owner_id,data,status,created_at,updated_at)
@@ -18062,7 +18464,8 @@ const app = {
         }
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'collections', pkSlug);
         const urlDone = await commitCustomUrl(env, 'collection', pkSlug, urlChange);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName);
+        const stampRead = savedAt(env, 'collections', pkSlug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName, ctx);
         badgeSave(env, ctx, request, sess.userId, 'collection', pkSlug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -18077,17 +18480,19 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: pkSlug, id: c.id, status,
-                              updatedAt: await savedAt(env, 'collections', pkSlug),
+                              updatedAt: await stampRead,
                               customUrl: urlDone.ok ? (c.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (c.editors || []) : undefined, editorsUnknown });
       }
 
       if (path === '/api/script') {
+        const counted = writeLimited(env, request, sess, 'script');
+        const s = await readPost(request);
+        const early = saveReads(env, sess, 'script', s && s.slug);
         {
-          const limited = await writeLimited(env, request, sess, 'script');
+          const limited = await counted;
           if (limited) return limited;
         }
-        const s = await readPost(request);
         if (!s) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (!s.slug) return jsonResponse({ error: 'Could not build a URL from that name.' }, { status: 400 });
         if (!/^[a-z0-9-]{1,80}$/.test(String(s.slug))) {
@@ -18098,7 +18503,7 @@ const app = {
           if (long) return long;
         }
         let existing;
-        try { existing = await getEntityRow(env, 'script', s.slug, { strict: true }); }
+        try { existing = await early.row(s.slug); }
         catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         const perm = existing ? await editPermission(env, sess, 'script', existing) : 'owner';
         // A deleted page comes back through an admin's restore, never through a
@@ -18113,7 +18518,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'script', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -18183,7 +18588,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(s, existing, status);
-        if (existing) await saveRevision(env, sess, 'script', existing);
+        if (existing) await saveRevision(env, sess, 'script', existing, ctx);
         // A create never lands on a row it did not load (see /api/character).
         const written = await env.DB.prepare(
           `INSERT INTO scripts (slug,name,author,owner_id,data,status,created_at,updated_at)
@@ -18196,7 +18601,8 @@ const app = {
         }
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'scripts', s.slug);
         const urlDone = await commitCustomUrl(env, 'script', s.slug, urlChange);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug);
+        const stampRead = savedAt(env, 'scripts', s.slug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug, ctx);
         badgeSave(env, ctx, request, sess.userId, 'script', s.slug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -18211,7 +18617,7 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: s.slug, status,
-                              updatedAt: await savedAt(env, 'scripts', s.slug),
+                              updatedAt: await stampRead,
                               customUrl: urlDone.ok ? (s.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (s.editors || []) : undefined, editorsUnknown });
       }
@@ -18880,6 +19286,18 @@ const app = {
         ).bind(locked).run();
         await logActivity(env, sess, locked === '1' ? 'lock' : 'unlock', 'wiki', null, null);
         return jsonResponse({ ok: true, locked: locked === '1' });
+      }
+
+      // ---- admin: smaller downloads on a return visit (feed-changes.js) ----
+      if (path === '/api/admin/feed-changes') {
+        const body = await request.json().catch(() => ({}));
+        await env.DB.prepare(
+          `INSERT INTO settings (key,value) VALUES ('feed_changes',?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+        ).bind(body.on === true ? '1' : '0').run();
+        _contentVersionCache = null;
+        await logActivity(env, sess, body.on === true ? 'feed-changes-on' : 'feed-changes-off', 'wiki', null, null);
+        return jsonResponse({ ok: true, on: body.on === true });
       }
 
       // ---- admin: run a D1 -> R2 backup right now ----
@@ -21155,6 +21573,7 @@ const app = {
     // ---------- STATIC ASSETS (pass through to Pages) ----------
     // env.ASSETS is the static site binding (Cloudflare Pages / Workers Assets)
     return assetsOrNotFound(env, request);
+    }   // moreRoutes
   },
 
   // Nightly cron (see [triggers] in wrangler.toml): back up D1 to R2, and
@@ -21181,6 +21600,9 @@ const app = {
       } catch (e) {
         console.error('[cron] password wrapping threw:', (e && e.message) || e);
       }
+
+      try { await pruneFeedMarks(env); }
+      catch (e) { console.error('[cron] feed marks prune threw:', (e && e.message) || e); }
 
       // Creator marks follow the names their owners publish under.
       try {

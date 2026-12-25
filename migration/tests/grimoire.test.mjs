@@ -369,3 +369,15 @@ test('script and collection pages both open in the Grimoire', () => {
   assert.match(P.renderScriptPage({ slug: 'moon-fall', name: 'Moonfall', characters: [] }, [], { linkRoot: '../' }), /href="\.\.\/grimoire\?s=moon-fall"/);
   assert.match(P.renderCollectionPage({ id: 'a-set', slug: 'A Set', displayName: 'A Set' }, [], { linkRoot: '../' }), /href="\.\.\/grimoire\?c=a-set"/);
 });
+
+test('the pulsing glow round a token animates opacity only, and stops for reduced motion', () => {
+  const css = readFileSync(new URL('../../grimoire.html', import.meta.url), 'utf8');
+  const frames = css.match(/@keyframes gm-halo \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)[1];
+  const moved = [...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(moved)], ['opacity']);
+  // The glow is drawn on a pseudo-element, which `.gm-app *` does not match.
+  const still = css.match(/@media \(prefers-reduced-motion: reduce\) \{\s*([^{]*)\{[^}]*animation: none !important/)[1];
+  assert.ok(still.includes('.gm-app *::after'));
+  // It lies over the token, so it must not take the token's taps.
+  assert.match(css.match(/\.gm-seat \.gm-token::after \{([^}]*)\}/)[1], /pointer-events: none/);
+});

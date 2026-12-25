@@ -155,6 +155,8 @@
           var r;
           try { r = job.spacer.getBoundingClientRect(); } catch (e) { return; }
           if (r.top > -200 && r.top < viewH() + 2 * MARGIN) { append(job, STEP); ahead(); return; }
+          // Grids are in page order. Measuring one far below makes the browser lay it out.
+          if (r.top >= viewH() + 2 * MARGIN) return;
         }
       }, 3000);
     }

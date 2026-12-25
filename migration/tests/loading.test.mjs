@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import vm from 'node:vm';
 import { fixture } from './worker-fixture.mjs';
 import { homeData, featuredPick } from '../../worker/home-data.js';
@@ -383,7 +383,7 @@ test('uploading derivatives requires the current original ETag and replacing ori
   assert.equal(stored[0].options.customMetadata.sourceETag, 'current-source');
   const original = await upload({ key: 'scripts/demo.png', data: 'data:image/png;base64,' + Buffer.alloc(1000, 1).toString('base64') });
   assert.equal(original.status, 200); assert.equal((await original.json()).etag, 'new-source');
-  assert.deepEqual(removed, [[320, 640, 1280].map(width => 'media/' + width + '/scripts/demo.png.webp')]);
+  assert.deepEqual(removed, [[320, 640, 1280, 'full'].map(width => 'media/' + width + '/scripts/demo.png.webp')]);
 });
 
 test('writing character art into its slot rolls the row version so cached icons refresh', async t => {
@@ -520,6 +520,29 @@ test('card batches stop below the viewport, support section jumps, and cancel st
   assert.equal(grids.get('second').cards.length, 24); assert.equal(observed.size, 0);
 });
 
+test('looking ahead measures no section past the first one below its range', async () => {
+  let intersect; const idles = [], measured = [];
+  const el = () => ({ addEventListener() {}, insertAdjacentElement(_, next) { this.next = next; } });
+  const grids = new Map(Array.from({ length: 300 }, (_, i) => ['g' + i, { cards: '', insertAdjacentHTML(_, html) { this.cards += html; },
+    insertAdjacentElement(_, spacer) {
+      this.spacer = spacer;
+      spacer.getBoundingClientRect = () => { measured.push(i); return { top: i * 1000, bottom: i * 1000 + 900 }; };
+    } }]));
+  const context = vm.createContext({ window: { innerHeight: 800, requestAnimationFrame: cb => cb(), requestIdleCallback: cb => idles.push(cb) }, setTimeout: () => 0,
+    document: { createElement: el }, IntersectionObserver: class { constructor(cb) { intersect = cb; } observe() {} unobserve() {} disconnect() {} } });
+  vm.runInContext(await read('assets/viewport.js'), context);
+  context.window.mountCardBatches({ querySelector: s => grids.get(s) },
+    [...grids.keys()].map(selector => ({ selector, items: Array.from({ length: 5 }, () => 'x') })), x => x);
+  intersect([{ target: grids.get('g1').spacer, isIntersecting: true }]);
+  assert.ok(idles.length);
+  while (idles.length) idles.shift()({ timeRemaining: () => 50 });
+  const drawn = [...grids.values()].map(g => g.cards.length);
+  const last = drawn.lastIndexOf(5);
+  assert.ok(last > 0 && last < 10, 'the next few sections are drawn: ' + last);
+  assert.deepEqual(drawn, drawn.map((_, i) => (i <= last ? 5 : 0)));
+  assert.equal(Math.max(...measured), last + 1);
+});
+
 test('comments wait for proximity or intent; comment anchors and failed-load retries work', async () => {
   async function setup(hash, withObserver) {
     const loaded = [], handlers = {}, button = {}, root = { innerHTML: '', querySelector: () => button, addEventListener: (event, fn) => { handlers[event] = fn; } };
@@ -617,8 +640,8 @@ test('the printable token in the /c/ gallery is marked apart from the icons, so 
   const page = await (await f.request('/c/test-set/disc')).text();
   assert.match(page, /<div class="emblem-stack" data-at="0" style="--art-scale:1\.5"/, 'the display size rides the stack, where the token can divide it back out');
   assert.deepEqual(page.match(/<img class="emblem[^"]*"/g), ['<img class="emblem is-on"', '<img class="emblem emblem-token"']);
-  // The token keeps its own file (no display copy for -token); the icons draw theirs.
-  assert.match(page, /class="emblem emblem-token"[^>]* data-src="[^"]*assets\/art\/disc-token\.png/);
+  // The token draws its display copy, as the icons do.
+  assert.match(page, /class="emblem emblem-token"[^>]* data-src="[^"]*assets\/media\/full\/art\/disc-token\.png\.webp/);
   // A page that never ticked the token, or has no saved image, grows no such version.
   f.insert('characters', 'plain', { slug: 'plain', name: 'Plain', team: 'townsfolk', ability: 'Each night, roll.', art: 'art/plain.png', token: 'art/plain-token.png' });
   const plain = await (await f.request('/c/test-set/plain')).text();
@@ -632,7 +655,7 @@ test('a custom page background is a root-absolute URL, whatever stylesheet consu
   // under /assets/immutable/, which turned '../assets/x-bg.png' into
   // /assets/assets/x-bg.png. A root-absolute URL cannot be moved by anything.
   const attrs = PageRender.themeAttrs({ background: 'scripts/demo-bg.png' }, '../');
-  assert.match(attrs.style, /--pg-bgl:url\("\/assets\/scripts\/demo-bg\.png"\)/);
+  assert.match(attrs.style, /--pg-bgl:url\("\/assets\/media\/full\/scripts\/demo-bg\.png\.webp"\)/);
   assert.doesNotMatch(attrs.style, /\.\.\//);
   assert.match(attrs.cls, /\btheme-bg\b/);
   const f = await fixture();
@@ -643,8 +666,32 @@ test('a custom page background is a root-absolute URL, whatever stylesheet consu
   f.insert('collections', 'demo', { id: 'demo', slug: 'demo', include: ['char-0'], displayName: 'Demo',
     theme: { background: 'collections/demo-bg.png' } });
   const script = await (await f.request('/s/demo')).text();
-  assert.match(script, /<body class="[^"]*\btheme-bg\b[^"]*" style="[^"]*--pg-bgl:url\(&quot;\/assets\/scripts\/demo-bg\.png&quot;\)/);
+  assert.match(script, /<body class="[^"]*\btheme-bg\b[^"]*" style="[^"]*--pg-bgl:url\(&quot;\/assets\/media\/full\/scripts\/demo-bg\.png\.webp&quot;\)/);
   assert.doesNotMatch(script, /--pg-bgl:url\(&quot;\.\.\//);
   const collection = await (await f.request('/collection/demo')).text();
-  assert.match(collection, /--pg-bgl:url\(&quot;\/assets\/collections\/demo-bg\.png&quot;\)/);
+  assert.match(collection, /--pg-bgl:url\(&quot;\/assets\/media\/full\/collections\/demo-bg\.png\.webp&quot;\)/);
+});
+
+test('a picture made in a script is told to load lazily before it is given its address', async () => {
+  // The other way round, a picture the browser has met before starts loading
+  // at once: Fancy Scripts fetched every decoration (6 MB) on opening.
+  const root = new URL('../../', import.meta.url), files = [];
+  for (const f of await readdir(root)) if (f.endsWith('.html')) files.push(f);
+  for (const f of await readdir(new URL('assets/', root), { recursive: true })) {
+    if (f.endsWith('.js') && !/(^|\/)(vendor|minipaint|pyodide|immutable)\//.test(f)) files.push('assets/' + f);
+  }
+  let lazy = 0;
+  const wrong = [];
+  for (const f of files) {
+    const src = await read(f);
+    for (const m of src.matchAll(/([\w$]+)\s*\.\s*(?:loading\s*=\s*|setAttribute\(\s*['"]loading['"]\s*,\s*)['"]lazy['"]/g)) {
+      lazy++;
+      const name = '\\b' + m[1].replace(/\$/g, '\\$&');
+      // from where this picture was made up to here
+      const since = src.slice(Math.max(0, m.index - 600), m.index).split(new RegExp(name + '\\s*=(?!=)')).pop();
+      if (new RegExp(name + '\\s*\\.\\s*src\\s*=(?!=)').test(since)) wrong.push(f + ': ' + m[1]);
+    }
+  }
+  assert.ok(lazy >= 2);
+  assert.deepEqual(wrong, []);
 });

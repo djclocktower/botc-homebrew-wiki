@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os
+import io, re, math, json, os, struct, sys, hashlib, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -160,6 +160,125 @@ def render_character_token(entry, art_path, char_margin=1.05, adj=None):
                                   round(gen.DCY * (char_margin - 1))))
     return big
 
+# ----------------------------------------------------------------------------
+# PREVIEWS ONLY: WHAT DID NOT CHANGE IS NOT DRAWN AGAIN
+# ----------------------------------------------------------------------------
+# Moving one slider changes one layer of a token, so the last of each layer is
+# kept, one per kind and no more. Nobody lists what a layer depends on: it is
+# drawn from _Watched copies of its inputs, which note every value it reads,
+# and it is used again only while all of those are the same. What it uses that
+# is not a value (the name's outline, all of deco.py's art, the browser's
+# letters) must be the very same objects. An icon is compared by its bytes.
+# A kept picture must never be drawn on: copy it first.
+#
+# Sheets and saved tokens never come here: render_character_token() above draws
+# them from nothing, and so is a preview if anything below fails.
+_kept = {}
+KEEP_ART_PX = 2000000                # a bigger icon is used and let go
+_NOT_THERE = 'not there'             # no repr() is this
+
+class _Watched:
+    """A dict to read from, noting what was read. Anything else a layer tries
+    on it (a loop, len) is an error, and the token is drawn from nothing."""
+    __iter__ = None
+    def __init__(self, src): self.src, self.read = src, {}
+    def _note(self, k): self.read[k] = repr(self.src[k]) if k in self.src else _NOT_THERE
+    def __getitem__(self, k): self._note(k); return self.src[k]
+    def get(self, k, default=None): self._note(k); return self.src.get(k, default)
+    def __bool__(self): return True
+    def same(self, now): return all((repr(now[k]) if k in now else _NOT_THERE) == v for k, v in self.read.items())
+
+def _keep(kind, make, sources, objects=()):
+    objects = (glyphs.version, *objects)
+    old = _kept.get(kind)
+    if (old and len(old[1]) == len(objects) and all(x is y for x, y in zip(old[1], objects))
+            and all(w.same(now) for w, now in zip(old[0], sources))):
+        return old[2]
+    old = None
+    _kept.pop(kind, None)            # let the old one go before making the new
+    watched = [_Watched(s) for s in sources]
+    out = make(*watched)
+    _kept[kind] = (watched, objects, out)
+    return out
+
+def _trimmed(img):
+    """(the part with anything on it, where it goes), or None for a blank layer."""
+    box = img.getchannel('A').getbbox()
+    return (img.crop(box), box[:2]) if box else None
+
+def _noting(draw):
+    """(what draw() made, the letters it could not draw): a layer used again
+    has to report them again."""
+    before = set(glyphs.bad)
+    glyphs.bad.clear()
+    out = draw()
+    bad = set(glyphs.bad)
+    glyphs.bad.update(before)
+    return out, bad
+
+def _name_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_name(
+        entry['name'], float(a['name_size']), int(a['name_dy']), int(a['name_dx']),
+        float(a['name_arc']), float(a['name_kern']), a['name_gaps']))
+    return _trimmed(img), np.array(img)[:, :, 3] > 40, bad
+
+def _ability_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_ability(entry['ability'], float(a['abil_size']), int(a['abil_dy'])))
+    return _trimmed(img), gen.fits, bad
+
+def _frame_layer(entry, a, o, name_mask):
+    """The background with its leaves and flower, at the size it is shown."""
+    frame = deco.frame_for(first_night=float(entry.get('firstNight', 0) or 0) > 0,
+                           other_night=float(entry.get('otherNight', 0) or 0) > 0,
+                           setup=bool(entry.get('setup')),
+                           reminders=len(entry.get('reminders', []) or []),
+                           name=entry['name'], adj=a, name_mask=name_mask)
+    cm = o['char_margin']
+    return frame.size, frame.resize((round(frame.width * cm), round(frame.height * cm)), Image.LANCZOS)
+
+def _icon(path):
+    with open(path, 'rb') as f:
+        raw = f.read()
+    old = _kept.get('icon')
+    if old and old[0] == raw:
+        return old[1]
+    _kept.pop('icon', None)
+    img = gen.autocrop(Image.open(io.BytesIO(raw)).convert('RGBA'))
+    if img.width * img.height <= KEEP_ART_PX:
+        _kept['icon'] = (raw, img)
+    return img
+
+def _preview_character_token(entry, art_path, char_margin, adj):
+    """render_character_token(), the same steps in the same order, from kept layers."""
+    a = _adj(adj)
+    name, nm, bad_name = _keep('name', _name_layer, (entry, a))
+    size, base = _keep('frame', lambda e, d, o: _frame_layer(e, d, o, nm),
+                       (entry, a, {'char_margin': char_margin}), (nm, *vars(deco).values()))
+    content = Image.new('RGBA', size, (0, 0, 0, 0))
+    gen.place_art(content, _icon(art_path), nm,
+                  int(a['icon_dx']), int(a['icon_dy']), float(a['icon_scale']),
+                  float(a['icon_rot']))
+    ability, fits, bad_ability = _keep('ability', _ability_layer, (entry, a))
+    for layer in (ability, name):
+        if layer:
+            content.alpha_composite(*layer)
+    if float(a['all_scale']) != 1.0:
+        content = _clip_to_disk(content, deco._DISK)
+    big = base.copy()
+    big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
+                                  round(gen.DCY * (char_margin - 1))))
+    gen.fits = fits
+    glyphs.bad.update(bad_name | bad_ability)
+    return big
+
+def preview_character_token(entry, art_path, char_margin=1.05, adj=None):
+    try:
+        return _preview_character_token(entry, art_path, char_margin, adj)
+    except Exception:
+        _kept.clear()
+        glyphs.begin(); gen.fits = True
+        return render_character_token(entry, art_path, char_margin, adj)
+
 def _premade_token(path, char_margin=1.05):
     """A finished token image (the wiki's saved art/{slug}-token.png), used in
     place of a generated character token. Normalized to the same canvas
@@ -228,6 +347,14 @@ def _scaled(img, disk_now_px, disk_target_px):
     s = disk_target_px / disk_now_px
     return img.resize((max(1, round(img.width * s)), max(1, round(img.height * s))), Image.LANCZOS)
 
+def _disk_px(kind, o):
+    """(disk in a fresh render, disk as printed), px. o has DEFAULTS in it."""
+    if kind == 'char':
+        now, mm = _char_disk_px(o.get('char_margin', 1.05)), o['char_disk_mm']
+    else:
+        now, mm = _rem_disk_px(o.get('rem_margin', 1.10)), o['rem_disk_mm']
+    return now, mm * o['dpi'] / MM_PER_IN
+
 # A custom page ('Custom', with paper_w_mm / paper_h_mm). The floor fits one
 # character token and the page margins; the ceiling is 17 in (432 mm), which
 # takes A3 and Tabloid, and keeps a 400 dpi page inside what the browser can
@@ -252,12 +379,8 @@ def pack_sheets(tokens, kind, opts=None):
     px = lambda mm: mm * o['dpi'] / MM_PER_IN
     PW, PH = round(px(pw_mm)), round(px(ph_mm))
     M = px(o['page_margin_mm']); PAD = px(o['pad_mm'])
-    if kind == 'char':
-        disk_now = _char_disk_px(o.get('char_margin', 1.05)); disk_mm = o['char_disk_mm']
-    else:
-        disk_now = _rem_disk_px(o.get('rem_margin', 1.10));   disk_mm = o['rem_disk_mm']
-    disk_t = px(disk_mm)
-    toks = [_scaled(t, disk_now, disk_t) for t in tokens]
+    disk_now, disk_t = _disk_px(kind, o)
+    toks = tokens if o.get('_sized') else [_scaled(t, disk_now, disk_t) for t in tokens]
 
     pitch_x = disk_t + PAD
     usable_w = PW - 2 * M
@@ -317,7 +440,11 @@ def sheets_to_png(pages, dpi=400):
     out = []
     for p in pages:
         b = io.BytesIO()
-        p.convert('RGBA').save(b, 'PNG', dpi=(dpi, dpi))   # or "actual size" prints wrong
+        # A page is white paper, so it is opaque and needs no alpha channel;
+        # the colours are the same. A see-through one keeps its alpha.
+        opaque = p.mode == 'RGB' or p.convert('RGBA').getchannel('A').getextrema()[0] == 255
+        p.convert('RGB' if opaque else 'RGBA').save(
+            b, 'PNG', dpi=(dpi, dpi), compress_level=2)   # no dpi: "actual size" prints wrong
         out.append(b.getvalue())
     return out
 
@@ -337,16 +464,126 @@ def sheets_to_pdf(pages, dpi=400):
 # ----------------------------------------------------------------------------
 import base64 as _b64
 
+# FINISHED TOKENS, KEPT BETWEEN PRESSES. Changing the paper, the layout or a
+# copy count prints the same tokens again, and drawing them is most of the
+# work. What must never happen is an old token on a new sheet, so nothing here
+# picks what matters; everything counts unless it is named as not counting:
+#   - _toolkit_state() is every value in every file of this folder (custom art,
+#     the browser's letters, colours, sizes, the stock art), pictures by their
+#     pixels. It is taken again at each press, and any difference at all
+#     empties the lot.
+#   - a token's own key is everything handed to the function that draws it:
+#     its whole payload, the bytes of its art file, the margin; and the size
+#     it is printed at.
+# Anything that goes wrong in here means the token is drawn.
+# Kept as the difference from the blank token, which packs to a sixth of the
+# size (about 0.4 MB a character, 0.16 MB a reminder at 400 dpi). A run keeps
+# only its own tokens, up to KEEP_MAX bytes; what does not fit is drawn again.
+KEEP_MAX = 64 * 1024 * 1024
+_tokens_kept, _tokens_from, _blanks = {}, None, {}
+
+# The values that change as tokens are drawn and change no picture: what the
+# last one reported, and results looked up again by everything they came from.
+# A name missing from here costs speed, never a wrong sheet.
+_NOT_STATE = {'web_render': ('_tokens_kept', '_tokens_from', '_blanks', '_kept', 'quick'),
+              'gen': ('fits', '_tg_cache'),
+              'glyphs': ('bad', '_fonts', '_has', '_scaled', '_adv')}
+# What _build uses of a payload itself. The rest is the token's.
+_NOT_KEY = ('_label', '_count', '_rem')
+
+def _toolkit_state():
+    """(a hash of every plain value, and the other things themselves: a
+    function or a module counts as changed when it is another one)."""
+    h, others, here = hashlib.sha256(), [], os.path.dirname(os.path.abspath(__file__))
+    def add(v):
+        h.update(type(v).__name__.encode() + b'\0')
+        if isinstance(v, Image.Image):
+            h.update(repr((v.mode, v.size)).encode()); h.update(v.tobytes())
+        elif isinstance(v, np.ndarray):
+            h.update(repr((v.dtype.str, v.shape)).encode()); h.update(v.tobytes())
+        elif v is None or isinstance(v, (bool, int, float, str, bytes)):
+            b = repr(v).encode(); h.update(b'%d ' % len(b) + b)
+        elif isinstance(v, (dict, list, tuple, set)):
+            h.update(b'%d ' % len(v))
+            for x in (sorted(v, key=repr) if isinstance(v, set) else v):
+                add(x)
+                if isinstance(v, dict): add(v[x])
+        else:
+            others.append(v)
+    for name, m in sorted(sys.modules.items()):
+        f = getattr(m, '__file__', None)
+        if f and os.path.dirname(os.path.abspath(f)) == here:
+            for k, v in list(vars(m).items()):
+                if not k.startswith('__') and k not in _NOT_STATE.get(name, ()):
+                    add(name + '.' + k); add(v)
+    return h.digest(), others
+
+def _check_kept():
+    global _tokens_from
+    try:
+        now = _toolkit_state()
+        was, _tokens_from = _tokens_from, now
+        if was and was[0] == now[0] and len(was[1]) == len(now[1]) and \
+                all(a is b for a, b in zip(was[1], now[1])):
+            return
+    except Exception:
+        _tokens_from = None
+    _tokens_kept.clear(); _blanks.clear()
+
+def _blank(kind, margin, now, to, used):
+    k = (kind, margin, now, to)
+    used.add(k)
+    if k not in _blanks:
+        b = deco.BARE if kind == 'char' else reminder.BLANK
+        b = b.resize((round(b.width * margin), round(b.height * margin)), Image.LANCZOS)
+        _blanks[k] = np.asarray(_scaled(b, now, to))
+    return _blanks[k]
+
+def _file_hash(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+def _token(kind, o, what, draw, used):
+    """One token at its printed size, and its (long, letters) marks: the kept
+    one when `what` (all it is drawn from) is unchanged, else draw()n."""
+    margin = float(o.get('char_margin', 1.05) if kind == 'char' else o.get('rem_margin', 1.10))
+    now, to = _disk_px(kind, o)
+    key = json.dumps([kind, margin, now, to, what])
+    used.add(key)
+    try:
+        if key in _tokens_kept:
+            data, size, plain, marks = _tokens_kept[key]
+            a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
+            return Image.fromarray(a if plain else a ^ _blank(kind, margin, now, to, used)), marks
+    except Exception:
+        _tokens_kept.pop(key, None)
+    img, marks = draw(margin)
+    img = _scaled(img, now, to)
+    try:
+        a, ref = np.asarray(img), _blank(kind, margin, now, to, used)
+        plain = a.shape != ref.shape      # a saved token of another shape
+        data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
+        size = lambda: sum(len(v[0]) for v in _tokens_kept.values()) + len(data)
+        if size() > KEEP_MAX:
+            for k in [k for k in _tokens_kept if k not in used]: del _tokens_kept[k]
+        if size() <= KEEP_MAX:
+            _tokens_kept[key] = (data, img.size, plain, marks)
+    except Exception:
+        _tokens_kept.pop(key, None)       # not kept: the next press draws it
+    return img, marks
+
 def _build(characters, o, notes=None):
     """notes collects what the reader should be told, by character: 'skipped'
     (no art arrived), 'long' (ability too long to fit), 'letters' (writing
-    that could not be drawn properly)."""
+    that could not be drawn properly). The tokens come back at the size they
+    are printed at."""
     notes = {} if notes is None else notes
     def note(kind, e):
         who = notes.setdefault(kind, [])
         nm = e.get('_label') or e.get('name') or '?'
         if nm not in who: who.append(nm)
-    cm = float(o.get('char_margin', 1.05)); rm = float(o.get('rem_margin', 1.10))
+    o = dict(DEFAULTS, **o)
+    _check_kept(); used = set()
     inc = bool(o.get('include_global', True))
     chars, rems = [], []
     for e in characters:
@@ -369,16 +606,22 @@ def _build(characters, o, notes=None):
         if not art_ok and not pm_ok:
             continue
         a = e.get('_adj') or {}
+        art_id = [art, _file_hash(art)] if art_ok else None
         _c = e.get('_count', 1)
         cnt = max(0, min(50, int(1 if _c is None else _c)))
         if cnt > 0:
             if pm_ok:
-                img = _premade_token(pm, cm)
+                img, _ = _token('char', o, ['saved', pm, _file_hash(pm)],
+                                lambda m: (_premade_token(pm, m), None), used)
             else:
-                glyphs.begin()
-                img = render_character_token(e, art, cm, a)
-                if not gen.fits: note('long', e)
-                if glyphs.bad: note('letters', e)
+                own = {k: v for k, v in e.items() if k not in _NOT_KEY}
+                def draw(m):
+                    glyphs.begin()
+                    t = render_character_token(own, art, m, a)
+                    return t, (not gen.fits, bool(glyphs.bad))
+                img, (long, letters) = _token('char', o, [own, art_id], draw, used)
+                if long: note('long', e)
+                if letters: note('letters', e)
             chars.extend([img] * cnt)
         if not art_ok:
             continue
@@ -394,10 +637,15 @@ def _build(characters, o, notes=None):
             rc = max(0, min(50, int(1 if _rc is None else _rc)))
             if rc == 0 or not r.get('text'):
                 continue
-            glyphs.begin()
-            rimg = render_reminder_token(art, r['text'], rm, a)
-            if glyphs.bad: note('letters', e)
+            def draw_rem(m):
+                glyphs.begin()
+                t = render_reminder_token(art, r['text'], m, a)
+                return t, bool(glyphs.bad)
+            rimg, letters = _token('reminder', o, [r['text'], a, art_id], draw_rem, used)
+            if letters: note('letters', e)
             rems.extend([rimg] * rc)
+    for d in (_tokens_kept, _blanks):
+        for k in [k for k in d if k not in used]: del d[k]
     return chars, rems
 
 def _placed_box(deco, draw_fn, fallback):
@@ -449,7 +697,22 @@ def geometry():
 missing_glyphs = glyphs.missing
 add_glyphs = glyphs.add
 
+def _quick_png(img):
+    """A PNG with nothing squeezed. Squeezing was most of what a preview cost,
+    for a picture that never leaves the page. Same pixels, bigger file."""
+    img = img.convert('RGBA')
+    w, h = img.size
+    rows = np.zeros((h, w * 4 + 1), np.uint8)              # each row: filter 0, then its pixels
+    rows[:, 1:] = np.frombuffer(img.tobytes(), np.uint8).reshape(h, w * 4)
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(data, zlib.crc32(kind)))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows.tobytes(), 0)) + chunk(b'IEND', b''))
+
+quick = b''                          # the picture of the last preview asked for with opts.quick
+
 def web_preview(entry_json, opts_json):
+    global quick
     e = json.loads(entry_json); o = json.loads(opts_json)
     art = e.get('_art')
     art_ok = bool(art) and os.path.exists(art)
@@ -469,17 +732,28 @@ def web_preview(entry_json, opts_json):
     else:
         if not art_ok:
             return json.dumps({'error': 'art-missing'})
-        img = render_character_token(e, art, float(o.get('char_margin', 1.05)), a)
+        draw = preview_character_token if o.get('quick') else render_character_token
+        img = draw(e, art, float(o.get('char_margin', 1.05)), a)
     sc = float(o.get('preview_scale', 0.42))
     img = img.resize((max(1, round(img.width*sc)), max(1, round(img.height*sc))), Image.LANCZOS)
-    b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
-    return json.dumps({'png': _b64.b64encode(b.getvalue()).decode(),
-                       'long': not gen.fits, 'letters': bool(glyphs.bad)})
+    out = {'long': not gen.fits, 'letters': bool(glyphs.bad)}
+    if o.get('quick'):               # shown and thrown away: the worker takes the bytes
+        quick = _quick_png(img)
+    else:                            # kept (saved to a page): a proper, small PNG
+        b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
+        out['png'] = _b64.b64encode(b.getvalue()).decode()
+    return json.dumps(out)
+
+def take_quick():
+    global quick
+    b, quick = quick, b''
+    return b
 
 def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)
     notes = {}
     chars, rems = _build(characters, o, notes)
+    o['_sized'] = True
     fmt = o.get('format', 'png'); dpi = int(o.get('dpi', 400))
     cpages = pack_sheets(chars, 'char', o) if (o.get('want_char', True) and chars) else []
     rpages = pack_sheets(rems, 'reminder', o) if (o.get('want_rem', True) and rems) else []

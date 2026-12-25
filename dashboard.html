@@ -992,6 +992,7 @@
             </optgroup>
             <optgroup label="Site">
               <option>lock</option><option>unlock</option><option>announce</option><option>rules</option>
+              <option>feed-changes-on</option><option>feed-changes-off</option>
               <option>backup</option><option>restore-backup</option><option>purge-images</option>
             </optgroup>
           </select>
@@ -1056,10 +1057,16 @@
         <div id="stag-list" role="status"></div>
       </section>
       <section class="panel">
+        <h3>Smaller downloads <span class="count-pill" id="fc-state"></span></h3>
+        <p class="note">On a return visit, search and the script tools download only the characters that changed. Off, they download the whole list, as before.</p>
+        <button type="button" class="small-btn" id="fc-btn" hidden></button>
+        <div class="toast" id="fc-toast"></div>
+      </section>
+      <section class="panel">
         <h3>Card thumbnails <span class="count-pill" id="thumb-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
           Every card, search result and roster row draws a small WebP copy of the character's icon (about 8&nbsp;KB) instead of the full 591px art (150&nbsp;KB and up),
-          and a character's own page and the homepage's Featured card draw a full-size WebP copy (about 37&nbsp;KB instead of the PNG's 166&nbsp;KB). Script and collection banners and logos have three WebP sizes.
+          and a character's own page and the homepage's Featured card draw a full-size WebP copy (about 37&nbsp;KB instead of the PNG's 166&nbsp;KB). Script and collection banners and logos have three WebP sizes; page backgrounds, article banners and news pictures have one full-size WebP copy.
           The editors make them whenever an image is uploaded; images that arrived before that, or through the server-side Bloodstar copy, have none yet and still load the big picture.
           Banner sizes made before October 2026 were sometimes <em>enlarged</em> past the original (bigger files, no sharper) and are listed so they are remade.
           A thumbnail that was stored but came out <em>blank</em> is listed too &mdash; it is a picture with nothing in it, so the card shows an empty tile even though the character&rsquo;s own page looks right.
@@ -3503,6 +3510,28 @@
       }
     }
 
+    // The switch for assets/feed-changes.js. Every page follows it within
+    // seconds, with no deploy.
+    var feedChanges = false;
+    function renderFeedChanges(on){
+      feedChanges = !!on;
+      $('fc-state').textContent = feedChanges ? 'On' : 'Off';
+      $('fc-btn').textContent = feedChanges ? 'Switch off' : 'Switch on';
+      $('fc-btn').hidden = false;
+    }
+    $('fc-btn').addEventListener('click', function(){
+      var btn = this, toast = $('fc-toast');
+      btn.disabled = true; toast.className = 'toast'; toast.textContent = '';
+      fetch('/api/admin/feed-changes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ on: !feedChanges })
+      }).then(function(r){ return r.json(); }).then(function(d){
+        if (!d.ok) throw new Error(d.error || 'Could not save.');
+        renderFeedChanges(d.on);
+      }).catch(function(e){ toast.className = 'toast err'; toast.textContent = e.message; })
+        .then(function(){ btn.disabled = false; });
+    });
+
     function wireLockButton(){
       $('lock-btn').addEventListener('click', function(){
         var goingToLock = !currentLocked;
@@ -3559,6 +3588,7 @@
 
           renderTeams(d.charactersByTeam);
           renderLock(d.locked);
+          renderFeedChanges(d.feedChanges);
 
           loadActivity(true);
           fillList('feed-edits', d.recentEdits, function(it){ return renderContentRow(it, 'updated_at'); }, 'Nothing yet.');

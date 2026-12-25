@@ -370,6 +370,47 @@ const tests = {
     return t;
   },
 
+  /* Compares what the browser is given to draw, not the pictures: Chromium
+     may smooth the same icon a shade differently from one run to the next. */
+  async 'an export draws the same markup as one that copies every property'() {
+    const t = await open();
+    await t.page.evaluate(async () => {
+      // two copies of the library: each keeps the first property list it is given
+      const src = await (await fetch('assets/fancyscripts/vendor/html-to-image.min.js')).text();
+      const lib = () => { const box = {}; new Function('exports', 'module', src)(box, {}); return box; };
+      const ours = lib(), full = lib();
+      const plain = (url) => {
+        const doc = new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',') + 1)), 'image/svg+xml');
+        let vars = 0;
+        for (const n of doc.querySelectorAll('[style]')) {
+          for (const k of [...n.style]) if (k.startsWith('--')) { vars++; n.style.removeProperty(k); }
+        }
+        return { vars, nodes: doc.querySelectorAll('[style]').length, text: new XMLSerializer().serializeToString(doc) };
+      };
+      window.seen = [];
+      window.htmlToImage = { toJpeg: async (node, o) => {
+        const { includeStyleProperties, ...rest } = o;
+        const a = plain(await ours.toSvg(node, { ...o, skipFonts: true })), b = plain(await full.toSvg(node, { ...rest, skipFonts: true }));
+        window.seen.push({ nodes: a.nodes, vars: a.vars, without: b.vars, reads: a.text.includes('var(--'), same: a.text === b.text });
+        return 'data:image/jpeg;base64,/9j/';
+      } };
+      FancyScripts.patch({ titleStyle: 'gradient', night: { first: true, other: true }, jinxPage: { enabled: true }, sidebarColor: '#5a0a0a',
+        custom: [{ id: 'k', type: 'text', page: 'all', text: 'Tilted', x: 40, y: 60, size: 120, strokeW: 2, rotate: -18, opacity: 0.6, blend: 'multiply' }] });
+    });
+    const pages = await t.page.evaluate(() => FancyScripts.pages());
+    const shots = [['classic', pages], ['columns', ['front:0']], ['app', ['front:0']]].flatMap(([style, list]) => list.map((p) => [style, p]));
+    for (const [style, p] of shots) {
+      await t.page.evaluate(([s, k]) => { FancyScripts.patch({ sheetStyle: s }); FancyScripts.page(k); }, [style, p]);
+      await Promise.all([t.page.waitForEvent('download', { timeout: 120000 }), t.page.click('#fs-export-share')]);
+      const s = await t.page.evaluate(() => window.seen.at(-1));
+      const what = style + ' ' + p + ' ' + JSON.stringify(s);
+      assert.ok(s.nodes > 3 && s.without > 1000, what);
+      assert.equal(s.vars, 0, 'variables copied: ' + what);
+      assert.ok(s.same && !s.reads, 'the picture changed: ' + what);
+    }
+    return t;
+  },
+
   async 'the script picker searches, by keyboard and by touch'() {
     const t = await open();
     const box = t.page.getByRole('combobox', { name: 'Find a published script' });
@@ -429,6 +470,55 @@ const tests = {
     await t.page.evaluate((s) => FancyScripts.load(s, 'x'), sheet(name));
     await t.until(() => t.w.designs.size || t.page.locator('#fs-cloud-save').evaluate((b) => { b.click(); return false; }), 'it is saved');
     assert.equal(t.w.badKeys, 0);
+    return t;
+  },
+
+  async 'the decorations are fetched when they are opened, and again if that failed'() {
+    for (const phone of [false, true]) {
+      const t = await open({ phone });
+      const asked = [];
+      const thumb = /(first|other)night/; // the App view's small ones, near enough to load at once
+      t.page.on('request', (r) => { const u = r.url(); if (u.includes('/decor/') && !thumb.test(u)) asked.push(u); });
+      await t.go(); // a second look, with the listener on from the start
+      await t.page.waitForTimeout(700);
+      assert.deepEqual(asked, [], 'nothing is fetched for a closed gallery');
+      // the connection drops as the gallery opens
+      let down = true;
+      await t.ctx.route('**/decor/**', (r) => (down ? r.abort() : r.continue()));
+      if (phone) { await t.page.tap('#sbx-open'); await t.page.waitForTimeout(300); }
+      await t.page.getByRole('button', { name: '+ Decoration' }).click();
+      const loaded = () => t.page.evaluate(() => [...document.querySelectorAll('#fs-elements-box .fs-art img')]
+        .filter((i) => i.naturalWidth && !/(first|other)night/.test(i.src)).length);
+      await t.until(() => asked.length > 3, 'opening the gallery asks for its pictures');
+      assert.equal(await loaded(), 0);
+      down = false;
+      await t.until(loaded, 'the pictures come back on their own');
+      // the last one loads once it is scrolled to
+      const last = t.page.locator('#fs-elements-box .fs-art img').last();
+      await last.scrollIntoViewIfNeeded();
+      await t.until(() => last.evaluate((i) => i.complete && i.naturalWidth > 0), 'the last picture');
+      assert.deepEqual(t.errors, []);
+      if (phone) return t;
+      await t.ctx.close();
+    }
+  },
+
+  async 'an export waits for a decoration nobody has looked at'() {
+    const t = await open();
+    const src = 'assets/fancyscripts/decor/website/clocktower.png';
+    await t.ctx.route('**/clocktower.png', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+    const d = design('Tower', { custom: [{ id: 'k', type: 'image', page: 'front:0', src, name: 'tower', x: 50, y: 50, w: 40 }] });
+    await t.page.evaluate(() => {
+      const look = async (node) => {
+        window.drawn = [...node.querySelectorAll('img')].filter((i) => i.src.includes('clocktower')).map((i) => i.complete && i.naturalWidth > 0);
+        return 'data:image/jpeg;base64,/9j/';
+      };
+      window.htmlToImage = { toJpeg: look, toPng: look };
+    });
+    await t.loadFile(d);
+    await t.until(async () => (await t.opts()).custom.length === 1, 'the design loads');
+    await Promise.all([t.page.waitForEvent('download'), t.page.click('#fs-export-share')]);
+    assert.deepEqual(await t.page.evaluate(() => window.drawn), [true]);
     return t;
   },
 

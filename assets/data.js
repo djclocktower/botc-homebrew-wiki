@@ -10,10 +10,18 @@
       !url.searchParams.has('drafts');
     var key = url.href;
     if (shared && pending.has(key)) return pending.get(key);
-    var request = fetch(key, { credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
-      return r.json();
-    }).then(function (data) {
+    // On the few pages that load feed-changes.js, a return visit asks only for
+    // what changed; without a copy, or if that fails, this is the request.
+    var changes = window.FeedChanges;
+    function whole() {
+      return fetch(key, { credentials: 'same-origin' }).then(function (r) {
+        if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
+        if (changes) changes.keep(key, r);
+        return r.json();
+      });
+    }
+    var some = changes && changes.load(key);
+    var request = (some ? some.then(function (rows) { return rows || whole(); }) : whole()).then(function (data) {
       if (/^\/(characters|scripts|collections)\.json$/.test(url.pathname) && !Array.isArray(data)) throw new Error('Invalid feed');
       if (url.pathname === '/api/home' && (!data || !data.stats)) throw new Error('Invalid homepage data');
       return data;
@@ -113,6 +121,39 @@
   function loginHint() {
     try { return /(?:^|;\s*)botc_li=1(?:;|$)/.test(document.cookie || ''); } catch (e) { return false; }
   }
+  /* The lists the Worker draws (/all-characters, /team, /tag) may come back
+     from memory on Back (listResponse in worker.js; the `page` version it
+     sends is what switches this on). A list that comes back
+       - is hidden and loaded again if the login has changed since it was
+         drawn, or a heart or the announcement was changed on another page;
+       - else is shown, and loaded again if the wiki has changed since.
+     First listener on the page, so nothing else starts work on a page that
+     is going. */
+  function kept(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function who() { return loginHint() + '|' + kept('botc_tool_session'); }
+  function changes() { return kept('botc_fav_at') + '|' + kept('botc_announce_dismissed'); }
+  function backToList() {
+    var nav, version = '', drawn = who(), left = '';
+    try { nav = performance.getEntriesByType('navigation')[0]; } catch (e) {}
+    (nav && nav.serverTiming || []).forEach(function (t) { if (t.name === 'page') version = t.description; });
+    if (!version) return;
+    window.addEventListener('pagehide', function () { left = changes(); });
+    window.addEventListener('pageshow', function (e) {
+      if (e.persisted && (who() !== drawn || changes() !== left)) {
+        e.stopImmediatePropagation();
+        document.documentElement.style.visibility = 'hidden';
+        location.reload();
+        return;
+      }
+      // The second half: the browser's stored file, should Vary get lost.
+      if (!e.persisted && !(nav.type === 'back_forward' && nav.transferSize === 0)) return;
+      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        var now = /page;desc="([^"]*)"/.exec(r.headers.get('Server-Timing') || '');
+        if (!now || now[1] !== version) location.reload();
+      }).catch(function () { /* offline: the page stays */ });
+    });
+  }
+  if (window.addEventListener) backToList();
   function clearLoginHint() {
     try { document.cookie = 'botc_li=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
   }
@@ -148,6 +189,7 @@
   // rejects only when /api/me itself fails, as the old per-file copies did.
   function me(opts) {
     if (opts && opts.fresh) forgetMe();
+    else if (opts && opts.again) mePromise = null;   // the minute's copy will do
     if (mePromise) return mePromise;
     if (loginHint()) mePromise = withHint();
     else {
@@ -237,6 +279,33 @@
     ta.style.height = size() + 'px';
     if (p) p.style.minHeight = '';
     if (window.scrollY !== y) window.scrollTo(x, y);
+  }
+  /* The same for many boxes: collapse all, measure all, set all. One at a
+     time, each box lays the whole form out again, and a character with 180
+     jinxes has over 200 of them. Boxes above the reader may change height, so
+     what is on screen (the first of these boxes' own rows, or the end of the
+     last one above) is put back where it was. */
+  function fitAll(boxes, size) {
+    var held = new Set(), was, at = -1, edge = 'top', heights, by;
+    boxes = Array.prototype.slice.call(boxes);
+    boxes.forEach(function (ta) { if (ta.parentNode) held.add(ta.parentNode); });
+    held = Array.from(held);
+    was = held.map(function (p) { return p.getBoundingClientRect(); });
+    heights = held.map(function (p) { return p.offsetHeight; });
+    was.some(function (r, i) {
+      if (!r.height) return false;
+      at = i;
+      edge = r.bottom > 0 ? 'top' : 'bottom';
+      return edge === 'top';
+    });
+    held.forEach(function (p, i) { p.style.minHeight = heights[i] + 'px'; });
+    boxes.forEach(function (ta) { ta.style.height = 'auto'; });
+    heights = boxes.map(function (ta) { return size(ta); });
+    boxes.forEach(function (ta, i) { ta.style.height = heights[i] + 'px'; });
+    held.forEach(function (p) { p.style.minHeight = ''; });
+    if (at < 0) return;
+    by = held[at].getBoundingClientRect()[edge] - was[at][edge];
+    if (Math.abs(by) >= 1) jumpTo(window.scrollY + by);
   }
 
   /* The official characters as card rows (OfficialRoles.cards()), for the
@@ -618,7 +687,7 @@
     toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent,
-    fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
+    fitHeight: fitHeight, fitAll: fitAll, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
 })();

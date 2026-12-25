@@ -20,6 +20,7 @@ FALLBACK = {'name': 'fonts/OpenSans-SemiBold.ttf',
             'reminder': 'fonts/OpenSans-SemiBold.ttf'}
 
 _fonts, _has, _drawn, _scaled, _adv = {}, {}, {}, {}, {}
+version = object()           # a new one whenever the browser's letters change
 bad = set()                  # letters nothing could draw properly, since begin()
 
 def begin():
@@ -143,11 +144,13 @@ OWN = {'name': ('fonts/dumbledor2.ttf', 'fonts/trade-gothic-lt-std.otf'),
 def add(list_json, path):
     """The browser's pictures: [{role, c, w, h, left, top, adv}] and one file
     of their alpha bytes end to end."""
-    _adv.clear()
+    global version
+    _adv.clear(); _scaled.clear()
     with open(path, 'rb') as fh:
         raw = fh.read()
     at = 0
     for g in json.loads(list_json):
+        version = object()
         n = g['w'] * g['h']
         mask = Image.frombytes('L', (g['w'], g['h']), raw[at:at + n]) if n else None
         at += n

@@ -301,6 +301,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
   <script src="assets/custom-url.js"></script>
   <script src="assets/theme-editor.js"></script>
   <script src="assets/wiki-editor.js"></script>
+  <script src="assets/art-thumb.js"></script>
   <script src="assets/page-preview.js"></script>
   <script src="assets/unsaved.js"></script>
   <script>
@@ -347,6 +348,10 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
       });
     }
     function upload(key, dataUrl){ return api('/api/upload', { key: key, data: dataUrl }); }
+    // The page's own pictures are drawn from a WebP copy, made here.
+    function uploadBig(key, dataUrl){
+      return upload(key, dataUrl).then(function(j){ return ArtThumb.upload(key, dataUrl, j.etag); });
+    }
 
     var cuField = window.CustomUrl.mount({
       input: $('p-custom-url'), state: $('p-custom-url-state'), type: 'wikipage',
@@ -622,8 +627,8 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
         parentKey = res.parentKey || parentKey;
         parentType = res.parentType || parentType;
         var jobs = [];
-        if (headerData) jobs.push(upload('pages/' + slug + '-header.png', headerData));
-        if (bgData) jobs.push(upload('pages/' + slug + '-bg.png', bgData));
+        if (headerData) jobs.push(uploadBig('pages/' + slug + '-header.png', headerData));
+        if (bgData) jobs.push(uploadBig('pages/' + slug + '-bg.png', bgData));
         if (!jobs.length) return res;
         say('work', 'Uploading images…');
         return Promise.all(jobs).then(function(){

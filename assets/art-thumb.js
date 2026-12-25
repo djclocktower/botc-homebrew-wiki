@@ -51,10 +51,13 @@
   var WIDTHS = [320, 640, 1280];
   var ART_RE = /^art\/[^/]+\.(png|jpe?g|webp|gif)$/i;
   // The display copy: the icon at its own size, capped (MEDIA_FULL_MAX in
-  // worker.js). Not for a GIF (a canvas keeps frame one) and not for the
-  // printable token (-token), which is shown small and never as an icon.
+  // worker.js). Not for a GIF (a canvas keeps frame one).
   var DISPLAY_RE = /^art\/[^/]+\.(png|jpe?g|webp)$/i;
   var DISPLAY_MAX = 1024;
+  // A page's background, banner or news picture: its own width, capped
+  // (PAGE_FULL_MAX in worker.js).
+  var PAGE_RE = /^(scripts|collections|pages|news)\/[^/]+\.(png|jpe?g)$/i;
+  var PAGE_MAX = 1920;
   var DISPLAY_QUALITY = 0.85;
 
   function clean(k) { return String(k || '').replace(/^\/+/, '').replace(/^assets\//, ''); }
@@ -64,7 +67,7 @@
   }
   function displayKey(artKey) {
     var k = clean(artKey);
-    return DISPLAY_RE.test(k) && !/-token\.[a-z]+$/i.test(k) ? 'media/full/' + k + '.webp' : '';
+    return PAGE_RE.test(k) || DISPLAY_RE.test(k) ? 'media/full/' + k + '.webp' : '';
   }
 
   /* Is every pixel of what was just drawn fully transparent? That is the
@@ -170,13 +173,14 @@
     }, Promise.resolve(true));
   }
 
-  /* The display copy of a character's art (see DISPLAY_RE). */
+  /* The display copy of a character's art or a page's picture (see DISPLAY_RE). */
   function uploadDisplay(artKey, img, sourceETag) {
     var key = displayKey(artKey);
     if (!key) return Promise.resolve(false);
     return (sourceETag ? Promise.resolve(sourceETag) : originalETag(clean(artKey))).then(function (etag) {
       if (!etag) return false;
-      var data = render(img, { box: DISPLAY_MAX, quality: DISPLAY_QUALITY });
+      var data = render(img, PAGE_RE.test(clean(artKey)) ? { width: PAGE_MAX, quality: DISPLAY_QUALITY }
+        : { box: DISPLAY_MAX, quality: DISPLAY_QUALITY });
       if (!data) return false;
       return post(key, data, etag).then(function () { return true; });
     });
@@ -184,7 +188,8 @@
 
   /* Make and upload the copies for `artKey` from `src`:
        art/…              the 192px thumbnail, then the display copy;
-       scripts|collections the three banner sizes (needs `sourceETag`).
+       scripts|collections the three banner sizes (needs `sourceETag`);
+       a background, or a pages|news picture: the display copy.
      `opts` ({thumb, display}, both on by default) lets the backfill make only
      what is missing. Resolves true when the thumbnail (or, for a banner,
      every size) was stored, false when it was skipped or failed — never
@@ -192,9 +197,9 @@
      the thumbnail and never changes the answer: a card is what a missing
      thumbnail costs, and that is what callers count.
      A background (`{slug}-bg.{ext}`) is never drawn through srcset, so it gets
-     no resized copies. Read off the END of the key only: an unanchored '-bg.'
-     test caught any slug that merely contained it. A page whose own slug ends
-     in -bg names its header exactly like another page's background, and only
+     the display copy instead of the sizes. Read off the END of the key only:
+     an unanchored '-bg.' test caught any slug that merely contained it. A page
+     whose own slug ends in -bg names its header exactly like another page's background, and only
      the caller knows which it is — `opts.media` says "this is a banner or
      logo" (the dashboard backfill, which lists only those, passes it). */
   function upload(artKey, src, sourceETag, opts) {

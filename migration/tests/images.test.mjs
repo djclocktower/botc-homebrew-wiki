@@ -7,6 +7,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { fixture } from './worker-fixture.mjs';
 import PageRender from '../../assets/render-page.js';
 import Render from '../../assets/render.js';
+import WikiRender from '../../assets/render-wiki.js';
+import NewsRender from '../../assets/render-news.js';
 
 const read = path => readFile(new URL('../../' + path, import.meta.url), 'utf8');
 const member = id => ({ headers: { Cookie: 'botc_session=user-' + id } });
@@ -126,13 +128,17 @@ test('character art has a display copy: bound to its original, standing in until
   // HEAD on the art answers its ETag without the picture (art-thumb.js binds the copy to it).
   const head = await f.request('/assets/art/hero.png', { method: 'HEAD' });
   assert.equal(head.status, 200); assert.equal(head.headers.get('ETag'), '"orig-1"');
-  // Same permission as the art: the owner may write the copy, a stranger may not; the token has none.
+  // Same permission as the art: the owner may write the copy, a stranger may not; the printable token has one too.
   assert.equal(await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero.png.webp'), null);
   assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 2 }, 'media/full/art/hero.png.webp')).status, 403);
-  assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero-token.png.webp')).status, 400);
+  assert.equal(await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero-token.png.webp'), null);
+  assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 2 }, 'media/full/art/hero-token.png.webp')).status, 403);
   // Before it exists, the original stands in — for an hour at a versioned URL, not a year.
   const stand = await f.request('/assets/media/full/art/hero.png.webp?v=a');
   assert.equal(stand.status, 200); assert.equal(stand.headers.get('Cache-Control'), 'public, max-age=3600');
+  // The hour over, a browser that holds the original is not sent it again.
+  f.cache.clear();
+  assert.equal((await f.request('/assets/media/full/art/hero.png.webp?v=a', { headers: { 'If-None-Match': '"orig-1"' } })).status, 304);
   // Made from the current original: served, immutable.
   const made = await upload(f, 1, { key: 'media/full/art/hero.png.webp', data: dataUrl('image/webp', webp(591, 591)), sourceETag: '"orig-1"' });
   assert.equal(made.status, 200);
@@ -149,6 +155,32 @@ test('character art has a display copy: bound to its original, standing in until
   assert.ok(art.deleted.includes('media/full/art/hero.png.webp'));
 });
 
+test('the printable token: original until its copy is made, listed by the scan only where it is shown', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f); const art = r2(f);
+  f.db.prepare('UPDATE users SET is_admin=1 WHERE id=1').run();
+  f.state.sessions.set('sess:user-1', { userId: 1, username: 'user-1', isAdmin: true });
+  for (const [slug, tokenArt] of [['shown', true], ['stale', true], ['kept', false]]) {
+    const token = 'art/' + slug + '-token.png';
+    f.insert('characters', slug, { slug, name: slug, team: 'townsfolk', ability: 'x', token, tokenArt });
+    art.put(token, png(950, 947), {}, 'orig-' + slug);
+  }
+  art.put('media/full/art/stale-token.png.webp', webp(950, 947), { sourceETag: 'an-older-token', w: '950' });
+  const type = async slug => (await f.request('/assets/media/full/art/' + slug + '-token.png.webp')).headers.get('Content-Type');
+  const scan = async () => (await (await f.request('/api/admin/thumb-missing', member(1))).json()).items.map(it => [it.art, it.thumb, it.display]);
+  assert.equal(await type('shown'), 'image/png'); assert.equal(await type('stale'), 'image/png');
+  assert.deepEqual((await scan()).sort(), [['art/shown-token.png', false, true], ['art/stale-token.png', false, true]]);
+  for (const slug of ['shown', 'stale']) {
+    const key = 'media/full/art/' + slug + '-token.png.webp';
+    assert.equal((await upload(f, 1, { key, data: dataUrl('image/webp', webp(950, 947)), sourceETag: 'orig-' + slug })).status, 200);
+    assert.equal(await type(slug), 'image/webp');
+  }
+  assert.deepEqual(await scan(), []);
+  // A new token retires the copy.
+  assert.equal((await upload(f, 1, { key: 'art/shown-token.png', data: dataUrl('image/png', png(950, 947)) })).status, 200);
+  await Promise.all(f.background);
+  assert.equal(await type('shown'), 'image/png');
+});
+
 test('the /c/ emblem draws the display copy; exports keep the original', async t => {
   const f = await fixture(); t.after(() => f.finish());
   f.insert('characters', 'hero', { slug: 'hero', name: 'Hero', team: 'townsfolk', ability: 'x', art: 'art/hero.png',
@@ -161,8 +193,8 @@ test('the /c/ emblem draws the display copy; exports keep the original', async t
   assert.match(imgs[0], /fetchpriority="high"/); assert.match(imgs[0], /decoding="async"/);
   assert.match(imgs[1], / data-src="[^"]*assets\/media\/full\/art\/hero-alt\.png\.webp\?v=/);
   assert.doesNotMatch(imgs[1], /fetchpriority/);
-  // The printable token has no display copy.
-  assert.match(imgs[2], / data-src="[^"]*assets\/art\/hero-token\.png\?v=/);
+  // So does the printable token.
+  assert.match(imgs[2], / data-src="[^"]*assets\/media\/full\/art\/hero-token\.png\.webp\?v=/);
   const schema = Render.buildSchema({ slug: 'hero', name: 'Hero', team: 'townsfolk', art: 'art/hero.png', v: 'x' });
   assert.ok(schema.image.every(u => /\/assets\/art\/hero\.png$/.test(u)));
   assert.equal(PageRender.displaySrc({ art: 'art/hero.png', v: 'q' }, ''), 'assets/media/full/art/hero.png.webp?v=q');
@@ -265,4 +297,101 @@ test('the backfill scan lists missing or stale display copies and enlarged banne
   assert.equal(by.none.display, true);
   assert.equal(by.old.media, true);
   assert.equal(scan.displays, 1);
+});
+
+function prose(f, table, slug, data) {
+  const parent = table === 'pages' ? { parent_type: 'script', parent_slug: 'set' } : {};
+  const row = { slug, title: data.title, owner_id: 1, data: JSON.stringify(data), status: 'published', ...parent };
+  f.db.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
+}
+const bg = 'scripts/demo-bg.png', bgCopy = 'media/full/scripts/demo-bg.png.webp';
+
+test('a page background is drawn from its WebP copy, unless its own pixels set the size', () => {
+  const url = theme => /url\("([^"]+)"\)/.exec(PageRender.themeAttrs(theme).style)[1];
+  for (const base of ['scripts/a', 'collections/a', 'pages/a', 'news/a']) {
+    assert.equal(url({ background: base + '-bg.png' }), '/assets/media/full/' + base + '-bg.png.webp');
+  }
+  for (const bgFit of ['cover', 'contain', 'stretch']) assert.equal(url({ background: bg, bgFit }), '/assets/' + bgCopy);
+  for (const bgFit of ['tile', 'center']) assert.equal(url({ background: bg, bgFit }), '/assets/' + bg);
+  // Already WebP, or a creator page's or a gallery's JPEG: as it was.
+  for (const own of ['scripts/a-bg.webp', 'avatars/u1-bg.jpg', 'starlit/page-bg.jpg']) assert.equal(url({ background: own }), '/assets/' + own);
+  // The official app's JSON keeps the original.
+  const json = String(PageRender.buildPageExport('Demo', '', '', [], { theme: { background: bg } }));
+  assert.match(json, /\/assets\/scripts\/demo-bg\.png"/);
+  assert.doesNotMatch(json, /media\/full/);
+});
+
+test('wiki page banners and news pictures are drawn from their WebP copies', () => {
+  const banner = header => /wiki-banner" src="([^"]*)"/.exec(WikiRender.renderWikiPage({ title: 'T', body: 'x', header }, { linkRoot: '../' }))[1];
+  assert.equal(banner('pages/a-header.png'), '../assets/media/full/pages/a-header.png.webp');
+  assert.equal(banner('assets/pages/a-header.jpg'), '../assets/media/full/pages/a-header.jpg.webp');
+  assert.equal(banner('pages/a.gif'), '../assets/pages/a.gif');
+  assert.equal(banner('https://x.test/assets/pages/a.png'), 'https://x.test/assets/pages/a.png');
+  const hero = image => /news-hero" src="([^"]*)"/.exec(NewsRender.renderArticle({ title: 'T', body: 'x', image }, { linkRoot: '../' }))[1];
+  assert.equal(hero('news/a.png'), '../assets/media/full/news/a.png.webp');
+  assert.equal(hero('news/a.gif'), '../assets/news/a.gif');
+  assert.equal(hero('https://x.test/a.png'), 'https://x.test/a.png');
+});
+
+test('the background copy: original until made, same permission, bound to its original', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f); const art = r2(f);
+  f.insert('scripts', 'demo', { slug: 'demo', name: 'Demo', theme: { background: bg } });
+  f.db.prepare("UPDATE scripts SET owner_id=1 WHERE slug='demo'").run();
+  art.put(bg, png(1600, 900), {}, 'bg-1');
+  assert.match(await (await f.request('/s/demo')).text(), /url\((?:"|&quot;)\/assets\/media\/full\/scripts\/demo-bg\.png\.webp/);
+  const get = () => f.request('/assets/' + bgCopy);
+  const type = async () => { const r = await get(); assert.equal(r.status, 200); assert.match(r.headers.get('Cache-Control'), /no-cache/); return r.headers.get('Content-Type'); };
+  assert.equal(await type(), 'image/png');
+  const copy = { key: bgCopy, data: dataUrl('image/webp', webp(1600, 900)), sourceETag: 'bg-1' };
+  assert.equal((await upload(f, 2, copy)).status, 403);
+  assert.equal((await upload(f, 1, { ...copy, sourceETag: 'older' })).status, 409);
+  assert.equal(await type(), 'image/png');
+  assert.equal((await upload(f, 1, copy)).status, 200);
+  assert.equal(await type(), 'image/webp');
+  // The original replaced: the copy is retired, and even one left behind is not served.
+  const left = art.objects.get(bgCopy);
+  assert.equal((await upload(f, 1, { key: bg, data: dataUrl('image/png', png(1600, 900)) })).status, 200);
+  await Promise.all(f.background);
+  assert.ok(!art.objects.has(bgCopy));
+  art.objects.set(bgCopy, left);
+  assert.equal(await type(), 'image/png');
+});
+
+test('copies of wiki page and news pictures: the page owner, and admins only', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f); const art = r2(f);
+  const denied = async (userId, key, isAdmin) => { const r = await f.hooks.uploadSlotDenied(f.env, { userId, isAdmin }, key); return r && r.status; };
+  f.insert('scripts', 'set', { slug: 'set', name: 'Set' });
+  await denied(1, 'pages/none.png');   // makes the table
+  prose(f, 'pages', 'rules', { title: 'Rules' });
+  art.put('pages/rules-header.png', png(1400, 900), { owner: '1' }, 'p-1');
+  art.put('news/big.png', png(1400, 900), { owner: '3' }, 'n-1');
+  const page = 'media/full/pages/rules-header.png.webp', news = 'media/full/news/big.png.webp';
+  assert.equal(await denied(1, page), null);
+  assert.equal(await denied(2, page), 403);
+  assert.equal(await denied(1, news), 403);
+  assert.equal(await denied(3, news, true), null);
+  for (const bad of ['media/full/pages/a.gif.webp', 'media/full/tokens/a.png.webp', 'media/full/avatars/u1-bg.jpg.webp', 'media/320/pages/a.png.webp', 'media/full/pages/../art/a.png.webp']) {
+    assert.equal(await denied(1, bad, true), 400, bad);
+  }
+});
+
+test('the backfill scan lists backgrounds, banners and news pictures with no current copy', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f); const art = r2(f);
+  f.db.prepare('UPDATE users SET is_admin=1 WHERE id=1').run();
+  f.state.sessions.set('sess:user-1', { userId: 1, username: 'user-1', isAdmin: true });
+  const scan = async () => (await (await f.request('/api/admin/thumb-missing', member(1))).json()).items;
+  await scan();
+  const add = (slug, theme) => { f.insert('scripts', slug, { slug, name: slug, theme: { background: 'scripts/' + slug + '-bg.png', ...theme } }); art.put('scripts/' + slug + '-bg.png', png(1600, 900), {}, slug); };
+  const copied = (key, sourceETag) => art.put('media/full/' + key + '.webp', webp(1600, 900), { sourceETag, w: '1600' });
+  add('none'); add('done'); add('stale'); add('tiled', { bgFit: 'tile' });
+  copied('scripts/done-bg.png', 'done'); copied('scripts/stale-bg.png', 'an-older-one');
+  prose(f, 'pages', 'rules', { title: 'Rules', header: 'pages/rules-header.png' });
+  prose(f, 'news', 'big', { title: 'Big', image: 'news/big.png' });
+  prose(f, 'news', 'moving', { title: 'Moving', image: 'news/moving.gif' });
+  const items = await scan();
+  assert.deepEqual(items.map(it => it.art).sort(), ['news/big.png', 'pages/rules-header.png', 'scripts/none-bg.png', 'scripts/stale-bg.png']);
+  // What the dashboard passes to ArtThumb: the one full-size copy, no thumbnail, no banner sizes.
+  for (const it of items) { assert.equal(it.thumb, false); assert.equal(it.display, true); assert.ok(!it.media); }
+  copied('news/big.png', ''); copied('pages/rules-header.png', ''); copied('scripts/none-bg.png', 'none'); copied('scripts/stale-bg.png', 'stale');
+  assert.deepEqual(await scan(), []);
 });

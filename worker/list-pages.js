@@ -27,7 +27,7 @@ import OFFICIAL_TAGS from '../assets/official-tags.js';
 import OfficialRoles from '../assets/official-roles.js';
 import Sao from '../assets/sao.js';
 
-CharFilters.init({ Classify, CardActions, splitCreators: Creators.splitCreators, saoCompare: Sao.saoCompare });
+CharFilters.init({ Classify, CardActions, splitCreators: Creators.splitCreators, saoSort: Sao.saoSort });
 
 export const LIST_PAGES = { '/all-characters': 'all', '/team': 'team', '/tag': 'tag' };
 // The feeds each page is drawn from. All Characters' Source chips need the
@@ -158,7 +158,7 @@ export async function serveListPage(h, env, ctx, request, url) {
     const key = 'https://ssr.internal/list/' + kind + '?q=' + encodeURIComponent(query) + '&v=' + encodeURIComponent(version) +
       '&o=' + encodeURIComponent(url.origin) + '&r=' + LIST_RENDER_V + '-' + h.renderV;
     const hit = await h.edgeCacheGet(key);
-    if (hit !== null) return h.htmlPage(hit);
+    if (hit !== null) return h.listResponse(hit, request, version);
     const [tpl, gridBody, collBody, scriptBody, officials] = await Promise.all([
       template(env, url.origin, kind),
       h.cachedFeedBody(env, ctx, 'characters', 'grid'),
@@ -178,7 +178,7 @@ export async function serveListPage(h, env, ctx, request, url) {
     }, query);
     if (!html) return null;
     if (!degraded) h.edgeCachePut(ctx, key, html, h.cacheControl, 'text/html; charset=utf-8');
-    return h.htmlPage(html);
+    return degraded ? h.htmlPage(html) : h.listResponse(html, request, version);
   } catch (e) {
     // The static page is always a correct answer; never fail the request here.
     return null;

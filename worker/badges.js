@@ -127,15 +127,17 @@ const ownersOf = async (all, slugs) => new Map((await all(
   'SELECT slug, owner_id FROM characters WHERE owner_id IS NOT NULL AND slug IN (SELECT value FROM json_each(?))', JSON.stringify([...slugs])
 )).map(r => [r.slug, r.owner_id]));
 // Somebody else's page: not theirs now, and not one they made and handed over.
-const helpedSQL = (cols, who) => `WITH edited AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log
-                      WHERE action='update' AND entity_type IN ${PAGES} AND ${who('user_id')}),
-          made AS (SELECT DISTINCT user_id, entity_type, entity_slug FROM activity_log WHERE action='create' AND ${who('user_id')})
+// The pages made are taken out as a set: joined to, they were read through again
+// for every edited page now somebody else's (2.3 million rows for 1,500 pages
+// made and handed over).
+const helpedSQL = (cols, who) => `WITH edited AS (
+       SELECT user_id, entity_type, entity_slug FROM activity_log WHERE action='update' AND entity_type IN ${PAGES} AND ${who('user_id')}
+       EXCEPT SELECT user_id, entity_type, entity_slug FROM activity_log WHERE action='create' AND ${who('user_id')})
      SELECT ${cols} FROM edited e
        LEFT JOIN characters c ON e.entity_type='character' AND c.slug=e.entity_slug
        LEFT JOIN scripts s ON e.entity_type='script' AND s.slug=e.entity_slug
        LEFT JOIN collections k ON e.entity_type='collection' AND k.slug=e.entity_slug
-       LEFT JOIN made m ON m.user_id=e.user_id AND m.entity_type=e.entity_type AND m.entity_slug=e.entity_slug
-      WHERE m.user_id IS NULL AND (c.slug IS NOT NULL OR s.slug IS NOT NULL OR k.slug IS NOT NULL)
+      WHERE (c.slug IS NOT NULL OR s.slug IS NOT NULL OR k.slug IS NOT NULL)
         AND COALESCE(c.owner_id, s.owner_id, k.owner_id, 0) <> e.user_id`;
 const PAGES = "('character','script','collection','wikipage')";
 

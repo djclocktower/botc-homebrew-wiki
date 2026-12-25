@@ -57,7 +57,7 @@
     ['classBadgeHTML', 'classifyCharacter', 'isPartial', 'isCurata'].forEach(function (k) { if (C[k]) deps[k] = C[k]; });
     if (o.splitCreators) deps.splitCreators = o.splitCreators;
     if (o.CardActions) deps.CardActions = o.CardActions;
-    if (o.saoCompare) deps.saoCompare = o.saoCompare;
+    if (o.saoSort) deps.saoSort = o.saoSort;
     return api;
   }
 
@@ -139,13 +139,26 @@
   }
   // A character's source category: a collection (Appears in matches a
   // collection) takes precedence over a script (listed in a homebrew script).
+  // The rule is inCollection()'s; here the collections are read once into two lookups, a slug or a match term to
+  // the exclude lists of the collections that have it, so asking about a
+  // character does not go through every collection.
   function makeSourceOf(collections, scripts) {
     var inScript = Object.create(null);   // keyed by slugs: no prototype
     (scripts || []).forEach(function (s) { (s.characters || []).forEach(function (sl) { inScript[norm(sl)] = true; }); });
-    var colls = (collections || []).filter(function (c) { return !c.standalone; });
+    var bySlug = new Map(), byTerm = new Map();
+    function file(map, keys, exclude) {
+      (keys || []).forEach(function (k) { if (map.has(k)) map.get(k).push(exclude); else map.set(k, [exclude]); });
+    }
+    (collections || []).forEach(function (c) {
+      if (c.standalone) return;
+      var exclude = new Set(c.exclude || []);
+      file(bySlug, c.include, exclude);
+      file(byTerm, c.match, exclude);
+    });
+    function lets(excludes, slug) { return !!excludes && excludes.some(function (x) { return !x.has(slug); }); }
     return function (c) {
       if (c.official) return 'official';
-      for (var i = 0; i < colls.length; i++) if (inCollection(c, colls[i])) return 'collection';
+      if (lets(bySlug.get(c.slug), c.slug) || lets(byTerm.get(norm(c.appearsIn)), c.slug)) return 'collection';
       if (inScript[norm(c.slug)]) return 'script';
       return null;
     };
@@ -179,7 +192,7 @@
       // The icon, and under it the Favorites / Add to Script quick actions
       // (assets/card-actions.js fills the slot).
       '<span class="card-side">' +
-      '<img loading="lazy" decoding="async" class="char-card-thumb" src="' + esc(thumb(c)) + '" alt="' + esc(c.name) + ' art" onerror="this.src=\'assets/logo/favicon.png\'">' +
+      '<img loading="lazy" decoding="async" class="char-card-thumb" src="' + esc(thumb(c)) + '" alt="' + esc(c.name) + ' art" onerror="this.onerror=null;this.src=\'assets/logo/favicon.png\'">' +
       (dep('CardActions') ? dep('CardActions').slotHTML(c) : '') + '</span>' +
       '<div class="char-card-info">' +
       '<div class="char-card-name">' + m(c.name) +
@@ -201,7 +214,7 @@
     if (!sorts.some(function (s) { return s[0] === 'ability'; })) sorts.push(['ability', 'Ability length']);
     if (opts.pageOrder) sorts.unshift(['page', 'Page order']);
     // Steven Approved Order, wherever sao.js is loaded (or handed to init()).
-    if (dep('saoCompare') && !sorts.some(function (s) { return s[0] === 'sao'; })) sorts.push(['sao', 'SAO']);
+    if (dep('saoSort') && !sorts.some(function (s) { return s[0] === 'sao'; })) sorts.push(['sao', 'SAO']);
     var legacyDefault = LEGACY_SORT[opts.defaultSort];
     var sort = legacyDefault ? legacyDefault[0] : (opts.defaultSort || sorts[0][0]);
     return {
@@ -445,7 +458,7 @@
       // Ties (and every blank ability) fall back to the name, A–Z.
       return flip * (String(a.ability || '').length - String(b.ability || '').length) || cmpName(a, b);
     });
-    else if (st.sort === 'sao' && dep('saoCompare')) out.sort(function (a, b) { return flip * dep('saoCompare')(a, b); });
+    else if (st.sort === 'sao' && dep('saoSort')) out = dep('saoSort')(out, flip);
     else if (st.sort === 'page' || st.sort === 'relevance') { if (st.sort === 'page' && flip < 0) out.reverse(); }
     else if (st.sort === 'recent') {
       // The feed is oldest first. Without a position function every step

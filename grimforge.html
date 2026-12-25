@@ -974,7 +974,8 @@
     /* ── Character name: wiki + official-roster check ──────── */
 
     var nameResult = $('gf-name-result');
-    var wikiChars = null;                 // characters.json, fetched on demand
+    var wikiChars = null;                 // the grid feed, fetched on demand
+    var charsLoad = null, charsAt = 0;
 
     // Credit marks (∇, ♊︎) live in the stored names — strip them for
     // comparison only. See CLAUDE.md: don't "fix" the names themselves.
@@ -1010,13 +1011,25 @@
         (c.status === 'draft' ? ' <span style="opacity:.7">(draft)</span>' : '');
     }
 
+    /* The same address Similar Characters loads, so the browser usually has it
+       and only asks whether it changed. Asked again after a minute, so a name
+       published since is found. Admins get drafts too, and so does "cannot
+       tell who this is": the Worker gives drafts to nobody but an admin. */
     function loadWikiChars() {
-      if (wikiChars) return Promise.resolve(wikiChars);
-      // ?drafts=1 only returns drafts to a logged-in admin; everyone else
-      // silently gets the published-only feed, which is the point.
-      return fetch('characters.json?drafts=1&_=' + Date.now(), { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (list) { wikiChars = list || []; return wikiChars; });
+      if (charsLoad && Date.now() - charsAt < 60000) return charsLoad;
+      charsAt = Infinity;                 // still loading: never start a second
+      var load = charsLoad = BotcData.me().catch(function () { return null; }).then(function (m) {
+        return fetch('characters.json?fields=grid' + (!m || m.isAdmin ? '&drafts=1' : ''), { credentials: 'same-origin' });
+      }).then(function (r) {
+        if (!r.ok) throw new Error('characters.json answered ' + r.status);
+        return r.json();
+      }).then(function (list) {
+        if (!Array.isArray(list)) throw new Error('Invalid feed');
+        charsAt = Date.now();
+        return (wikiChars = list);
+      });
+      load.catch(function () { charsLoad = null; });   // the next press tries again
+      return load;
     }
 
     function showNameResult(cls, html) {
@@ -1067,6 +1080,8 @@
     }
 
     $('gf-name-check').addEventListener('click', checkName);
+    // Loaded while the name is being typed, so the answer is there on the press.
+    nameBox.addEventListener('focus', function () { loadWikiChars().catch(function () {}); });
     nameBox.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); checkName(); }
     });
@@ -1272,8 +1287,7 @@
 
        ?drafts=1 only adds drafts for a logged-in admin; everybody else
        silently gets the published-only feed, which is what keeps the site from
-       admitting that unpublished pages exist. Same call the name checker
-       makes. */
+       admitting that unpublished pages exist. */
     function loadScanSets() {
       if (scanSets) return Promise.resolve(scanSets);
       return Promise.all([

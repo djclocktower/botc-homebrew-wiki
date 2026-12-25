@@ -14,13 +14,26 @@
   var ADJ_KEY = 'botc_token_adj_v1';
   var PAPER_KEY = 'botc_token_paper';
 
-  /* ---- engine (Web Worker) — start it IMMEDIATELY, before anything else ---- */
+  /* ---- engine (Web Worker): after the character list, never before it ----
+     On a first visit its ~13 MB shared the line with the list, which then took
+     half a minute to appear on slow 4G. It starts as soon as the list has
+     arrived or failed (see the init at the end), at once when this browser
+     already keeps the engine, and after ENGINE_WAIT whatever happened. */
+  var ENGINE_WAIT = 15000;
+  var ENGINE_KEPT = ROOT + 'assets/pyodide/pyodide.asm.wasm';   // token-worker.js keeps it in Cache Storage
   var worker = new Worker('assets/token-worker.js');
-  worker.postMessage({
-    type: 'init',
-    index: ROOT + 'assets/pyodide/',
-    tokBase: ROOT + 'assets/tokens/'
-  });
+  var engineStarted = false;
+  function startEngine() {
+    if (engineStarted) return;
+    engineStarted = true;
+    worker.postMessage({
+      type: 'init',
+      index: ROOT + 'assets/pyodide/',
+      tokBase: ROOT + 'assets/tokens/'
+    });
+  }
+  setTimeout(startEngine, ENGINE_WAIT);
+  if (window.caches) caches.match(ENGINE_KEPT).then(function (hit) { if (hit) startEngine(); }).catch(function () {});
 
   var pyReady = false, engineErr = null;
   /* The engine is ~17 MB on first use. A step that makes no progress for two
@@ -371,9 +384,9 @@
 
   function needOk(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 
-  /* ---- data load (in parallel with the engine boot above) ---- */
+  /* ---- data load (the engine waits for it) ---- */
   function loadData() {
-    var wiki = fetch('characters.json?fields=card').then(needOk).then(function (list) {
+    var wiki = window.BotcData.json('characters.json?fields=card').then(function (list) {
       allChars = list.filter(function (c) { return c && c.slug && c.ability; });
       allChars.forEach(function (c) { charBySlug[c.slug] = c; });
     });
@@ -1117,6 +1130,10 @@
           body: JSON.stringify({ key: key, data: 'data:image/png;base64,' + pngB64 })
         }).then(function (r) { return r.json(); }).then(function (up) {
           if (!up || up.error) throw new Error((up && up.error) || 'The upload failed.');
+          // The smaller copy the character's page draws. Never waited for.
+          BotcData.script('art-thumb.js').then(function () {
+            ArtThumb.upload(key, 'data:image/png;base64,' + pngB64, up.etag, { thumb: false });
+          }).catch(function () {});
           // Point the row at the slot just written. Everything else on the
           // page goes back unchanged, its published/draft status included —
           // saving a token must never publish a draft.
@@ -1232,24 +1249,24 @@
   }
 
   var edPrevTimer = null, edPrevSeq = 0;
-  function scheduleEditorPreview() { if (!editorSlug) return; clearTimeout(edPrevTimer); edPrevTimer = setTimeout(doEditorPreview, 260); }
+  function scheduleEditorPreview() { if (!editorSlug) return; clearTimeout(edPrevTimer); edPrevTimer = setTimeout(liveEditor, sliderWait(liveEditor, 260)); }
   function doEditorPreview() {
     checkStale();
     if (!editorSlug) return;
     var box = $('tte-preview');
     if (!pyReady) { box.innerHTML = '<span class="ph">Preview will appear once loading finishes…</span>'; return; }
     var sl = editorSlug, mySeq = ++edPrevSeq;
-    var o = {}; Object.keys(opts).forEach(function (k) { o[k] = opts[k]; });
+    var o = quickOpts();
     o.preview_scale = 0.55;
     // The editor edits the GENERATED token; previewing a saved one here
     // would make every slider a no-op.
     o.ignore_premade = true;
     return callWorker('preview', { payload: payloadFor(sl), opts: o, art: artList([sl]) })
       .then(function (res) {
-        if (mySeq !== edPrevSeq || editorSlug !== sl) return;
-        if (res.error) { box.innerHTML = '<span class="ph">No art for this character</span>'; }
-        else { box.innerHTML = '<img alt="token preview" src="data:image/png;base64,' + res.png + '">'; }
-        if (editorGizmo) editorGizmo.sync();
+        function current() { return mySeq === edPrevSeq && editorSlug === sl; }
+        if (!current()) return;
+        if (res.error) { box.innerHTML = '<span class="ph">No art for this character</span>'; if (editorGizmo) editorGizmo.sync(); return; }
+        return showToken(box, res.bytes, current, editorGizmo);
       })
       .catch(function (e) { if (mySeq === edPrevSeq) box.innerHTML = '<span class="ph">Could not show a preview.</span>'; console.error(e); });
   }
@@ -1396,19 +1413,29 @@
 
   // Live render while dragging: keep at most one render in flight plus one pending,
   // so we update as fast as the worker sustains without ever backing up a queue.
-  function coalesced(run) {
-    var busy = false, pend = false;
+  // Another character does not wait for the last one (its icon may still be downloading).
+  function coalesced(run, slug) {
+    var job = null;
     function tick() {
-      if (busy) { pend = true; return; }
-      busy = true;
-      (run() || Promise.resolve()).then(function () {
-        busy = false; if (pend) { pend = false; tick(); }
+      var sl = slug();
+      if (job && job.slug === sl) { job.again = true; return; }
+      var mine = job = { slug: sl, again: false }, t = performance.now();
+      new Promise(function (res) { res(run()); }).catch(function (e) { console.error(e); }).then(function () {
+        if (job !== mine) return;
+        job = null; tick.ms = performance.now() - t;
+        if (mine.again) tick();
       });
     }
+    tick.ms = Infinity;             // how long the last one took
     return tick;
   }
-  var liveMain = coalesced(doPreview);
-  var liveEditor = coalesced(doEditorPreview);
+  /* How long a slider waits before the token is drawn. Where a token is drawn
+     quickly it does not wait, and the token follows the slider; where it is
+     slow, drawing every step on the way would only hold up the last one. */
+  var LIVE_MS = 150;
+  function sliderWait(live, slow) { return live.ms < LIVE_MS ? 0 : slow; }
+  var liveMain = coalesced(doPreview, function () { return renderSlugs()[0]; });
+  var liveEditor = coalesced(doEditorPreview, function () { return editorSlug; });
 
   function globalCtx() {
     return {
@@ -2044,21 +2071,41 @@
   }
 
   /* ---- preview (debounced, rendered in the worker) ---- */
+  /* A preview is looked at and thrown away, so it is sent uncompressed
+     (opts.quick). What is kept, saving a token to a page and the sheets,
+     never asks for this and gets a proper PNG. */
+  function quickOpts() { return Object.assign({}, opts, { quick: true }); }
+  /* Puts a finished preview in its box once the browser has it decoded, so
+     the token on screen stays until the next can take its place. */
+  function showToken(box, bytes, current, gizmo) {
+    var img = new Image();
+    img.alt = 'token preview';
+    img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    function put() {
+      if (!current()) { URL.revokeObjectURL(img.src); return; }
+      if (box.tokenURL) URL.revokeObjectURL(box.tokenURL);
+      box.tokenURL = img.src;
+      box.replaceChildren(img);
+      if (gizmo) gizmo.sync();
+    }
+    return img.decode ? img.decode().then(put, put) : put();
+  }
   var previewTimer = null, previewSeq = 0;
-  function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(doPreview, 280); }
+  // Behind an open token editor the main preview waits, so the editor's own goes first.
+  function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(liveMain, editorSlug ? 280 : sliderWait(liveMain, 280)); }
   function doPreview() {
     checkStale();
     var box = $('preview');
     var slugs = renderSlugs();
-    if (!slugs.length) { box.innerHTML = '<span class="ph">Add a character to preview a token</span>'; if (mainGizmo) mainGizmo.sync(); return; }
+    if (!slugs.length) { previewSeq++; box.innerHTML = '<span class="ph">Add a character to preview a token</span>'; if (mainGizmo) mainGizmo.sync(); return; }
     if (!pyReady) { box.innerHTML = '<span class="ph">Preview will appear once loading finishes…</span>'; return; }
     var sl = slugs[0], mySeq = ++previewSeq;
-    return callWorker('preview', { payload: payloadFor(sl), opts: opts, art: artList([sl]) })
+    return callWorker('preview', { payload: payloadFor(sl), opts: quickOpts(), art: artList([sl]) })
       .then(function (res) {
-        if (mySeq !== previewSeq) return; // a newer preview superseded this one
-        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charOf(sl).name) + '</span>'; }
-        else { box.innerHTML = '<img alt="token preview" src="data:image/png;base64,' + res.png + '">'; }
-        if (mainGizmo) mainGizmo.sync();
+        function current() { return mySeq === previewSeq; } // else a newer preview superseded this one
+        if (!current()) return;
+        if (res.error) { box.innerHTML = '<span class="ph">No art for ' + esc(charOf(sl).name) + '</span>'; if (mainGizmo) mainGizmo.sync(); return; }
+        return showToken(box, res.bytes, current, mainGizmo);
       })
       .catch(function (e) { if (mySeq === previewSeq) box.innerHTML = '<span class="ph">Could not show a preview.</span>'; console.error(e); });
   }
@@ -2179,9 +2226,11 @@
     });
   }
 
-  /* ---- init (character data loads in parallel with the engine boot) ---- */
+  /* ---- init ---- */
   showLoad('Loading…');
-  Promise.all([loadData(), window.BotcData.toolSession()]).then(function (loaded) {
+  var dataLoad = loadData();
+  dataLoad.then(startEngine, startEngine);
+  Promise.all([dataLoad, window.BotcData.toolSession()]).then(function (loaded) {
     var session = loaded[1];
     SET_KEY = session.key(SET_KEY);
     EXT_KEY = session.key(EXT_KEY);

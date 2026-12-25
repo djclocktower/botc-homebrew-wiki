@@ -881,9 +881,11 @@
     var paintedIn = null;
     window.addEventListener('pageshow', function (e) {
       if (!e.persisted) return;
-      if (paintedIn !== null && window.BotcData.loginHint() === paintedIn) return;
-      window.BotcData.forgetMe();
-      window.botcMePromise = window.BotcData.me();
+      // Unchanged: the unread count is still looked at again, from the
+      // answer kept for a minute, as a page loaded afresh would.
+      var same = paintedIn !== null && window.BotcData.loginHint() === paintedIn;
+      if (same && !paintedIn) return;
+      window.botcMePromise = window.BotcData.me(same ? { again: true } : { fresh: true });
       window.botcMePromise.then(paintAccount).catch(function () {});
     });
 
@@ -1412,16 +1414,17 @@ window.placeEditButton();
    after load — the character/collection/script editors — can call
    window.autosizeTextareas() to re-fit once the values are in. */
 (function () {
-  function fit(ta) {
-    if (!ta || ta.tagName !== 'TEXTAREA' || ta.classList.contains('no-autosize')) return;
-    ta.style.overflowY = 'hidden';
-    BotcData.fitHeight(ta, function () { return ta.scrollHeight + 2; });
+  function fit(list) {
+    list = Array.prototype.filter.call(list, function (ta) {
+      return ta && ta.tagName === 'TEXTAREA' && !ta.classList.contains('no-autosize');
+    });
+    if (!list.length) return;
+    list.forEach(function (ta) { ta.style.overflowY = 'hidden'; });
+    BotcData.fitAll(list, function (ta) { return ta.scrollHeight + 2; });
   }
-  function fitAll() {
-    Array.prototype.forEach.call(document.querySelectorAll('textarea'), fit);
-  }
+  function fitAll() { fit(document.querySelectorAll('textarea')); }
   window.autosizeTextareas = fitAll;
-  document.addEventListener('input', function (e) { fit(e.target); });
+  document.addEventListener('input', function (e) { fit([e.target]); });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', fitAll);
   } else {

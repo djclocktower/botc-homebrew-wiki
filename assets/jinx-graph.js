@@ -9,10 +9,10 @@
 
    Hand-rolled SVG on purpose. The repo vendors everything and has no
    bundler, and a graph library would be the first CDN dependency on the
-   site; at ~250 nodes and ~350 edges a small spring layout is a few hundred
-   lines and stays inside the house style.
+   site; a small spring layout is a few hundred lines and stays inside the
+   house style.
 
-   Two things worth knowing before changing the layout:
+   Four things worth knowing before changing the layout:
 
    1. Positions are seeded from a hash of the node id, not from Math.random,
       so the map has the same shape every visit. People navigate it by
@@ -22,6 +22,15 @@
       a live animation. A permanently running rAF loop on a page people
       leave open is a battery cost for no benefit, and dragging re-heats
       only the neighbourhood being dragged.
+   3. The simulation never runs in one go on the page. At 1,000 nodes it is
+      over a second of solid work on a desktop and several on a phone, and it
+      used to freeze the page for all of it. It runs in a worker (or, where
+      there is none, on the page a few milliseconds at a time), and the
+      finished positions are kept in localStorage until a node, a line or the
+      code changes. The api works from the start: what is asked for before the
+      map is drawn (a character, a filter, link mode) is there when it is.
+   4. An icon is fetched when its node comes near the visible part, not all
+      thousand at once.
 
    mountJinxGraph({mount, data, onSelect, onPair, onLinkStep}) -> api:
      focus(id), filter(fn), fit(), fitAll(), resetLayout(), hasMoved(),
@@ -57,52 +66,18 @@
     return h >>> 0;
   }
 
-  function mountJinxGraph(opts) {
-    opts = opts || {};
-    var mount = typeof opts.mount === 'string' ? document.getElementById(opts.mount) : opts.mount;
-    if (!mount) return null;
-    var data = opts.data || { nodes: [], edges: [] };
-    if (!data.nodes.length) return null;
+  /* The spring layout. in: {seeds: [hash], r: [radius], links: [a, b, a, b…]}
+     by node index. Returns run(until), which works until performance.now()
+     passes `until` and answers null, or the positions [x, y, x, y…] once done.
 
-    // ---- model -------------------------------------------------------
-    var nodes = data.nodes.map(function (n) {
-      var h = hash(n.id);
-      // Spread the seed over a disc rather than a square: a square start
-      // leaves visible corners in the finished layout.
-      var ang = (h % 3600) / 3600 * Math.PI * 2;
-      var rad = 60 + ((h >> 12) % 1000) / 1000 * 340;
-      return {
-        d: n, id: n.id,
-        x: Math.cos(ang) * rad, y: Math.sin(ang) * rad,
-        vx: 0, vy: 0, deg: 0, on: true
-      };
-    });
-    var byId = {};
-    nodes.forEach(function (n) { byId[n.id] = n; });
+     SELF-CONTAINED: a worker runs this function's own source text, so the page
+     and the worker are always the same version and it is no extra request. It
+     may use nothing from outside itself.
 
-    var links = [];
-    (data.edges || []).forEach(function (e) {
-      var a = byId[e.a], b = byId[e.b];
-      if (!a || !b || a === b) return;
-      a.deg++; b.deg++;
-      links.push({ a: a, b: b, e: e, on: true });
-    });
-    /* Official-to-official jinxes. They are laid out with everything else so
-       the shape does not jump when they are switched on, but they start
-       hidden: they are base-game rules, not what this wiki made. */
-    var baseLinks = [];
-    (data.baseEdges || []).forEach(function (e) {
-      var a = byId[e.a], b = byId[e.b];
-      if (!a || !b || a === b) return;
-      baseLinks.push({ a: a, b: b, e: e, on: true, base: true });
-    });
-
-    // A node's pull grows with how connected it is, but slowly: the busiest
-    // character has an order of magnitude more jinxes than the median and
-    // would otherwise sit in a hole with everything else on the rim.
-    nodes.forEach(function (n) { n.r = 11 + Math.sqrt(n.deg) * 3.4; });
-
-    // ---- layout ------------------------------------------------------
+     The answer is the map people remember, to the last bit: the order of every
+     addition matters, and migration/tests/jinx-graph.test.mjs compares it with
+     the plain two-loops-over-every-pair version. */
+  function layoutEngine(input) {
     /* Repulsion is an inverse-square term, so two nodes that happen to seed
        almost on top of each other produce an enormous first-tick force and
        fling the whole map apart, and gravity never gets it back.
@@ -113,95 +88,242 @@
     var LINK_REST = 175;         // slack in a jinx line, on top of both radii
     var NODE_GAP = 52;           // clear parchment between two icons
 
-    function simulate(ticks) {
-      var i, j, k, n, m, dx, dy, d2, len, force, ux, uy;
-      for (k = 0; k < ticks; k++) {
-        // Cooling: big moves early, fine adjustment late.
-        var a = Math.max(1 - k / ticks, 0.03);
+    var N = input.seeds.length, L = input.links.length;
+    /* Every pair, every tick, is the whole cost of this, and the map grows
+       with the wiki. Trade ticks for size past 150 nodes: a bigger map needs
+       fewer of them anyway, because there is more room to spread into. */
+    var ticks = N > 150
+      ? Math.max(180, Math.round(560 * Math.pow(150 / N, 1.5)))
+      : 560;
+    var X = new Float64Array(N), Y = new Float64Array(N);
+    var VX = new Float64Array(N), VY = new Float64Array(N);
+    var R = Float64Array.from(input.r), LINKS = Int32Array.from(input.links);
+    var maxR = 0;
+    for (var s = 0; s < N; s++) {
+      // Spread the seed over a disc rather than a square: a square start
+      // leaves visible corners in the finished layout.
+      var h = input.seeds[s];
+      var ang = (h % 3600) / 3600 * Math.PI * 2;
+      var rad = 60 + ((h >> 12) % 1000) / 1000 * 340;
+      X[s] = Math.cos(ang) * rad;
+      Y[s] = Math.sin(ang) * rad;
+      if (R[s] > maxR) maxR = R[s];
+    }
 
-        // repulsion, every pair (n is small enough to afford it)
-        for (i = 0; i < nodes.length; i++) {
-          n = nodes[i];
-          for (j = i + 1; j < nodes.length; j++) {
-            m = nodes[j];
-            dx = m.x - n.x; dy = m.y - n.y;
-            d2 = dx * dx + dy * dy;
-            if (d2 > REPEL_RANGE2) continue;
-            if (d2 < 1) {
-              // Exactly coincident: push apart along a fixed axis so the
-              // pair separates instead of dividing by zero.
-              dx = ((i * 7 + j) % 13) - 6; dy = ((i * 5 + j) % 11) - 5;
-              d2 = dx * dx + dy * dy || 1;
-            }
-            len = Math.sqrt(d2);
-            force = REPEL / d2;
-            if (force > REPEL_CAP) force = REPEL_CAP;
-            ux = dx / len; uy = dy / len;
-            n.vx -= ux * force; n.vy -= uy * force;
-            m.vx += ux * force; m.vy += uy * force;
-          }
+    // Repulsion between node i and every later one.
+    function repel(i) {
+      var px = X, py = Y, wx = VX, wy = VY, n = N;
+      var x = px[i], y = py[i], vx = wx[i], vy = wy[i];
+      for (var j = i + 1; j < n; j++) {
+        var dx = px[j] - x, dy = py[j] - y;
+        var d2 = dx * dx + dy * dy;
+        if (d2 > REPEL_RANGE2) continue;
+        if (d2 < 1) {
+          // Exactly coincident: push apart along a fixed axis so the
+          // pair separates instead of dividing by zero.
+          dx = ((i * 7 + j) % 13) - 6; dy = ((i * 5 + j) % 11) - 5;
+          d2 = dx * dx + dy * dy || 1;
         }
+        var len = Math.sqrt(d2);
+        var force = REPEL / d2;
+        if (force > REPEL_CAP) force = REPEL_CAP;
+        var fx = dx / len * force, fy = dy / len * force;
+        vx -= fx; vy -= fy;
+        wx[j] += fx; wy[j] += fy;
+      }
+      wx[i] = vx; wy[i] = vy;
+    }
 
-        // springs
-        for (i = 0; i < links.length; i++) {
-          var l = links[i];
-          dx = l.b.x - l.a.x; dy = l.b.y - l.a.y;
-          len = Math.sqrt(dx * dx + dy * dy) || 0.01;
-          var rest = LINK_REST + l.a.r + l.b.r;
-          force = (len - rest) * 0.09;
-          if (force > 12) force = 12;
-          var sx = (dx / len) * force, sy = (dy / len) * force;
-          l.a.vx += sx; l.a.vy += sy;
-          l.b.vx -= sx; l.b.vy -= sy;
-        }
-
-        // gravity towards the middle, and integrate
-        for (i = 0; i < nodes.length; i++) {
-          n = nodes[i];
-          if (n.fixed) { n.vx = 0; n.vy = 0; continue; }
-          n.vx -= n.x * 0.022;
-          n.vy -= n.y * 0.022;
-          n.x += n.vx * a;
-          n.y += n.vy * a;
-          n.vx *= 0.72;
-          n.vy *= 0.72;
-        }
-
-        // Hard separation, so icons do not sit on top of one another. The
-        // spring/repulsion balance alone leaves the densest clusters
-        // overlapping, and an unreadable pile is worse than a wider map.
-        for (i = 0; i < nodes.length; i++) {
-          n = nodes[i];
-          for (j = i + 1; j < nodes.length; j++) {
-            m = nodes[j];
-            var want = n.r + m.r + NODE_GAP;
-            dx = m.x - n.x; dy = m.y - n.y;
-            d2 = dx * dx + dy * dy;
-            if (d2 >= want * want || d2 === 0) continue;
-            len = Math.sqrt(d2) || 0.01;
-            var push = (want - len) / 2;
-            ux = dx / len; uy = dy / len;
-            if (!n.fixed) { n.x -= ux * push; n.y -= uy * push; }
-            if (!m.fixed) { m.x += ux * push; m.y += uy * push; }
-          }
-        }
+    // Springs along the jinx lines, then gravity towards the middle.
+    function move(cool) {
+      var i;
+      for (i = 0; i < L; i += 2) {
+        var a = LINKS[i], b = LINKS[i + 1];
+        var dx = X[b] - X[a], dy = Y[b] - Y[a];
+        var len = Math.sqrt(dx * dx + dy * dy) || 0.01;
+        var rest = LINK_REST + R[a] + R[b];
+        var force = (len - rest) * 0.09;
+        if (force > 12) force = 12;
+        var sx = (dx / len) * force, sy = (dy / len) * force;
+        VX[a] += sx; VY[a] += sy;
+        VX[b] -= sx; VY[b] -= sy;
+      }
+      for (i = 0; i < N; i++) {
+        VX[i] -= X[i] * 0.022;
+        VY[i] -= Y[i] * 0.022;
+        X[i] += VX[i] * cool;
+        Y[i] += VY[i] * cool;
+        VX[i] *= 0.72;
+        VY[i] *= 0.72;
       }
     }
-    /* The two O(n^2) passes per tick are the whole cost of this, and the map
-       grows with the wiki. 560 ticks is comfortable at ~150 nodes and locks a
-       phone's main thread for seconds at several hundred, with nothing on
-       screen until it finishes. Trade ticks for size past that: a bigger map
-       needs fewer of them anyway, because there is more room to spread into. */
-    simulate(nodes.length > 150
-      ? Math.max(180, Math.round(560 * Math.pow(150 / nodes.length, 1.5)))
-      : 560);
-    // Where the simulation left each node. Dragging is meant to be a way to
-    // untangle a corner and then put it back, so the computed layout is kept
-    // and "Reset layout" restores it.
-    nodes.forEach(function (n) { n.homeX = n.x; n.homeY = n.y; });
+
+    /* Hard separation, so icons do not sit on top of one another. The
+       spring/repulsion balance alone leaves the densest clusters overlapping,
+       and an unreadable pile is worse than a wider map. */
+    function separate(i) {
+      var px = X, py = Y, pr = R, n = N, reach = R[i] + NODE_GAP;
+      var x = px[i], y = py[i];
+      var far = (reach + maxR) * (reach + maxR) + 1;   // too far for any pair: the quick way out
+      for (var j = i + 1; j < n; j++) {
+        var dx = px[j] - x, dy = py[j] - y;
+        var d2 = dx * dx + dy * dy;
+        if (d2 >= far) continue;
+        var want = pr[i] + pr[j] + NODE_GAP;
+        if (d2 >= want * want || d2 === 0) continue;
+        var len = Math.sqrt(d2) || 0.01;
+        var push = (want - len) / 2;
+        var ux = dx / len, uy = dy / len;
+        x -= ux * push; y -= uy * push;
+        px[j] += ux * push; py[j] += uy * push;
+      }
+      px[i] = x; py[i] = y;
+    }
+
+    var tick = 0, apart = false, row = 0;
+    return function run(until) {
+      while (tick < ticks) {
+        for (; row < N; row++) {
+          if (performance.now() > until) return null;
+          if (apart) separate(row); else repel(row);
+        }
+        row = 0;
+        if (apart) tick++;
+        // Cooling: big moves early, fine adjustment late.
+        else move(Math.max(1 - tick / ticks, 0.03));
+        apart = !apart;
+      }
+      var out = new Float64Array(N * 2);
+      for (var i = 0; i < N; i++) { out[i * 2] = X[i]; out[i * 2 + 1] = Y[i]; }
+      return out;
+    };
+  }
+
+  /* The last finished layout, kept in this browser against a hash of what it
+     was worked out from (and of the code). One entry, replaced each time. */
+  var KEPT = 'botc_jinx_layout', KEPT_MAX = 4000;
+  function keptLayout(sig, count) {
+    try {
+      var kept = JSON.parse(localStorage.getItem(KEPT));
+      if (kept && kept.sig === sig && kept.pos.length === count * 2 && kept.pos.every(Number.isFinite)) return kept.pos;
+    } catch (e) { /* nothing kept, or storage is off */ }
+    return null;
+  }
+
+  /* Hands `done` the positions for `input`, never in this same task. Returns
+     a function that calls it off. */
+  function findLayout(input, done) {
+    var count = input.seeds.length, worker = null, timer = 0, over = false, onPage = false;
+    var text = JSON.stringify(input) + layoutEngine;
+    var sig = hash(text) + '.' + hash('jinx' + text);
+
+    function stop() {
+      over = true;
+      clearTimeout(timer);
+      if (worker) worker.terminate();
+    }
+    function finish(pos, isNew) {
+      if (over) return;
+      stop();
+      done(pos);
+      if (!isNew || count > KEPT_MAX) return;
+      try { localStorage.setItem(KEPT, JSON.stringify({ sig: sig, pos: Array.from(pos) })); }
+      catch (e) { /* full, or storage is off: worked out again next time */ }
+    }
+    // No worker: the same work on the page, 8ms at a time.
+    function here() {
+      if (over || onPage) return;
+      onPage = true;
+      if (worker) worker.terminate();
+      clearTimeout(timer);
+      var run = layoutEngine(input);
+      timer = setTimeout(function slice() {
+        var pos = run(performance.now() + 8);
+        if (pos) finish(pos, true);
+        else timer = setTimeout(slice, 0);
+      }, 0);
+    }
+
+    var kept = keptLayout(sig, count);
+    if (kept) {
+      // After the next paint, so the rest of the page is not held up.
+      requestAnimationFrame(function () { timer = setTimeout(function () { finish(kept); }, 0); });
+      return stop;
+    }
+    try {
+      var url = URL.createObjectURL(new Blob([
+        'onmessage=function(e){postMessage(0);var p=(' + layoutEngine + ')(e.data)(Infinity);postMessage(p,[p.buffer])}'
+      ], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = function (e) {
+        clearTimeout(timer);
+        // It has started. A minute is for one the phone has quietly ended.
+        if (!e.data) { timer = setTimeout(here, 60000); return; }
+        if (e.data.length === count * 2) finish(e.data, true); else here();
+      };
+      worker.onerror = function (e) { e.preventDefault(); here(); };
+      worker.postMessage(input);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+      timer = setTimeout(here, 5000);   // blocked without saying so
+    } catch (e) { here(); }
+    return stop;
+  }
+
+  function mountJinxGraph(opts) {
+    opts = opts || {};
+    var mount = typeof opts.mount === 'string' ? document.getElementById(opts.mount) : opts.mount;
+    if (!mount) return null;
+    var data = opts.data || { nodes: [], edges: [] };
+    if (!data.nodes.length) return null;
+
+    // ---- model -------------------------------------------------------
+    var nodes = data.nodes.map(function (n) {
+      // x, y: where it is; homeX, homeY: where the simulation left it.
+      return { d: n, id: n.id, x: 0, y: 0, homeX: 0, homeY: 0, deg: 0, on: true, links: [] };
+    });
+    var byId = {};
+    nodes.forEach(function (n) { byId[n.id] = n; });
+
+    var links = [];
+    (data.edges || []).forEach(function (e) {
+      var a = byId[e.a], b = byId[e.b];
+      if (!a || !b || a === b) return;
+      a.deg++; b.deg++;
+      var l = { a: a, b: b, e: e, on: true };
+      a.links.push(l); b.links.push(l);
+      links.push(l);
+    });
+    /* Official-to-official jinxes. They are laid out with everything else so
+       the shape does not jump when they are switched on, but they start
+       hidden: they are base-game rules, not what this wiki made. */
+    var baseLinks = [];
+    (data.baseEdges || []).forEach(function (e) {
+      var a = byId[e.a], b = byId[e.b];
+      if (!a || !b || a === b) return;
+      var l = { a: a, b: b, e: e, on: true, base: true };
+      a.links.push(l); b.links.push(l);
+      baseLinks.push(l);
+    });
+
+    // A node's pull grows with how connected it is, but slowly: the busiest
+    // character has an order of magnitude more jinxes than the median and
+    // would otherwise sit in a hole with everything else on the rim.
+    nodes.forEach(function (n) { n.r = 11 + Math.sqrt(n.deg) * 3.4; });
+
+    // ---- layout ------------------------------------------------------
+    nodes.forEach(function (n, i) { n.i = i; });
+    var stopLayout = findLayout({
+      seeds: nodes.map(function (n) { return hash(n.id); }),
+      r: nodes.map(function (n) { return n.r; }),
+      links: links.reduce(function (out, l) { out.push(l.a.i, l.b.i); return out; }, [])
+    }, draw);
 
     // ---- svg ---------------------------------------------------------
+    /* The map is made while its positions are being worked out, a few
+       milliseconds at a time, in an <svg> nobody can see yet: a thousand
+       characters and three thousand lines in one go is a freeze of its own. */
     var svg = el('svg', { class: 'jg-svg', xmlns: SVG_NS });
+    svg.style.opacity = 0;
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label',
       'Relationship map of ' + nodes.length + ' characters connected by ' + links.length + ' jinxes');
@@ -212,33 +334,35 @@
     root.appendChild(gNodes);
     svg.appendChild(root);
 
-    // Clip every icon to its circle once, rather than per node.
+    // Clips every icon to the circle inside its box: one clip for them all.
     var defs = el('defs', {});
+    var clip = el('clipPath', { id: 'jgclip', clipPathUnits: 'objectBoundingBox' });
+    clip.appendChild(el('circle', { cx: 0.5, cy: 0.5, r: 0.5 }));
+    defs.appendChild(clip);
     svg.insertBefore(defs, root);
+    mount.appendChild(svg);
 
-    links.concat(baseLinks).forEach(function (l) {
+    // Shown until the positions are in.
+    var wait = document.createElement('p');
+    wait.className = 'jg-wait';
+    wait.textContent = 'Loading the map…';
+    mount.appendChild(wait);
+
+    function makeLine(l) {
       l.el = el('line', {
         class: 'jg-edge' + (l.base ? ' jg-base' : ''),
         stroke: l.base ? BASE_COLOR : (l.e.align === 'evil' ? EDGE_EVIL : EDGE_GOOD)
       });
       if (l.base) l.el.setAttribute('hidden', 'hidden');
       gEdges.appendChild(l.el);
-    });
+    }
 
-    nodes.forEach(function (n, ni) {
+    function makeNode(n) {
       var g = el('g', { class: 'jg-node' + (n.d.official ? ' jg-official' : '') });
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
       g.setAttribute('aria-label', n.d.name + (n.d.official ? ' (official)' : '') +
         ', ' + n.deg + ' jinx' + (n.deg === 1 ? '' : 'es'));
-
-      // Numbered, not derived from the id: two slugs that differ only in their
-      // punctuation ('pit-hag', 'pithag') would otherwise share one clip path,
-      // and the browser keeps the first, cropping one icon to the wrong circle.
-      var clipId = 'jgclip-' + ni;
-      var clip = el('clipPath', { id: clipId });
-      clip.appendChild(el('circle', { r: n.r }));
-      defs.appendChild(clip);
 
       var ring = el('circle', {
         class: 'jg-ring', r: n.r,
@@ -249,38 +373,111 @@
       if (n.d.icon) {
         var img = el('image', {
           x: -n.r, y: -n.r, width: n.r * 2, height: n.r * 2,
-          'clip-path': 'url(#' + clipId + ')',
+          'clip-path': 'url(#jgclip)',
           preserveAspectRatio: 'xMidYMid slice'
         });
-        img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', n.d.icon);
-        img.setAttribute('href', n.d.icon);
+        // No address yet: loadIcons() gives it one.
         // A missing icon leaves the coloured ring, which still reads as a node.
         img.addEventListener('error', function () { img.remove(); });
         g.appendChild(img);
+        n.img = img;
       }
+      g.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n); }
+      });
+      g.addEventListener('focus', function () {
+        if (!pointerFocus) showTipFor(n);
+      });
+      g.addEventListener('blur', hideTip);
       n.el = g;
       n.ring = ring;
       gNodes.appendChild(g);
-    });
+    }
 
-    mount.appendChild(svg);
+    // each(item) over a list, a few milliseconds a turn, then done().
+    var turn = 0;
+    function inTurns(list, each, done) {
+      var i = 0;
+      (function go() {
+        var until = performance.now() + 20;
+        while (i < list.length && performance.now() < until) each(list[i++]);
+        if (i < list.length) turn = setTimeout(go, 0); else done();
+      })();
+    }
 
-    function place() {
-      links.concat(baseLinks).forEach(function (l) {
-        l.el.setAttribute('x1', l.a.x); l.el.setAttribute('y1', l.a.y);
-        l.el.setAttribute('x2', l.b.x); l.el.setAttribute('y2', l.b.y);
+    var positions = null, made = false, drawn = false;
+    turn = setTimeout(function () {
+      inTurns(links.concat(baseLinks), makeLine, function () {
+        inTurns(nodes, makeNode, function () { made = true; draw(); });
       });
+    }, 0);
+
+    // Once with the elements made, once with the positions found.
+    function draw(pos) {
+      if (pos) positions = pos;
+      if (!made || !positions) return;
       nodes.forEach(function (n) {
-        n.el.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+        n.x = positions[n.i * 2]; n.y = positions[n.i * 2 + 1];
+        // Where the simulation left it. Dragging is meant to be a way to
+        // untangle a corner and then put it back, so the computed layout is
+        // kept and "Reset layout" restores it.
+        n.homeX = n.x; n.homeY = n.y;
+      });
+      inTurns(nodes, placeNode, function () {
+        drawn = true;
+        wait.remove();
+        svg.style.opacity = '';
+        fit(fitOpts);
+        if (centred) centreOn(centred);
+        setBaseLayer(showBase);
       });
     }
-    place();
+
+    // Put a node, and its end of each line, where it is.
+    function placeNode(n) {
+      n.links.forEach(function (l) {
+        var end = l.a === n ? 1 : 2;
+        l.el.setAttribute('x' + end, n.x); l.el.setAttribute('y' + end, n.y);
+      });
+      n.el.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+    }
+    function place(list) {
+      if (!drawn) return;
+      list.forEach(placeNode);
+      queueIcons();
+    }
+
+    /* Fetch the icons in view and a little around it, each once. Asked for
+       whenever the camera or a node moves; a few a frame, as starting a
+       picture is slow work on a phone. */
+    var iconsQueued = false;
+    function queueIcons() {
+      if (iconsQueued) return;
+      iconsQueued = true;
+      requestAnimationFrame(loadIcons);
+    }
+    function loadIcons() {
+      iconsQueued = false;
+      if (!drawn) return;
+      var s = size(), pad = 120, until = performance.now() + 8;
+      var x0 = (-pad - view.x) / view.k, x1 = (s.w + pad - view.x) / view.k;
+      var y0 = (-pad - view.y) / view.k, y1 = (s.h + pad - view.y) / view.k;
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!n.img || n.x + n.r < x0 || n.x - n.r > x1 || n.y + n.r < y0 || n.y - n.r > y1) continue;
+        if (performance.now() > until) { queueIcons(); return; }
+        n.img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', n.d.icon);
+        n.img.setAttribute('href', n.d.icon);
+        n.img = null;
+      }
+    }
 
     // ---- viewport: pan + zoom ----------------------------------------
     var view = { x: 0, y: 0, k: 1 };
     function applyView() {
       root.setAttribute('transform',
         'translate(' + view.x + ',' + view.y + ') scale(' + view.k + ')');
+      queueIcons();
     }
     function size() {
       var r = svg.getBoundingClientRect();
@@ -305,9 +502,11 @@
        away a view somebody panned or zoomed to — that one only keeps its
        centre in the middle of the new box. */
     var viewTouched = false, fitOpts = null;
+    var centred = null;   // the character asked for, until the map is drawn
     function fit(o) {
       viewTouched = false;
       fitOpts = o || null;
+      if (!drawn) { centred = null; return; }
       var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       nodes.forEach(function (n) {
         minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
@@ -453,8 +652,7 @@
         dragNode.x = w.x; dragNode.y = w.y;
         // Re-settle just the neighbourhood, so dragging one character does
         // not rearrange the entire map under the reader's finger.
-        settleAround(dragNode);
-        place();
+        place(settleAround(dragNode).concat(dragNode));
       } else if (panFrom) {
         view.x = panFrom.vx + (ev.clientX - panFrom.x);
         view.y = panFrom.vy + (ev.clientY - panFrom.y);
@@ -500,6 +698,7 @@
         m.x -= (dx / dist) * f;
         m.y -= (dy / dist) * f;
       });
+      return near;
     }
 
     // ---- selection ----------------------------------------------------
@@ -543,7 +742,7 @@
     var showBase = false;
     function setBaseLayer(on) {
       showBase = !!on;
-      baseLinks.forEach(function (l) {
+      if (drawn) baseLinks.forEach(function (l) {
         if (showBase) l.el.removeAttribute('hidden');
         else l.el.setAttribute('hidden', 'hidden');
       });
@@ -575,21 +774,12 @@
       }
     }
 
-    nodes.forEach(function (n) {
-      n.el.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n); }
-      });
-      n.el.addEventListener('focus', function () {
-        if (!pointerFocus) showTipFor(n);
-      });
-      n.el.addEventListener('blur', hideTip);
-    });
-
     /* One repaint for selection AND filtering: a node is dimmed when it is
        filtered out, or when something else is selected and it is not a
        neighbour of it. Doing both in one place is what keeps the two from
        fighting over the same class. */
     function paint() {
+      if (!drawn) return;
       var near = null;
       if (selected) {
         near = {};
@@ -673,15 +863,18 @@
     }
 
     // ---- public api ---------------------------------------------------
-    function focus(id) {
-      var n = byId[id];
-      if (!n) return false;
+    function centreOn(n) {
       var s = size();
       view.k = Math.max(view.k, 1.1);
       view.x = s.w / 2 - n.x * view.k;
       view.y = s.h / 2 - n.y * view.k;
       viewTouched = true;
       applyView();
+    }
+    function focus(id) {
+      var n = byId[id];
+      if (!n) return false;
+      if (drawn) centreOn(n); else centred = n;
       select(n);
       return true;
     }
@@ -700,6 +893,7 @@
       var lastSize = null;
       ro = new ResizeObserver(function () {
         var s = size();
+        if (!drawn) { lastSize = s; return; }   // draw() fits it to the box as it is then
         if (!lastSize) { lastSize = s; if (!viewTouched) fit(fitOpts); return; }
         var dw = s.w - lastSize.w, dh = s.h - lastSize.h;
         // Only a real change of size: observers also fire for a sub-pixel
@@ -712,7 +906,6 @@
       });
       ro.observe(mount);
     }
-    fit();
 
     return {
       focus: focus,
@@ -726,9 +919,9 @@
         var moved = 0;
         nodes.forEach(function (n) {
           if (n.x !== n.homeX || n.y !== n.homeY) moved++;
-          n.x = n.homeX; n.y = n.homeY; n.vx = 0; n.vy = 0; n.fixed = false;
+          n.x = n.homeX; n.y = n.homeY; n.fixed = false;
         });
-        place();
+        place(nodes);
         return moved;
       },
       hasMoved: function () {
@@ -745,6 +938,9 @@
       nodeCount: nodes.length,
       edgeCount: links.length,
       destroy: function () {
+        stopLayout();
+        clearTimeout(turn);
+        wait.remove();
         document.removeEventListener('keydown', onKeyNav, true);
         if (ro) ro.disconnect();
         if (svg.parentNode) svg.parentNode.removeChild(svg);
@@ -754,4 +950,6 @@
   }
 
   if (typeof window !== 'undefined') window.mountJinxGraph = mountJinxGraph;
+  // For migration/tests/jinx-graph.test.mjs.
+  if (typeof module !== 'undefined' && module.exports) module.exports = { layoutEngine: layoutEngine, findLayout: findLayout, mountJinxGraph: mountJinxGraph };
 })();

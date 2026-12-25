@@ -49,7 +49,13 @@ Key dynamic behavior:
   top-bar search; homepage summaries now use `/api/home`), `?fields=card` (the
   tools: Script Builder, editors, Token Tool, importers — everything
   `buildSchema()` needs to export a script) and the bare URL (the whole
-  almanac, for `/api/seed` and a few admin tools). See "Caching" for which
+  almanac, for `/api/seed` and a few admin tools). A page that opens ONE
+  script asks `?fields=card&script={slug or custom address}` (`scriptCards()`):
+  the card feed's own rows for that roster, a few KB, read by primary key and
+  not kept. A draft or unknown script is the same 404. **The page loads the
+  whole feed whenever the answer leaves out anybody on the roster**
+  (`resolveScript()` in grimoire.js, `rosterReady()` in publish-script.html,
+  where nothing is filled in, rearranged or saved until it has). See "Caching" for which
   page uses which and why. A page that only COUNTS characters gets a small
   answer instead of a feed: `/api/tag-counts` (/tags), `/api/collection-tiles`
   (/all-collections) and `/api/did-you-mean` (the 404 page) — see "Caching".
@@ -227,6 +233,8 @@ Key dynamic behavior:
 
 ```
 worker/worker.js       The Worker: data endpoints, auth, SSR, uploads, backup cron
+worker/feed-patch.js   The character feed as a change from an older copy. See
+                       "Caching".
 worker/argon2.js       Argon2id, the password hash: the one door to the vendored
                        WebAssembly in worker/vendor/argon2/ (see its README,
                        and "Account security").
@@ -427,7 +435,16 @@ assets/
                        small spring layout, no library and no CDN. Positions are
                        seeded from a hash of the node id so the map looks the
                        same every visit, and the simulation runs a fixed number
-                       of ticks and STOPS rather than animating forever. Read the
+                       of ticks and STOPS rather than animating forever. It
+                       runs in a worker made from layoutEngine()'s own source
+                       text (so that function may use nothing from outside
+                       itself), or on the page 8 ms at a time where there is
+                       no worker, and the last result is kept in localStorage
+                       (`botc_jinx_layout`) against a hash of the characters,
+                       the lines and the code. The map must stay the same to
+                       the last bit: migration/tests/jinx-graph.test.mjs
+                       compares it with the plain version. Icons are fetched
+                       as they come near the visible part. Read the
                        header before touching the physics: REPEL_CAP, the
                        DRAG_SLOP threshold and MIN_ICON_PX all exist because of
                        specific bugs. NODE_GAP/LINK_REST set how far apart the
@@ -572,7 +589,7 @@ assets/
                        times = off (`partial`/`curata`/`official` 1/-1/0).
                        Sort also offers **SAO** wherever sao.js is loaded
                        (all-characters, /search; the Worker hands
-                       saoCompare to init()).
+                       saoSort to init()).
                        **Common Terms** is a search box like Creator's:
                        COMMON_TERMS (the SAO sheet's openings) in the
                        drop-down, anything typed can be picked too.
@@ -705,6 +722,8 @@ assets/
                        TRUTH. hasIcon/hasAlmanac/isPartial/classifyPage, the
                        badge builder, and the Curata weighting used by
                        Featured, /random and the homepage strips. Browser+Worker.
+  feed-changes.js      The character feed on a return visit: only what
+                       changed. Five pages load it. See "Caching".
   attach.js            Images on a message — BOTH halves, so a comment and a
                        modmail reply cannot show one differently:
                        mountAttach() is the picker (uploads on pick, not on
@@ -1139,6 +1158,15 @@ assets/
   art/, collections/, scripts/  Committed images (new uploads go to R2)
   fonts/, pyodide/, tokens/     Fonts (Dumbledor2, Trade Gothic, OptimusPrinceps,
                        LHF Unlovable); Token Tool engine (Pyodide) + assets
+                       pyodide/compiled-{hash}/ is Python, numpy and Pillow
+                       with every file precompiled, nothing left out. It is
+                       what loads; the untouched archives beside it are its
+                       source and the fallback when it will not start. Made by
+                       `node migration/make-token-engine.mjs`, never edited: a
+                       change of Pyodide, numpy or Pillow means running it
+                       again (a test checks). The folder is cached for a year,
+                       hence the hash, which the script writes into
+                       token-worker.js.
 index.html             Homepage (collections grid, scripts, browse cards, sidebar).
                        SERVER-RENDERED at `/`: it is the TEMPLATE the Worker
                        fills (worker/home-page.js), region by region, between
@@ -1228,6 +1256,12 @@ jinxes.html            /jinxes: every jinx on the wiki, as a grouped list and an
                        cannot disagree. Creators can add a jinx to a character
                        they own (POST /api/jinx). Linked from tools.html and the
                        homepage browse cards; in the sitemap's staticPages.
+                       The list is 20,000 elements: twenty characters are drawn
+                       at once and the rest in turns, and only those near the
+                       screen are laid out (content-visibility). Heights off
+                       the screen are guesses, so scrolling to a place in it
+                       goes through aim(), Back keeps the character rather
+                       than the pixels, and the page has no smooth scrolling.
 articles.html          /articles — every published STANDALONE ARTICLE (a wiki
                        page with no script or collection; see "Standalone
                        articles"), newest first, with a filter box, a sort,
@@ -1287,7 +1321,7 @@ grimforge.html         Grimoire Forge (/grimforge) — ability syntax checker.
                        asked). Both layers must keep identical font/padding/
                        wrapping metrics or the marks drift off the text. A name
                        field with a Check Name button looks the name up in
-                       characters.json against the picked type (same-type
+                       the grid feed (one minute old at most) against the picked type (same-type
                        clash first, other types listed after) and against the
                        official roster (red warning — reusing an official name
                        is a mistake), and
@@ -1372,6 +1406,21 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        into localStorage botc_token_style_v1 and clears the
                        layers it absorbed, so nothing counts twice; every
                        reset steps back to the style, Reset Style to stock.
+                       The engine (~13 MB) starts once the character list has
+                       arrived or failed, 15 seconds in at the latest, and at
+                       once when this browser already keeps it (startEngine():
+                       side by side, a slow line gave the list a small share).
+                       **Previews are quick, what is kept is not**: only the two
+                       previews send `opts.quick`, which answers with an
+                       uncompressed PNG; a saved token and the sheets get a
+                       proper one, drawn from nothing. A preview keeps the
+                       last name, ability, background and icon (`_kept` in
+                       web_render.py): each notes the inputs it read and is
+                       used again only while they are the same, and any error
+                       draws the whole token from nothing.
+                       A slider draws at once where the last drawing took
+                       under 150 ms, and waits 280 ms where it took longer;
+                       one is drawn at a time and only the newest waits.
                        Its two character lists draw the 192px thumbnails
                        (thumbSrc() in token-tool.js); the tokens themselves
                        render from the originals (artAbs).
@@ -1578,8 +1627,9 @@ the first query, and an `ALTER` on a column that exists fails every time. A
 snapshot that cannot be read falls back to the old idempotent statements.
 **Hot read paths do not call `ensure*()` at all** (the SSR pages, `/api/boot`,
 `listWikiPages`, the character feed build): a missing table there reads as
-"nothing written yet" (a 404, an empty list), and the url_slug column is added
-and the read retried only when a query says it is missing (`isMissingSchema()`).
+"nothing written yet" (a 404, an empty list), and the url_slug column and
+`getSession()`'s session columns are added and the read retried only when a
+query says it is missing (`isMissingSchema()`).
 Tables are still created on the first write that needs them. When adding an
 ensure: list its tables, columns and indexes in its `schemaHas()` line, or it
 will keep issuing its CREATEs.
@@ -2823,7 +2873,8 @@ Things worth knowing before touching any of it:
   `artRowStamp()` / `touchArtRow()` likewise try the exact identity first.
 - **The emblem draws each version's DISPLAY copy** (`display`, a WebP of
   the same picture — see "Caching", part 3), never `src`; `src` and `url`
-  keep the PNG. The printable token has no display copy and draws its PNG.
+  keep the PNG. The printable token has a display copy too: its PNG is
+  1.4 MB, drawn 286px wide. The Token Tool prints the PNG.
   An explicit picture handed to `renderCharacter()` (the editors' preview of
   a file just picked) replaces both; the `/c/` route passes the art's own
   address, which keeps the display copy.
@@ -3428,6 +3479,13 @@ character (or a script's `jinxEdits`) may carry; the owner asked for the old
   carrying `contentVersion()`. `logActivity()` bumps that on every content
   write, so it self-invalidates. No table, no migration, no rebuild tooling.
   `buildJinxIndex()` is pure and can be tested without a database.
+  **A `/c/` page asks `jinxIndexFor()`, not `jinxIndex()`**: the index is
+  2.7 MB to parse and five pages in six use nothing in it. A page with no
+  jinx, no `related` character and not on the short list of jinx targets
+  (`jinx-targets.json`, stored beside the index under the same key) gets
+  `NO_JINXES`. No list, or one that cannot be read, means the whole index. A
+  new thing on the page that looks up a wiki character (`wikiChar()` in
+  render.js) has to be added to that test.
 - **`POST /api/jinx`** adds, edits or removes one jinx. You need to own (or
   admin) **one** of the two characters; it is stored on the side you own and
   the other page gets it by mirroring. The other side must exist: an official
@@ -3779,6 +3837,14 @@ a third host is one row of that map.
   the save), then the set page. A 429 stops the run; rows already done are
   skipped on the next press, and a set page made in this sitting is updated,
   not made again.
+- **Art three at a time, saves one at a time** (`LANES` in the page; `settle()`
+  and `writeAll()` in importer.js). Identities are asked for together and handed
+  out in file order, so each comes out as one at a time would give. Saves never
+  overlap: two racing for one address can leave a page with none, and Recently
+  Added follows the order they land in. An error from the wiki, a lost request
+  or an answer over `SLOW_MS` drops the rest of the run to one at a time.
+  Nothing new is asked after a 429, and an icon already uploaded is not sent
+  again on the next press (`r.placed`).
 - **Art** is read through a canvas and standardized (`art-normalize.js`,
   icons only) before `/api/upload`. When the host will not allow that and the
   image is on Bloodstar, `/api/bloodstar-art` copies it server-side and the
@@ -4163,6 +4229,9 @@ How the three pieces fit:
    one key across deploys) and takes subfolders, not the sealed vendor ones.
    On a page that arrives with cards in it, it skips what people wrote
    (`SiteText.skip`, plus the rest of each card).
+   Files are asked for a few at a time (`quiet`, live mode's rescan: three,
+   at low priority, a stale list only after the page has loaded) but read strictly in list order, so arrival order never
+   changes the list; `no-cache` still asks the server about every file.
 2. **Only the changes are stored.** `POST /api/admin/site-text` writes one row
    per rewritten string into `site_text` (`scope`, `original`, `replacement`).
    Saving a replacement equal to the original — or Undo — deletes the row and
@@ -4354,6 +4423,11 @@ uploaded — except for the one opt-in save described below.
   supersample 1 immediately, then a crisp pass at 2 after 220 ms idle. Export
   always renders one-shot at full quality. Do not "simplify" that into a
   single render — a full pipeline run is ~750 ms.
+  The renderer keeps one set of stages for each of the two sizes (they used
+  to evict each other), plus the finished icon before it is turned: `rotate`
+  and `flipH` start from that and are drawn crisp at once. `clear()` or new
+  artwork lets go of the old stages. An ungraded texture field is shared
+  with its raw one, so never draw on either.
 - **"Smart remove" runs in a Web Worker** (`bg-worker.js`) and must stay there. The
   segmentation is one uninterruptible burst of CPU: on the main thread it
   froze the whole tab — no scrolling, no clicking, and the progress bar could
@@ -4661,7 +4735,7 @@ The rules that break things when forgotten:
   in the fallback and wraps wrong. Do not swap in the repo's similar fonts.
 - Changed art gets a new filename: `art/*` is cached for a year.
 - Off-site images go through the resizing proxy, or the canvas is tainted;
-  every capture passes `includeQueryParams: true`.
+  every capture takes its options from `captureOpts()`.
 - iPhones refuse a canvas over about 16.7 million pixels with a blank image,
   so the print scale is capped there.
 - A colour is recoloured per pixel in HSL, never with `hue-rotate`.
@@ -4707,7 +4781,7 @@ the rules and `markHTML()`, the one way a mark is drawn (a CSS tooltip,
   computed on save and refreshed by the nightly cron (`refreshMarkNames()`),
   and at once when a page is saved crediting its owner under a name the mark
   does not list yet (`markNamesAfterSave()`, from `logActivity()`: one PK read
-  for an owner with no mark) or an admin links/unlinks a creator name.
+  for an owner with no mark; a page save does not wait for it) or an admin links/unlinks a creator name.
   Cached on the content version; every mark change bumps it (scope `all`), so
   the SSR pages that draw marks roll with it. `setMarkRegistry()` installs it
   before an SSR render; a failed read falls back to the legacy table and marks
@@ -5928,15 +6002,52 @@ equals `art/{slug}.png` ~12.5 KB (7%) but needs every card renderer to
 rebuild it through one shared helper. `page` is the address and cannot be
 derived in the browser. None was worth a second rule in every consumer yet.
 
-Feeds send `private, max-age=0, must-revalidate` plus a version/format ETag.
-`private` prevents Cloudflare from replacing the Worker's ETag with its own.
-Matching ETags return 304 without rebuilding. Internal version-keyed copies
-remain in `caches.default` for a week, with parsed/in-flight reuse in each
-isolate. Overlapping misses share one build in an isolate; separate isolates
+Feeds send `private, max-age=0, must-revalidate` plus an ETag naming the
+version, a hash of the body and the format. `private` prevents Cloudflare from
+replacing the Worker's ETag with its own. A matching version returns 304
+without rebuilding. A newer version whose body has the same hash (a draft was
+saved, or a collection's synopsis) returns 304 too, off the hash kept on the
+stored copy's header (`feedHash()`), never by loading the body. Internal
+version-keyed copies remain in `caches.default` for a week, with
+parsed/in-flight reuse in each isolate. Overlapping misses share one build in an isolate; separate isolates
 can still build concurrently. `FEED_FORMAT_V` must move if a later deployment
 changes an existing feed's serialized shape or semantics (4: script and
 collection rows carry their PK `slug` when the blob has none, and a row whose
 JSON cannot be parsed is skipped and logged instead of failing every feed).
+
+**A return visit can download only the changed character rows**
+(`assets/feed-changes.js`, `worker/feed-patch.js`). **Off until an admin
+switches it on**: Dashboard -> Maintenance -> Smaller downloads
+(`settings.feed_changes`, read with the content version, so every page follows
+within seconds). The browser keeps its last grid and card feed in Cache Storage
+and asks for `characters.json?fields=grid&since={etag}`; the Worker answers
+with the changed rows and where every other row stands in the old copy.
+
+- **Chromium browsers only.** Safari (every browser on an iPhone) and Firefox
+  get exactly today's requests and answers. Two lines decide it and are changed
+  together: `SUPPORTED` in feed-changes.js (`navigator.userAgentData`) and
+  `feedChangesFor()` in worker.js (`Sec-CH-UA`), which refuses the rest even if
+  they ask.
+- **Only five pages load the script**: `/script`, `/tokens`, `/grimoire`,
+  `/publish-script`, `/search`. The four tools go together because a script
+  moves between them and they read one feed. Everywhere else, and whenever it
+  answers null, the plain request is made; its URL, ETag and 304 are the same.
+  Do not add an editor or an importer that writes from the list.
+- **Nothing kept or rebuilt is used unless its SHA-256 matches the hash in the
+  ETag.** Any failure drops the copy. A slow R2 (2.5 s) or a Cache Storage that
+  never answers (10 s) ends in the whole feed too.
+- **Rows are compared as text, never by `updated_at`**: a collection's Curata
+  or "Appears in" changes rows nobody saved.
+- Each body leaves its marks in R2 (`feed-marks/`, a hash and two lengths per
+  row, 65 KB, pruned after 14 days) under its own hash, written only while this
+  is on. Two sets of marks and the new body make the patch. Comparing two whole
+  card bodies cost ~130 ms and ~30 MB more.
+- **The feed itself is untouched** (`JSON.stringify(rows)`): the patch names byte
+  ranges of the old copy.
+- `search.html` preloads the grid from an inline `data-feed-preload` script, only
+  while `localStorage botc_feed:grid` is empty (always, outside Chromium).
+  `script.html` keeps its plain preload, so the builder's grid is always whole
+  and only its card feed comes as changes.
 
 `settings.cache_versions` stores per-type dependency counters beside the
 legacy `content_version`. One SQL statement updates both. Character feeds
@@ -6006,6 +6117,18 @@ count is per request (`timedEnv()` wraps `env.DB` for those routes), and the
 header is added to the response only, never to a copy stored in
 `caches.default`. In Workers, time advances only across I/O, so `dur` is
 wall time spent waiting, not CPU.
+
+**A save asks for things together as well** (`save-trips.test.mjs` counts the
+waits). The write gate reads the session, the account's flags and the wiki lock
+at once; `saveReads()` reads the row and its protection while the limiter
+counts; uploads, comments and favorites do the same. An early read is never an
+answer: each is awaited where its check always stood, so the same refusal comes
+first and nothing is written before every check has passed. The writes stay one
+after another: old version, page, address, content version, log. Only pruning
+old versions and `markNamesAfterSave()` are not waited for (`ctx`), and both
+already failed in silence. Do not move a check's read further from the write
+it guards, and do not batch the revision with the page: a failed history must
+not undo a save.
 
 **Not adopted: D1 read replication (`env.DB.withSession()`).** With
 replication off it does nothing; with it on, a replica can lag the primary.
@@ -6107,7 +6230,7 @@ version but the printable token) and the homepage's Featured card — loads
 `art/` stays exactly as it was and stays what everything that LEAVES reads**
 — `buildSchema()`, the official script tool, the Token Tool, `og:image`.
 It is a `media/` variant like the banner sizes (`mediaParts()` in worker.js,
-slot `full`, art/ only, no `-token`, no GIF): same permission as the art, the
+slot `full`, art/ only, `-token` included, no GIF): same permission as the art, the
 original's ETag on it, served only while that matches, deleted with the
 thumbnail when the art is rewritten (`dropThumbFor`). The editors only hand
 art-thumb.js the picture, so it reads the ETag with **`HEAD
@@ -6126,6 +6249,15 @@ variant whose recorded source ETag still matches. Replacing an original
 retires all three sizes; an absent/stale variant falls back to the original
 with revalidation and **no immutable edge copy**, so backfill takes effect on
 the next visit. Remote images and GIFs keep their existing source behavior.
+
+**A page's own large pictures have the same `full` copy** (`PAGE_FULL_MAX`,
+1920 wide, so none is smaller than the 1600px the editors store): the page
+background of a script, collection, wiki page or article, a wiki page's banner
+and a news picture, PNG or JPEG only. `themeAttrs()` draws it for the cover,
+contain and stretch fits; tile and actual size go by the file's own pixels and
+keep the original. `WikiRender.copySrc()` is the banner's. No copy yet: the
+original, revalidated. The JSON export and link previews keep the original.
+Creator page and gallery backgrounds are already JPEG/WebP and have none.
 
 **A copy is never enlarged, and a srcset only claims true widths.** Each
 slot holds the source at min(slot, source width); the Worker refuses an
@@ -6203,6 +6335,15 @@ shown from a prefetch sends one beacon to `POST /api/view {type, slug}` —
 no login, same bot filter and daily counter, published pages only,
 rate-limited per connection, always 204.
 
+**Back to a list.** Chrome keeps no `no-store` page of a signed-in reader, so
+Back to `/all-characters`, `/team` and `/tag` loaded them again. To Chromium
+browsers those three are now `private, no-cache` with `Vary: *`
+(`listResponse()`), so Back shows them from memory; `backToList()` in data.js
+reloads one if the login, a heart or the content version has changed. They
+qualify because they carry no owner or admin controls: **do not add any**, and
+anything personal added to them has to repaint on `pageshow` or be in
+`changes()`. Every other server-drawn page stays `no-store`.
+
 **The login hint.** The session cookie is HttpOnly, so every page used to ask
 `/api/me` — logged-out first visits included, and twice on `/c/` and
 `/collection/`. `withLoginHint()` (default export) adds a JS-readable
@@ -6226,7 +6367,8 @@ architecture notes) are cached the same way but by `worker/list-pages.js`
 itself: one cookie-free copy per normalised query (team id, lower-cased
 tag), keyed on the character + collection (+ script, for All Characters'
 Source chips) versions and `SSR_RENDER_V`; built from the published grid
-feed only, no view counting, `no-store` to the browser. The server copy
+feed only, no view counting, `no-store` to the browser (Chromium: see "Back
+to a list"). The server copy
 drops the feed `<link rel=preload>`s: the cards are already there, so the
 1 MB feed waits for idle instead of competing with the first screen.
 
@@ -6248,8 +6390,8 @@ only paint for the current query while the search is still open; failed
 character-feed requests can retry on the next interaction.
 
 **Official icons are drawn from `assets/icons-sm/`** (see the repo map):
-script rosters, the night order, script and `/c/` jinx boxes, related cards
-and the `/jinxes` map. They used to load the 400px CDN file from
+script rosters, the night order, script and `/c/` jinx boxes, related cards,
+the jinx picker and the `/jinxes` map. They used to load the 400px CDN file from
 release.botc.app (another origin, cached ten minutes) to draw ~42 px.
 `/jinxes` nodes also take the versioned 192px thumbnail for a wiki
 character (they took the full art, unversioned: ~65 MB for one visit);
@@ -6573,6 +6715,11 @@ keeps `content-visibility: auto`.
    through `shareRead(map, key, start)`, which drops a dead one and reads
    again. Node has no such rule, so the tests cannot catch it by accident:
    `shared-reads.test.mjs` checks the source for it.
+17b. **`app.fetch` is three functions, so a new isolate compiles only what it
+   needs.** V8 compiles a function whole on its first call, so routes readers
+   hit first (pages, feeds, `/api/boot`) go above `return moreRoutes()`, and
+   writes go in `postRoutes()`. Do not wrap either in `(async () => {...})()`:
+   that form is compiled at once. `cold-start.test.mjs` counts it.
 18. **The Token Tool bolds setup text** — anything in `[square brackets]`,
    as the official tokens do — in `render_ability()` (gen.py). There is no
    Trade Gothic Bold in the toolkit, so it is a stroke in the text colour; the
@@ -6583,6 +6730,13 @@ keeps `content-visibility: auto`.
    Trade Gothic lacks: Open Sans first (Cyrillic, Greek, Vietnamese), then the
    browser's fonts. Joined and right-to-left scripts are drawn but always
    warned about.
+   **Finished tokens are kept between presses of Generate** (`_token()` in
+   web_render.py), so a change of paper, layout or copies draws none again.
+   The key is the whole payload, the art file's bytes, the margin and the
+   printed size, and `_toolkit_state()` hashes every value in every `.py`
+   there at each press: any difference throws all of them away. A new value
+   needs nothing. One that changes as tokens are drawn (a cache of its own)
+   goes in `_NOT_STATE`, or the kept tokens are never used.
    Two more in `deco.py`: **one leaf per reminder up to 12.** The official
    art stops at six; `assets/tokens/leaf_gen/leaf-top7..12.png` continue its
    arc round the rim (`migration/make-leaf-tops.py` generates them from the

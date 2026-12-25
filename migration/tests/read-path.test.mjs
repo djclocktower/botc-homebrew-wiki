@@ -168,3 +168,59 @@ test('a database without the url_slug column gets it on the first character read
   assert.ok(f.db.prepare("SELECT 1 FROM sqlite_master WHERE name='idx_characters_url_slug'").get());
   await f.finish();
 });
+
+// ---- the session read: users.session_gen / password_gen ----
+const AUTH_COLS = 'ALTER TABLE users ADD COLUMN session_gen INTEGER NOT NULL DEFAULT 0;' +
+  'ALTER TABLE users ADD COLUMN password_gen INTEGER NOT NULL DEFAULT 0;';
+const authCols = f => f.db.prepare('PRAGMA table_info(users)').all().map(c => c.name).filter(n => /_gen$/.test(n)).sort();
+async function signedIn(built, gen = 0) {
+  const f = await fixture();
+  if (built) f.db.exec(AUTH_COLS);
+  const id = Number(f.db.prepare("INSERT INTO users(username,email,password_hash) VALUES('ana','ana@example.com','x')").run().lastInsertRowid);
+  f.state.sessions.set('sess:tok', { userId: id, isAdmin: false, gen });
+  f.me = async () => (await f.request('/api/me', { headers: { Cookie: 'botc_session=tok' } })).json();
+  return f;
+}
+
+test('a signed-in read in a new isolate goes straight to the account row and never writes the schema', async () => {
+  const f = await signedIn(true);
+  const log = timed(f);
+  assert.equal((await f.me()).username, 'ana');
+  assert.deepEqual(log.filter(c => schemaWrite(c)).map(c => c.sql), []);
+  assert.match(log.sort((a, b) => a.t0 - b.t0)[0].sql, /SELECT is_admin, session_gen FROM users/);
+  // Still the revocation check: an older session is over.
+  f.db.exec('UPDATE users SET session_gen = 1');
+  assert.equal((await f.me()).loggedIn, false);
+  await f.finish();
+});
+
+test('a database without the session columns gets both on the first signed-in read, and the check works at once', async () => {
+  const f = await signedIn(false);
+  const [a, b] = await Promise.all([f.me(), f.me()]);
+  assert.equal(a.username, 'ana');
+  assert.equal(b.username, 'ana');
+  assert.deepEqual(authCols(f), ['password_gen', 'session_gen']);
+  await f.finish();
+
+  // A session on another number is refused by that same first read.
+  const g = await signedIn(false, 3);
+  assert.equal((await g.me()).loggedIn, false);
+  await g.finish();
+});
+
+test('the session columns are still added when the schema cannot be read, and a login writes no schema when they are there', async () => {
+  const f = await signedIn(false);
+  f.state.intercept = ({ sql, value }) => { if (/sqlite_master/.test(sql)) throw new Error('D1 is down'); return value; };
+  assert.equal((await f.me()).username, 'ana');
+  assert.deepEqual(authCols(f), ['password_gen', 'session_gen']);
+  await f.finish();
+
+  const g = await signedIn(true);
+  g.env.SESSIONS.put = async (k, v) => { g.state.sessions.set(k, JSON.parse(v)); };
+  g.db.prepare('UPDATE users SET password_hash=?').run(await g.hooks.hashPassword(g.env, 'a long enough one'));
+  const res = await g.request('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'ana', password: 'a long enough one' }) });
+  assert.equal(res.status, 200, await res.text());
+  assert.deepEqual(g.calls.filter(c => /ALTER TABLE users ADD COLUMN (session|password)_gen/.test(c.sql)), []);
+  await g.finish();
+});

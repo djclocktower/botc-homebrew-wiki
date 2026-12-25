@@ -231,7 +231,9 @@
     BotcData.fitHeight(ta, function () { return Math.max(ta.scrollHeight, 44); });
   }
   function growAll(scope) {
-    Array.prototype.forEach.call((scope || document).querySelectorAll('textarea'), grow);
+    var list = (scope || document).querySelectorAll('textarea');
+    Array.prototype.forEach.call(list, function (ta) { ta.style.overflowY = 'hidden'; });
+    BotcData.fitAll(list, function (ta) { return Math.max(ta.scrollHeight, 44); });
   }
   window.growAllTextareas = growAll;
 
