@@ -14,13 +14,26 @@
   var ADJ_KEY = 'botc_token_adj_v1';
   var PAPER_KEY = 'botc_token_paper';
 
-  /* ---- engine (Web Worker) — start it IMMEDIATELY, before anything else ---- */
+  /* ---- engine (Web Worker): after the character list, never before it ----
+     On a first visit its ~13 MB shared the line with the list, which then took
+     half a minute to appear on slow 4G. It starts as soon as the list has
+     arrived or failed (see the init at the end), at once when this browser
+     already keeps the engine, and after ENGINE_WAIT whatever happened. */
+  var ENGINE_WAIT = 15000;
+  var ENGINE_KEPT = ROOT + 'assets/pyodide/pyodide.asm.wasm';   // token-worker.js keeps it in Cache Storage
   var worker = new Worker('assets/token-worker.js');
-  worker.postMessage({
-    type: 'init',
-    index: ROOT + 'assets/pyodide/',
-    tokBase: ROOT + 'assets/tokens/'
-  });
+  var engineStarted = false;
+  function startEngine() {
+    if (engineStarted) return;
+    engineStarted = true;
+    worker.postMessage({
+      type: 'init',
+      index: ROOT + 'assets/pyodide/',
+      tokBase: ROOT + 'assets/tokens/'
+    });
+  }
+  setTimeout(startEngine, ENGINE_WAIT);
+  if (window.caches) caches.match(ENGINE_KEPT).then(function (hit) { if (hit) startEngine(); }).catch(function () {});
 
   var pyReady = false, engineErr = null;
   /* The engine is ~17 MB on first use. A step that makes no progress for two
@@ -371,7 +384,7 @@
 
   function needOk(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 
-  /* ---- data load (in parallel with the engine boot above) ---- */
+  /* ---- data load (the engine waits for it) ---- */
   function loadData() {
     var wiki = fetch('characters.json?fields=card').then(needOk).then(function (list) {
       allChars = list.filter(function (c) { return c && c.slug && c.ability; });
@@ -2179,9 +2192,11 @@
     });
   }
 
-  /* ---- init (character data loads in parallel with the engine boot) ---- */
+  /* ---- init ---- */
   showLoad('Loading…');
-  Promise.all([loadData(), window.BotcData.toolSession()]).then(function (loaded) {
+  var dataLoad = loadData();
+  dataLoad.then(startEngine, startEngine);
+  Promise.all([dataLoad, window.BotcData.toolSession()]).then(function (loaded) {
     var session = loaded[1];
     SET_KEY = session.key(SET_KEY);
     EXT_KEY = session.key(EXT_KEY);
