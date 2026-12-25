@@ -370,6 +370,47 @@ const tests = {
     return t;
   },
 
+  /* Compares what the browser is given to draw, not the pictures: Chromium
+     may smooth the same icon a shade differently from one run to the next. */
+  async 'an export draws the same markup as one that copies every property'() {
+    const t = await open();
+    await t.page.evaluate(async () => {
+      // two copies of the library: each keeps the first property list it is given
+      const src = await (await fetch('assets/fancyscripts/vendor/html-to-image.min.js')).text();
+      const lib = () => { const box = {}; new Function('exports', 'module', src)(box, {}); return box; };
+      const ours = lib(), full = lib();
+      const plain = (url) => {
+        const doc = new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',') + 1)), 'image/svg+xml');
+        let vars = 0;
+        for (const n of doc.querySelectorAll('[style]')) {
+          for (const k of [...n.style]) if (k.startsWith('--')) { vars++; n.style.removeProperty(k); }
+        }
+        return { vars, nodes: doc.querySelectorAll('[style]').length, text: new XMLSerializer().serializeToString(doc) };
+      };
+      window.seen = [];
+      window.htmlToImage = { toJpeg: async (node, o) => {
+        const { includeStyleProperties, ...rest } = o;
+        const a = plain(await ours.toSvg(node, { ...o, skipFonts: true })), b = plain(await full.toSvg(node, { ...rest, skipFonts: true }));
+        window.seen.push({ nodes: a.nodes, vars: a.vars, without: b.vars, reads: a.text.includes('var(--'), same: a.text === b.text });
+        return 'data:image/jpeg;base64,/9j/';
+      } };
+      FancyScripts.patch({ titleStyle: 'gradient', night: { first: true, other: true }, jinxPage: { enabled: true }, sidebarColor: '#5a0a0a',
+        custom: [{ id: 'k', type: 'text', page: 'all', text: 'Tilted', x: 40, y: 60, size: 120, strokeW: 2, rotate: -18, opacity: 0.6, blend: 'multiply' }] });
+    });
+    const pages = await t.page.evaluate(() => FancyScripts.pages());
+    const shots = [['classic', pages], ['columns', ['front:0']], ['app', ['front:0']]].flatMap(([style, list]) => list.map((p) => [style, p]));
+    for (const [style, p] of shots) {
+      await t.page.evaluate(([s, k]) => { FancyScripts.patch({ sheetStyle: s }); FancyScripts.page(k); }, [style, p]);
+      await Promise.all([t.page.waitForEvent('download', { timeout: 120000 }), t.page.click('#fs-export-share')]);
+      const s = await t.page.evaluate(() => window.seen.at(-1));
+      const what = style + ' ' + p + ' ' + JSON.stringify(s);
+      assert.ok(s.nodes > 3 && s.without > 1000, what);
+      assert.equal(s.vars, 0, 'variables copied: ' + what);
+      assert.ok(s.same && !s.reads, 'the picture changed: ' + what);
+    }
+    return t;
+  },
+
   async 'the script picker searches, by keyboard and by touch'() {
     const t = await open();
     const box = t.page.getByRole('combobox', { name: 'Find a published script' });

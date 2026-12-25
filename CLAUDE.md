@@ -4666,7 +4666,7 @@ The rules that break things when forgotten:
   in the fallback and wraps wrong. Do not swap in the repo's similar fonts.
 - Changed art gets a new filename: `art/*` is cached for a year.
 - Off-site images go through the resizing proxy, or the canvas is tainted;
-  every capture passes `includeQueryParams: true`.
+  every capture takes its options from `captureOpts()`.
 - iPhones refuse a canvas over about 16.7 million pixels with a blank image,
   so the print scale is capped there.
 - A colour is recoloured per pixel in HSL, never with `hue-rotate`.
