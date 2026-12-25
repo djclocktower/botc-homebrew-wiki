@@ -6253,8 +6253,8 @@ only paint for the current query while the search is still open; failed
 character-feed requests can retry on the next interaction.
 
 **Official icons are drawn from `assets/icons-sm/`** (see the repo map):
-script rosters, the night order, script and `/c/` jinx boxes, related cards
-and the `/jinxes` map. They used to load the 400px CDN file from
+script rosters, the night order, script and `/c/` jinx boxes, related cards,
+the jinx picker and the `/jinxes` map. They used to load the 400px CDN file from
 release.botc.app (another origin, cached ten minutes) to draw ~42 px.
 `/jinxes` nodes also take the versioned 192px thumbnail for a wiki
 character (they took the full art, unversioned: ~65 MB for one visit);

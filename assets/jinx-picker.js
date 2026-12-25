@@ -50,15 +50,22 @@
         if (!r || !r.name) return;
         out.push({
           official: true, id: r.id || '', name: r.name, team: r.team || '',
-          icon: (r.image && /^https?:\/\//.test(r.image)) ? r.image : ''
+          // The small copy kept here; the game's own server is the fallback.
+          icon: r.id ? base + 'assets/icons-sm/' + String(r.id).toLowerCase().replace(/[^a-z0-9]/g, '') + '.webp' : '',
+          fb: (r.image && /^https?:\/\//.test(r.image)) ? r.image : ''
         });
       });
       (res[1] || []).forEach(function (c) {
         if (!c || !c.slug || !c.name) return;
+        // Drawn at 30px, so the 192px thumbnail, versioned: the same rule as
+        // PageRender.thumbSrc(), which /jinxes does not load. The Worker
+        // answers with the original where there is no thumbnail.
+        var ver = c.v ? '?v=' + encodeURIComponent(String(c.v)) : '';
         out.push({
           official: false, slug: c.slug, name: c.name, team: c.team || '',
           creator: c.creator || '',
-          icon: c.art ? (base + 'assets/' + c.art)
+          icon: /^art\/[^/]+$/.test(c.art || '') ? (base + 'assets/thumb/' + c.art.slice(4) + '.webp' + ver)
+              : c.art ? (base + 'assets/' + c.art + ver)
               : (typeof c.image === 'string' ? c.image : '')
         });
       });
@@ -159,8 +166,10 @@
           ? (TEAM_LABEL[c.team] || c.team || 'Official')
           : ((TEAM_LABEL[c.team] || c.team || '') + (c.creator ? ' · ' + c.creator : ''));
         el.innerHTML =
-          (c.icon ? '<img class="jx-opt-ico" src="' + esc(c.icon) + '" alt="" loading="lazy" ' +
-            'decoding="async" onerror="this.style.visibility=\'hidden\'">'
+          (c.icon ? '<img class="jx-opt-ico" src="' + esc(c.icon) + '" alt="" loading="lazy" decoding="async"' +
+            (c.fb ? ' data-fb="' + esc(c.fb) + '"' : '') +
+            ' onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.removeAttribute(\'data-fb\')}' +
+            'else{this.style.visibility=\'hidden\'}">'
             : '<span class="jx-opt-ico"></span>') +
           '<span class="jx-opt-body"><span class="jx-opt-name">' + esc(c.name) + '</span>' +
           '<span class="jx-opt-meta">' + esc(meta) + '</span></span>';
