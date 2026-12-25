@@ -20,6 +20,13 @@ function post(msg) { self.postMessage(msg); }
 
 var PROXY_FETCH = 'https://botc-wiki-proxy.djclocktower.workers.dev/fetch?url=';
 
+/* Python, numpy and Pillow with every file already compiled: the browser's
+   Python keeps nothing between visits, so from source it compiled all of them
+   at every opening. Made by migration/make-token-engine.mjs, which writes this
+   line too. If it will not start, boot() starts the untouched archives
+   beside it instead. */
+var COMPILED = 'compiled-ddb0dd7d5c37/';
+
 /* The engine is ~13 MB (Python, numpy, Pillow, the toolkit). Phone Chrome's
    HTTP cache is small and drops files that size quickly, so a phone was
    downloading all of it on every visit: five minutes on a slow connection.
@@ -38,20 +45,65 @@ function engineKey(url) {
   if (u.pathname.indexOf('/assets/tokens/') === 0 && /^\?v=/.test(u.search)) return u.origin + u.pathname + u.search;
   return null;
 }
-if (self.caches) {
-  self.fetch = function (input, init) {
-    var key = engineKey(input instanceof Request ? input.url : String(input));   // Pyodide passes a URL object
-    if (!key) return netFetch(input, init);
-    return caches.open(ENGINE_CACHE).then(function (c) {
-      return c.match(key).then(function (hit) {
-        if (hit) return hit;
-        return netFetch(input, init).then(function (r) {
-          if (r.ok) c.put(key, r.clone()).catch(function () {});
-          return r;
-        });
+function urlOf(input) { return input instanceof Request ? input.url : String(input); }   // Pyodide passes a URL object
+function engineFetch(input, init) {
+  var key = self.caches && engineKey(urlOf(input));
+  if (!key) return netFetch(input, init);
+  return caches.open(ENGINE_CACHE).then(function (c) {
+    return c.match(key).then(function (hit) {
+      // Chrome keeps the engine's machine code only beside the copy in its
+      // ordinary cache. Take that one if it is still there; this never
+      // goes to the network.
+      if (hit && /\.wasm$/.test(key)) {
+        return netFetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
+          .then(function (r) { return r.ok ? r : hit; }, function () { return hit; });
+      }
+      if (hit) return hit;
+      return netFetch(input, init).then(function (r) {
+        if (r.ok) c.put(key, r.clone()).catch(function () {});
+        return r;
       });
-    }, function () { return netFetch(input, init); });
-  };
+    });
+  }, function () { return netFetch(input, init); });
+}
+var step = 'Loading…';
+function loading(message) {
+  step = message;
+  if (!ready && !bootErr) post({ type: 'status', state: 'loading', message: message });
+}
+/* The engine's files are all asked for at once. Left to itself Pyodide asks
+   for the wheels only when Python has started. Whoever wants one later gets
+   the answer already on its way, or asks again if that one was lost. */
+var early = {};
+function ahead(url, init) {
+  early[url] = engineFetch(url, init).then(function (r) {
+    if (!r.ok) throw new Error(url + ' -> ' + r.status);
+    if (/\.wasm$/.test(url)) return r;                 // compiled while it arrives
+    return r.arrayBuffer().then(function (b) {
+      loading(step);                                    // still moving: the page calls a silent step stuck
+      return new Response(b, { headers: r.headers });
+    });
+  });
+  early[url].catch(function () {});
+  return early[url];
+}
+self.fetch = function (input, init) {
+  var url = urlOf(input), p = early[url];
+  if (!p) return engineFetch(input, init);
+  delete early[url];
+  return p.catch(function () { return engineFetch(input, init); });
+};
+/* The compiled engine works here, so what it replaced can go. */
+function dropOldEngine() {
+  if (!self.caches) return;
+  caches.open(ENGINE_CACHE).then(function (c) {
+    return c.keys().then(function (keys) {
+      keys.forEach(function (req) {
+        var p = new URL(req.url).pathname;
+        if (p.indexOf('/assets/pyodide/') === 0 && !/\.wasm$/.test(p) && p.indexOf('/' + COMPILED) < 0) c.delete(req);
+      });
+    });
+  }).catch(function () {});
 }
 /* A new toolkit version leaves the old one's files behind; drop them. */
 function dropOldToolkit(v) {
@@ -108,7 +160,7 @@ function fsWrite(path, u8) {
    reads the package name off the #/file.whl fragment, which is never sent.
    A phone on Chrome kept failing numpy with "Failed to fetch" through two
    plain retries of the normal address. */
-function loadPackages(index, names) {
+function loadPackages(index, dir, names) {
   var errs = [];
   function missingOf(list) {
     var have = Object.keys(pyodide.loadedPackages).join(' ').toLowerCase().split(' ');   // keyed 'Pillow'
@@ -120,7 +172,7 @@ function loadPackages(index, names) {
   return load(names).then(function () {
     var missing = missingOf(names);
     if (!missing.length) return;
-    return fetch(index + 'pyodide-lock.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    return fetch(index + dir + 'pyodide-lock.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
       .then(function (lock) {
         var tries = 0;
         function again() {
@@ -128,7 +180,7 @@ function loadPackages(index, names) {
           errs = [];
           return load(missing.map(function (n) {
             var f = lock.packages[n].file_name;
-            return index + f + '?r=' + Date.now() + '#/' + f;
+            return index + f + '?r=' + Date.now() + '#/' + f.split('/').pop();
           })).then(function () {
             missing = missingOf(missing);
             if (!missing.length) return;
@@ -141,9 +193,46 @@ function loadPackages(index, names) {
   });
 }
 
+/* Python with numpy and Pillow, from the compiled folder or, with dir '', the
+   untouched archives. */
+var engineLost = null;     // rejects the start in progress
+/* Pyodide only logs an engine download that broke off, and then waits for good. */
+var stream = WebAssembly.instantiateStreaming;
+if (stream) WebAssembly.instantiateStreaming = function () {
+  return stream.apply(WebAssembly, arguments).catch(function (e) {
+    if (engineLost) engineLost(e);
+    throw e;
+  });
+};
+function startPython(index, dir) {
+  var names = ['numpy', 'pillow'];
+  early = {};
+  loading('Downloading Python…');
+  ahead(index + 'pyodide.asm.wasm');
+  ahead(index + dir + 'python_stdlib.zip');
+  ahead(index + dir + 'pyodide-lock.json').then(function (r) { return r.clone().json(); }).then(function (lock) {
+    names.forEach(function (n) {
+      var p = lock.packages[n], bytes = p.sha256.match(/../g).map(function (h) { return parseInt(h, 16); });
+      ahead(index + p.file_name, { integrity: 'sha256-' + btoa(String.fromCharCode.apply(null, bytes)) });
+    });
+  }).catch(function () {});
+  return new Promise(function (res, rej) {
+    engineLost = rej;
+    if (!self.loadPyodide) importScripts(index + 'pyodide.js');
+    loadPyodide({ indexURL: index, stdLibURL: index + dir + 'python_stdlib.zip', lockFileURL: index + dir + 'pyodide-lock.json' })
+      .then(function (py) {
+        pyodide = py;
+        loading('Loading numpy and Pillow…');
+        return loadPackages(index, dir, names);
+      })
+      .then(function () { pyodide.runPython('import numpy, PIL.Image, PIL.ImageDraw, PIL.ImageFont, PIL.ImageFilter'); })
+      .then(res, rej);
+  }).then(function () { engineLost = null; });
+}
+
 /* ---- boot: toolkit downloads run in parallel with Pyodide init ---- */
 function boot(cfg) {
-  post({ type: 'status', state: 'loading', message: 'Loading…' });
+  loading('Loading…');
 
   // Kick off ALL toolkit downloads immediately (network runs in parallel
   // with the WASM init below). Files are held in memory until the FS exists.
@@ -157,21 +246,14 @@ function boot(cfg) {
       }));
     });
 
-  var pyP;
-  try {
-    post({ type: 'status', state: 'loading', message: 'Downloading Python…' });
-    importScripts(cfg.index + 'pyodide.js');
-    pyP = loadPyodide({ indexURL: cfg.index })
-      .then(function (py) {
-        pyodide = py;
-        post({ type: 'status', state: 'loading', message: 'Loading numpy and Pillow…' });
-        return loadPackages(cfg.index, ['numpy', 'pillow']);
-      });
-  } catch (e) { pyP = Promise.reject(e); }
+  var pyP = startPython(cfg.index, COMPILED).then(dropOldEngine, function (err) {
+    console.error('The compiled engine did not start; trying the original.', err);
+    return startPython(cfg.index, '');
+  });
 
   Promise.all([pyP, filesP]).then(function (both) {
     var files = both[1];
-    post({ type: 'status', state: 'loading', message: 'Starting the token maker…' });
+    loading('Starting the token maker…');
     try { pyodide.FS.mkdir(FSDIR); } catch (e) {}
     files.forEach(function (f) { fsWrite(FSDIR + '/' + f.rel, f.u8); });
     try { pyodide.FS.mkdir(FSDIR + '/art'); } catch (e) {}
@@ -341,6 +423,7 @@ function handle(m) {
    the boot failing, so say so. */
 self.addEventListener('unhandledrejection', function (e) {
   if (ready || bootErr) return;
+  if (engineLost) { engineLost(e.reason); return; }
   bootErr = e.reason || new Error('unknown error');
   post({ type: 'status', state: 'error', message: String(bootErr && bootErr.message || bootErr) });
 });

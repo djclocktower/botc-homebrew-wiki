@@ -1139,6 +1139,15 @@ assets/
   art/, collections/, scripts/  Committed images (new uploads go to R2)
   fonts/, pyodide/, tokens/     Fonts (Dumbledor2, Trade Gothic, OptimusPrinceps,
                        LHF Unlovable); Token Tool engine (Pyodide) + assets
+                       pyodide/compiled-{hash}/ is Python, numpy and Pillow
+                       with every file precompiled, nothing left out. It is
+                       what loads; the untouched archives beside it are its
+                       source and the fallback when it will not start. Made by
+                       `node migration/make-token-engine.mjs`, never edited: a
+                       change of Pyodide, numpy or Pillow means running it
+                       again (a test checks). The folder is cached for a year,
+                       hence the hash, which the script writes into
+                       token-worker.js.
 index.html             Homepage (collections grid, scripts, browse cards, sidebar).
                        SERVER-RENDERED at `/`: it is the TEMPLATE the Worker
                        fills (worker/home-page.js), region by region, between
