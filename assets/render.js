@@ -175,13 +175,12 @@
   /* The DISPLAY copy of a piece of art: media/full/{art path}.webp, the
      picture at its own size as WebP, made in the browser beside the original
      (assets/art-thumb.js) and served by the Worker with the original standing
-     in until it exists (serveMedia). Only art under art/ has one — not a GIF,
-     not the printable token. '' when there is none to ask for. The Worker
+     in until it exists (serveMedia). Only art under art/ has one, not a GIF.
+     '' when there is none to ask for. The Worker
      (mediaParts) and render-page.js (displaySrc) hold the same rule. */
   function artDisplayPath(rel) {
     rel = String(rel || '');
-    return /^art\/[^/?#]+\.(png|jpe?g|webp)$/i.test(rel) && !/-token\.[a-z]+$/i.test(rel)
-      ? 'media/full/' + rel + '.webp' : '';
+    return /^art\/[^/?#]+\.(png|jpe?g|webp)$/i.test(rel) ? 'media/full/' + rel + '.webp' : '';
   }
 
   function artVersions(d, root) {
@@ -235,7 +234,7 @@
           label: 'Printable token',
           rel: trel,
           src: trel ? (prefix + 'assets/' + trel + ver) : tabs,
-          display: trel ? (prefix + 'assets/' + trel + ver) : tabs,
+          display: trel ? (prefix + 'assets/' + (artDisplayPath(trel) || trel) + ver) : tabs,
           url: tabs || (trel ? ART_ABS + trel : '')
         });
       }

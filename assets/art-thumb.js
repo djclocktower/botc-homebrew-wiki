@@ -51,8 +51,7 @@
   var WIDTHS = [320, 640, 1280];
   var ART_RE = /^art\/[^/]+\.(png|jpe?g|webp|gif)$/i;
   // The display copy: the icon at its own size, capped (MEDIA_FULL_MAX in
-  // worker.js). Not for a GIF (a canvas keeps frame one) and not for the
-  // printable token (-token), which is shown small and never as an icon.
+  // worker.js). Not for a GIF (a canvas keeps frame one).
   var DISPLAY_RE = /^art\/[^/]+\.(png|jpe?g|webp)$/i;
   var DISPLAY_MAX = 1024;
   var DISPLAY_QUALITY = 0.85;
@@ -64,7 +63,7 @@
   }
   function displayKey(artKey) {
     var k = clean(artKey);
-    return DISPLAY_RE.test(k) && !/-token\.[a-z]+$/i.test(k) ? 'media/full/' + k + '.webp' : '';
+    return DISPLAY_RE.test(k) ? 'media/full/' + k + '.webp' : '';
   }
 
   /* Is every pixel of what was just drawn fully transparent? That is the

@@ -126,13 +126,17 @@ test('character art has a display copy: bound to its original, standing in until
   // HEAD on the art answers its ETag without the picture (art-thumb.js binds the copy to it).
   const head = await f.request('/assets/art/hero.png', { method: 'HEAD' });
   assert.equal(head.status, 200); assert.equal(head.headers.get('ETag'), '"orig-1"');
-  // Same permission as the art: the owner may write the copy, a stranger may not; the token has none.
+  // Same permission as the art: the owner may write the copy, a stranger may not; the printable token has one too.
   assert.equal(await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero.png.webp'), null);
   assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 2 }, 'media/full/art/hero.png.webp')).status, 403);
-  assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero-token.png.webp')).status, 400);
+  assert.equal(await f.hooks.uploadSlotDenied(f.env, { userId: 1 }, 'media/full/art/hero-token.png.webp'), null);
+  assert.equal((await f.hooks.uploadSlotDenied(f.env, { userId: 2 }, 'media/full/art/hero-token.png.webp')).status, 403);
   // Before it exists, the original stands in — for an hour at a versioned URL, not a year.
   const stand = await f.request('/assets/media/full/art/hero.png.webp?v=a');
   assert.equal(stand.status, 200); assert.equal(stand.headers.get('Cache-Control'), 'public, max-age=3600');
+  // The hour over, a browser that holds the original is not sent it again.
+  f.cache.clear();
+  assert.equal((await f.request('/assets/media/full/art/hero.png.webp?v=a', { headers: { 'If-None-Match': '"orig-1"' } })).status, 304);
   // Made from the current original: served, immutable.
   const made = await upload(f, 1, { key: 'media/full/art/hero.png.webp', data: dataUrl('image/webp', webp(591, 591)), sourceETag: '"orig-1"' });
   assert.equal(made.status, 200);
@@ -149,6 +153,32 @@ test('character art has a display copy: bound to its original, standing in until
   assert.ok(art.deleted.includes('media/full/art/hero.png.webp'));
 });
 
+test('the printable token: original until its copy is made, listed by the scan only where it is shown', async t => {
+  const f = await fixture(); t.after(() => f.finish()); users(f); const art = r2(f);
+  f.db.prepare('UPDATE users SET is_admin=1 WHERE id=1').run();
+  f.state.sessions.set('sess:user-1', { userId: 1, username: 'user-1', isAdmin: true });
+  for (const [slug, tokenArt] of [['shown', true], ['stale', true], ['kept', false]]) {
+    const token = 'art/' + slug + '-token.png';
+    f.insert('characters', slug, { slug, name: slug, team: 'townsfolk', ability: 'x', token, tokenArt });
+    art.put(token, png(950, 947), {}, 'orig-' + slug);
+  }
+  art.put('media/full/art/stale-token.png.webp', webp(950, 947), { sourceETag: 'an-older-token', w: '950' });
+  const type = async slug => (await f.request('/assets/media/full/art/' + slug + '-token.png.webp')).headers.get('Content-Type');
+  const scan = async () => (await (await f.request('/api/admin/thumb-missing', member(1))).json()).items.map(it => [it.art, it.thumb, it.display]);
+  assert.equal(await type('shown'), 'image/png'); assert.equal(await type('stale'), 'image/png');
+  assert.deepEqual((await scan()).sort(), [['art/shown-token.png', false, true], ['art/stale-token.png', false, true]]);
+  for (const slug of ['shown', 'stale']) {
+    const key = 'media/full/art/' + slug + '-token.png.webp';
+    assert.equal((await upload(f, 1, { key, data: dataUrl('image/webp', webp(950, 947)), sourceETag: 'orig-' + slug })).status, 200);
+    assert.equal(await type(slug), 'image/webp');
+  }
+  assert.deepEqual(await scan(), []);
+  // A new token retires the copy.
+  assert.equal((await upload(f, 1, { key: 'art/shown-token.png', data: dataUrl('image/png', png(950, 947)) })).status, 200);
+  await Promise.all(f.background);
+  assert.equal(await type('shown'), 'image/png');
+});
+
 test('the /c/ emblem draws the display copy; exports keep the original', async t => {
   const f = await fixture(); t.after(() => f.finish());
   f.insert('characters', 'hero', { slug: 'hero', name: 'Hero', team: 'townsfolk', ability: 'x', art: 'art/hero.png',
@@ -161,8 +191,8 @@ test('the /c/ emblem draws the display copy; exports keep the original', async t
   assert.match(imgs[0], /fetchpriority="high"/); assert.match(imgs[0], /decoding="async"/);
   assert.match(imgs[1], / data-src="[^"]*assets\/media\/full\/art\/hero-alt\.png\.webp\?v=/);
   assert.doesNotMatch(imgs[1], /fetchpriority/);
-  // The printable token has no display copy.
-  assert.match(imgs[2], / data-src="[^"]*assets\/art\/hero-token\.png\?v=/);
+  // So does the printable token.
+  assert.match(imgs[2], / data-src="[^"]*assets\/media\/full\/art\/hero-token\.png\.webp\?v=/);
   const schema = Render.buildSchema({ slug: 'hero', name: 'Hero', team: 'townsfolk', art: 'art/hero.png', v: 'x' });
   assert.ok(schema.image.every(u => /\/assets\/art\/hero\.png$/.test(u)));
   assert.equal(PageRender.displaySrc({ art: 'art/hero.png', v: 'q' }, ''), 'assets/media/full/art/hero.png.webp?v=q');
