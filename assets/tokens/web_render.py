@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os, hashlib, zlib
+import io, re, math, json, os, sys, hashlib, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -347,28 +347,69 @@ import base64 as _b64
 
 # FINISHED TOKENS, KEPT BETWEEN PRESSES. Changing the paper, the layout or a
 # copy count prints the same tokens again, and drawing them is most of the
-# work. What must never happen is an old token on a new sheet, so:
-#   - the key is everything the token is drawn from: the whole payload, the
-#     adjustments, the CONTENT of its art file, the margin, the printed size;
-#   - what a render reads besides its arguments (_drawn_from: custom art, the
-#     browser's letters) empties the lot when any of it is replaced. Anything
-#     new a render reads from a module has to be added there.
+# work. What must never happen is an old token on a new sheet, so nothing here
+# picks what matters; everything counts unless it is named as not counting:
+#   - _toolkit_state() is every value in every file of this folder (custom art,
+#     the browser's letters, colours, sizes, the stock art), pictures by their
+#     pixels. It is taken again at each press, and any difference at all
+#     empties the lot.
+#   - a token's own key is everything handed to the function that draws it:
+#     its whole payload, the bytes of its art file, the margin; and the size
+#     it is printed at.
+# Anything that goes wrong in here means the token is drawn.
 # Kept as the difference from the blank token, which packs to a sixth of the
 # size (about 0.4 MB a character, 0.16 MB a reminder at 400 dpi). A run keeps
 # only its own tokens, up to KEEP_MAX bytes; what does not fit is drawn again.
 KEEP_MAX = 64 * 1024 * 1024
-_tokens_kept, _tokens_from, _blanks = {}, [], {}
+_tokens_kept, _tokens_from, _blanks = {}, None, {}
 
-def _drawn_from():
-    return [deco.BARE, deco.FLOWER, deco.CUSTOM_TOP, deco.L_FIRST, deco.L_OTHER,
-            reminder.BLANK] + list(glyphs._drawn.values())
+# The values that change as tokens are drawn and change no picture: what the
+# last one reported, and results looked up again by everything they came from.
+# A name missing from here costs speed, never a wrong sheet.
+_NOT_STATE = {'web_render': ('_tokens_kept', '_tokens_from', '_blanks', '_kept', 'quick'),
+              'gen': ('fits', '_tg_cache'),
+              'glyphs': ('bad', '_fonts', '_has', '_scaled', '_adv')}
+# What _build uses of a payload itself. The rest is the token's.
+_NOT_KEY = ('_label', '_count', '_rem')
+
+def _toolkit_state():
+    """(a hash of every plain value, and the other things themselves: a
+    function or a module counts as changed when it is another one)."""
+    h, others, here = hashlib.sha256(), [], os.path.dirname(os.path.abspath(__file__))
+    def add(v):
+        h.update(type(v).__name__.encode() + b'\0')
+        if isinstance(v, Image.Image):
+            h.update(repr((v.mode, v.size)).encode()); h.update(v.tobytes())
+        elif isinstance(v, np.ndarray):
+            h.update(repr((v.dtype.str, v.shape)).encode()); h.update(v.tobytes())
+        elif v is None or isinstance(v, (bool, int, float, str, bytes)):
+            b = repr(v).encode(); h.update(b'%d ' % len(b) + b)
+        elif isinstance(v, (dict, list, tuple, set)):
+            h.update(b'%d ' % len(v))
+            for x in (sorted(v, key=repr) if isinstance(v, set) else v):
+                add(x)
+                if isinstance(v, dict): add(v[x])
+        else:
+            others.append(v)
+    for name, m in sorted(sys.modules.items()):
+        f = getattr(m, '__file__', None)
+        if f and os.path.dirname(os.path.abspath(f)) == here:
+            for k, v in list(vars(m).items()):
+                if not k.startswith('__') and k not in _NOT_STATE.get(name, ()):
+                    add(name + '.' + k); add(v)
+    return h.digest(), others
 
 def _check_kept():
     global _tokens_from
-    now = _drawn_from()
-    if len(now) != len(_tokens_from) or any(a is not b for a, b in zip(now, _tokens_from)):
-        _tokens_kept.clear(); _blanks.clear()
-        _tokens_from = now
+    try:
+        now = _toolkit_state()
+        was, _tokens_from = _tokens_from, now
+        if was and was[0] == now[0] and len(was[1]) == len(now[1]) and \
+                all(a is b for a, b in zip(was[1], now[1])):
+            return
+    except Exception:
+        _tokens_from = None
+    _tokens_kept.clear(); _blanks.clear()
 
 def _blank(kind, margin, now, to, used):
     k = (kind, margin, now, to)
@@ -388,23 +429,28 @@ def _token(kind, o, what, draw, used):
     one when `what` (all it is drawn from) is unchanged, else draw()n."""
     margin = float(o.get('char_margin', 1.05) if kind == 'char' else o.get('rem_margin', 1.10))
     now, to = _disk_px(kind, o)
-    key = json.dumps([kind, margin, now, to, what], sort_keys=True)
+    key = json.dumps([kind, margin, now, to, what])
     used.add(key)
-    ref = _blank(kind, margin, now, to, used)
-    hit = _tokens_kept.get(key)
-    if hit:
-        data, size, plain, marks = hit
-        a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
-        return Image.fromarray(a if plain else a ^ ref), marks
+    try:
+        if key in _tokens_kept:
+            data, size, plain, marks = _tokens_kept[key]
+            a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
+            return Image.fromarray(a if plain else a ^ _blank(kind, margin, now, to, used)), marks
+    except Exception:
+        _tokens_kept.pop(key, None)
     img, marks = draw(margin)
     img = _scaled(img, now, to)
-    a = np.asarray(img)
-    plain = a.shape != ref.shape          # a saved token of another shape
-    data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
-    if sum(len(v[0]) for v in _tokens_kept.values()) + len(data) > KEEP_MAX:
-        for k in [k for k in _tokens_kept if k not in used]: del _tokens_kept[k]
-    if sum(len(v[0]) for v in _tokens_kept.values()) + len(data) <= KEEP_MAX:
-        _tokens_kept[key] = (data, img.size, plain, marks)
+    try:
+        a, ref = np.asarray(img), _blank(kind, margin, now, to, used)
+        plain = a.shape != ref.shape      # a saved token of another shape
+        data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
+        size = lambda: sum(len(v[0]) for v in _tokens_kept.values()) + len(data)
+        if size() > KEEP_MAX:
+            for k in [k for k in _tokens_kept if k not in used]: del _tokens_kept[k]
+        if size() <= KEEP_MAX:
+            _tokens_kept[key] = (data, img.size, plain, marks)
+    except Exception:
+        _tokens_kept.pop(key, None)       # not kept: the next press draws it
     return img, marks
 
 def _build(characters, o, notes=None):
@@ -441,20 +487,20 @@ def _build(characters, o, notes=None):
         if not art_ok and not pm_ok:
             continue
         a = e.get('_adj') or {}
-        art_id = _file_hash(art) if art_ok else None
+        art_id = [art, _file_hash(art)] if art_ok else None
         _c = e.get('_count', 1)
         cnt = max(0, min(50, int(1 if _c is None else _c)))
         if cnt > 0:
             if pm_ok:
-                img, _ = _token('char', o, ['saved', _file_hash(pm)],
+                img, _ = _token('char', o, ['saved', pm, _file_hash(pm)],
                                 lambda m: (_premade_token(pm, m), None), used)
             else:
+                own = {k: v for k, v in e.items() if k not in _NOT_KEY}
                 def draw(m):
                     glyphs.begin()
-                    t = render_character_token(e, art, m, a)
+                    t = render_character_token(own, art, m, a)
                     return t, (not gen.fits, bool(glyphs.bad))
-                img, (long, letters) = _token('char', o, [
-                    {k: v for k, v in e.items() if k[0] != '_'}, a, art_id], draw, used)
+                img, (long, letters) = _token('char', o, [own, art_id], draw, used)
                 if long: note('long', e)
                 if letters: note('letters', e)
             chars.extend([img] * cnt)
