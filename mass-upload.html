@@ -677,7 +677,7 @@
         });
       }).then(function () {
         // Card thumbnail and display copy for an icon, the resized copies for
-        // a logo; a background gets neither.
+        // a logo, the display copy for a background.
         if (window.ArtThumb) ArtThumb.uploadFromUrl(key, null, { media: /-logo\.png$/.test(key) });
         return true;
       });

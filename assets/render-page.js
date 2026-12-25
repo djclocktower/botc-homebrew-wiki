@@ -679,8 +679,14 @@
            same string resolved to /assets/assets/x-bg.png and every custom
            background on the site 404'd. '/assets/...' reads the same from any
            base URL, so no stylesheet move can break it again. */
-        layers.push('url("/assets/' + theme.background + '") center ' +
-          (theme.bgPos || 'top') + ' / ' + BG_FIT[theme.bgFit || 'cover']);
+        var fit = theme.bgFit || 'cover';
+        // A picture sized to the page is drawn from its WebP copy (the Worker
+        // answers with the original when there is none). Tile and actual size
+        // go by the file's own pixels, so they keep the original.
+        var bg = fit !== 'tile' && fit !== 'center' && /^(scripts|collections|pages|news)\/[^\/]+\.(png|jpe?g)$/i.test(theme.background)
+          ? 'media/full/' + theme.background + '.webp' : theme.background;
+        layers.push('url("/assets/' + bg + '") center ' +
+          (theme.bgPos || 'top') + ' / ' + BG_FIT[fit]);
       }
       if (theme.bgColor2) {
         layers.push('linear-gradient(' + (theme.bgAngle != null ? theme.bgAngle : 180) + 'deg,' +
