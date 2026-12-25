@@ -10,10 +10,18 @@
       !url.searchParams.has('drafts');
     var key = url.href;
     if (shared && pending.has(key)) return pending.get(key);
-    var request = fetch(key, { credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
-      return r.json();
-    }).then(function (data) {
+    // On the few pages that load feed-changes.js, a return visit asks only for
+    // what changed; without a copy, or if that fails, this is the request.
+    var changes = window.FeedChanges;
+    function whole() {
+      return fetch(key, { credentials: 'same-origin' }).then(function (r) {
+        if (!r.ok) throw new Error('Could not load data (' + r.status + ')');
+        if (changes) changes.keep(key, r);
+        return r.json();
+      });
+    }
+    var some = changes && changes.load(key);
+    var request = (some ? some.then(function (rows) { return rows || whole(); }) : whole()).then(function (data) {
       if (/^\/(characters|scripts|collections)\.json$/.test(url.pathname) && !Array.isArray(data)) throw new Error('Invalid feed');
       if (url.pathname === '/api/home' && (!data || !data.stats)) throw new Error('Invalid homepage data');
       return data;

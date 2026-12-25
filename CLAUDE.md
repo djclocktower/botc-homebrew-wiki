@@ -227,6 +227,8 @@ Key dynamic behavior:
 
 ```
 worker/worker.js       The Worker: data endpoints, auth, SSR, uploads, backup cron
+worker/feed-patch.js   The character feed as a change from an older copy. See
+                       "Caching".
 worker/argon2.js       Argon2id, the password hash: the one door to the vendored
                        WebAssembly in worker/vendor/argon2/ (see its README,
                        and "Account security").
@@ -705,6 +707,8 @@ assets/
                        TRUTH. hasIcon/hasAlmanac/isPartial/classifyPage, the
                        badge builder, and the Curata weighting used by
                        Featured, /random and the homepage strips. Browser+Worker.
+  feed-changes.js      The character feed on a return visit: only what
+                       changed. Five pages load it. See "Caching".
   attach.js            Images on a message — BOTH halves, so a comment and a
                        modmail reply cannot show one differently:
                        mountAttach() is the picker (uploads on pick, not on
@@ -5928,15 +5932,52 @@ equals `art/{slug}.png` ~12.5 KB (7%) but needs every card renderer to
 rebuild it through one shared helper. `page` is the address and cannot be
 derived in the browser. None was worth a second rule in every consumer yet.
 
-Feeds send `private, max-age=0, must-revalidate` plus a version/format ETag.
-`private` prevents Cloudflare from replacing the Worker's ETag with its own.
-Matching ETags return 304 without rebuilding. Internal version-keyed copies
-remain in `caches.default` for a week, with parsed/in-flight reuse in each
-isolate. Overlapping misses share one build in an isolate; separate isolates
+Feeds send `private, max-age=0, must-revalidate` plus an ETag naming the
+version, a hash of the body and the format. `private` prevents Cloudflare from
+replacing the Worker's ETag with its own. A matching version returns 304
+without rebuilding. A newer version whose body has the same hash (a draft was
+saved, or a collection's synopsis) returns 304 too, off the hash kept on the
+stored copy's header (`feedHash()`), never by loading the body. Internal
+version-keyed copies remain in `caches.default` for a week, with
+parsed/in-flight reuse in each isolate. Overlapping misses share one build in an isolate; separate isolates
 can still build concurrently. `FEED_FORMAT_V` must move if a later deployment
 changes an existing feed's serialized shape or semantics (4: script and
 collection rows carry their PK `slug` when the blob has none, and a row whose
 JSON cannot be parsed is skipped and logged instead of failing every feed).
+
+**A return visit can download only the changed character rows**
+(`assets/feed-changes.js`, `worker/feed-patch.js`). **Off until an admin
+switches it on**: Dashboard -> Maintenance -> Smaller downloads
+(`settings.feed_changes`, read with the content version, so every page follows
+within seconds). The browser keeps its last grid and card feed in Cache Storage
+and asks for `characters.json?fields=grid&since={etag}`; the Worker answers
+with the changed rows and where every other row stands in the old copy.
+
+- **Chromium browsers only.** Safari (every browser on an iPhone) and Firefox
+  get exactly today's requests and answers. Two lines decide it and are changed
+  together: `SUPPORTED` in feed-changes.js (`navigator.userAgentData`) and
+  `feedChangesFor()` in worker.js (`Sec-CH-UA`), which refuses the rest even if
+  they ask.
+- **Only five pages load the script**: `/script`, `/tokens`, `/grimoire`,
+  `/publish-script`, `/search`. The four tools go together because a script
+  moves between them and they read one feed. Everywhere else, and whenever it
+  answers null, the plain request is made; its URL, ETag and 304 are the same.
+  Do not add an editor or an importer that writes from the list.
+- **Nothing kept or rebuilt is used unless its SHA-256 matches the hash in the
+  ETag.** Any failure drops the copy. A slow R2 (2.5 s) or a Cache Storage that
+  never answers (10 s) ends in the whole feed too.
+- **Rows are compared as text, never by `updated_at`**: a collection's Curata
+  or "Appears in" changes rows nobody saved.
+- Each body leaves its marks in R2 (`feed-marks/`, a hash and two lengths per
+  row, 65 KB, pruned after 14 days) under its own hash, written only while this
+  is on. Two sets of marks and the new body make the patch. Comparing two whole
+  card bodies cost ~130 ms and ~30 MB more.
+- **The feed itself is untouched** (`JSON.stringify(rows)`): the patch names byte
+  ranges of the old copy.
+- `search.html` preloads the grid from an inline `data-feed-preload` script, only
+  while `localStorage botc_feed:grid` is empty (always, outside Chromium).
+  `script.html` keeps its plain preload, so the builder's grid is always whole
+  and only its card feed comes as changes.
 
 `settings.cache_versions` stores per-type dependency counters beside the
 legacy `content_version`. One SQL statement updates both. Character feeds

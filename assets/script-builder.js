@@ -4109,6 +4109,17 @@ window.BotcData.toolSession().then(function (session) {
   /* cachedJSON(url) -> {fast, fresh}: `fast` resolves with the copy from the
      last visit (null when there is none), `fresh` with the network's. */
   function cachedJSON(url) {
+    // With a copy it can build on, only what changed since (feed-changes.js).
+    // Not the grid: the page's head has already asked for all of it.
+    var changes = !/fields=grid$/.test(url) && window.FeedChanges, some = changes && changes.open(url);
+    if (some) {
+      var now = some.rows.then(function (rows) { return rows || plainJSON(url).fresh; });
+      now.catch(function () { /* reported by whoever waits on it */ });
+      return { fast: some.fast, fresh: now };
+    }
+    return plainJSON(url);
+  }
+  function plainJSON(url) {
     var cp = feedCache();
     var fast = cp.then(function (cache) {
       if (!cache) return null;
@@ -4117,7 +4128,8 @@ window.BotcData.toolSession().then(function (session) {
     var fresh = fetch(url).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var copy = r.clone();
-      cp.then(function (cache) { if (cache) cache.put(url, copy).catch(function () { /* quota, or a response it will not keep */ }); });
+      cp.then(function (cache) { if (cache) return cache.put(url, copy).then(function () { if (window.FeedChanges) window.FeedChanges.stored(url, r); }); })
+        .catch(function () { /* quota, or a response it will not keep */ });
       return r.json();
     });
     // A caller that took the cached copy never looks at `fresh`, so its
