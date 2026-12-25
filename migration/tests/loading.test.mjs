@@ -520,6 +520,29 @@ test('card batches stop below the viewport, support section jumps, and cancel st
   assert.equal(grids.get('second').cards.length, 24); assert.equal(observed.size, 0);
 });
 
+test('looking ahead measures no section past the first one below its range', async () => {
+  let intersect; const idles = [], measured = [];
+  const el = () => ({ addEventListener() {}, insertAdjacentElement(_, next) { this.next = next; } });
+  const grids = new Map(Array.from({ length: 300 }, (_, i) => ['g' + i, { cards: '', insertAdjacentHTML(_, html) { this.cards += html; },
+    insertAdjacentElement(_, spacer) {
+      this.spacer = spacer;
+      spacer.getBoundingClientRect = () => { measured.push(i); return { top: i * 1000, bottom: i * 1000 + 900 }; };
+    } }]));
+  const context = vm.createContext({ window: { innerHeight: 800, requestAnimationFrame: cb => cb(), requestIdleCallback: cb => idles.push(cb) }, setTimeout: () => 0,
+    document: { createElement: el }, IntersectionObserver: class { constructor(cb) { intersect = cb; } observe() {} unobserve() {} disconnect() {} } });
+  vm.runInContext(await read('assets/viewport.js'), context);
+  context.window.mountCardBatches({ querySelector: s => grids.get(s) },
+    [...grids.keys()].map(selector => ({ selector, items: Array.from({ length: 5 }, () => 'x') })), x => x);
+  intersect([{ target: grids.get('g1').spacer, isIntersecting: true }]);
+  assert.ok(idles.length);
+  while (idles.length) idles.shift()({ timeRemaining: () => 50 });
+  const drawn = [...grids.values()].map(g => g.cards.length);
+  const last = drawn.lastIndexOf(5);
+  assert.ok(last > 0 && last < 10, 'the next few sections are drawn: ' + last);
+  assert.deepEqual(drawn, drawn.map((_, i) => (i <= last ? 5 : 0)));
+  assert.equal(Math.max(...measured), last + 1);
+});
+
 test('comments wait for proximity or intent; comment anchors and failed-load retries work', async () => {
   async function setup(hash, withObserver) {
     const loaded = [], handlers = {}, button = {}, root = { innerHTML: '', querySelector: () => button, addEventListener: (event, fn) => { handlers[event] = fn; } };
