@@ -254,6 +254,11 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   a character in play wakes for is marked (`nightStep()`), its seats glow
   on the table (`.wake`), and pointing at any row lights its seats
   (`.lit`).
+- **The pulsing glow never repaints** (`.wake`, `.marked`, `.nominee`,
+  choosing): it runs for as long as the table waits, so it is a still
+  `box-shadow` on the token and a brighter one on its `::after`, and only the
+  `::after`'s opacity is animated. A state switches it on with `--halo: ''`,
+  its colour is `--glow`, its speed `--beat`; `--halo: none` stops it.
 - **Look**: three earlier looks were rejected; this one follows a study of
   botc.app the owner supplied (2026-12) and he asked for it to be followed
   completely. Three surfaces: the field, which is the Fancy Scripts back
