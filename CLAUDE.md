@@ -572,7 +572,7 @@ assets/
                        times = off (`partial`/`curata`/`official` 1/-1/0).
                        Sort also offers **SAO** wherever sao.js is loaded
                        (all-characters, /search; the Worker hands
-                       saoCompare to init()).
+                       saoSort to init()).
                        **Common Terms** is a search box like Creator's:
                        COMMON_TERMS (the SAO sheet's openings) in the
                        drop-down, anything typed can be picked too.
