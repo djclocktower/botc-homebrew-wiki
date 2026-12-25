@@ -314,12 +314,15 @@ test('switched off, nothing is asked for, kept or written, and it goes off witho
   assert.deepEqual([b.store.size, b.local.size], [0, 0], 'the first visit after it goes off clears up');
   for (let i = 0; i < 2; i++) { same(await b.visit(), await truth(f)); assert.deepEqual(b.asked, ['/' + path]); }
   assert.deepEqual([b.store.size, b.local.size, f.env.ART.files.size], [0, 0, marks]);
-  assert.equal((await f.request('/' + path + '&since=x', { headers: CHROME })).headers.get('X-Botc-Feed-Changes'), null);
+  assert.equal((await f.request('/' + path + '&since=x', { headers: CHROME })).headers.get('X-Botc-Feed-Changes'), 'off');
   assert.equal((await flip(true)).status, 200);
   await b.visit(); assert.equal(b.store.size, 1);
   // A site that never set it is off.
   const g = await fixture(); t.after(() => g.finish());
-  assert.equal((await g.request('/' + path, { headers: CHROME })).headers.get('X-Botc-Feed-Changes'), null);
+  const first = await g.request('/' + path, { headers: CHROME }), tag = first.headers.get('ETag');
+  assert.equal(first.headers.get('X-Botc-Feed-Changes'), 'off');
+  // A 304 has to say it too, or the browser goes by its stored copy's "on".
+  if (tag) assert.equal((await g.request('/' + path, { headers: { ...CHROME, 'If-None-Match': tag } })).headers.get('X-Botc-Feed-Changes'), 'off');
 });
 
 test('a long run of real saves, drafts, deletes, renames and collection edits stays byte for byte the feed', async t => {

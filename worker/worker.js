@@ -7567,7 +7567,7 @@ let _feedChanges = false;
 // header. Safari (every browser on an iPhone) and Firefox send no such header
 // and get exactly what they always got. TO WIDEN IT, change this line and
 // SUPPORTED in assets/feed-changes.js together.
-const feedChangesFor = request => _feedChanges && /"Chromium"/.test(request.headers.get('Sec-CH-UA') || '');
+const feedChangesFor = request => /"Chromium"/.test(request.headers.get('Sec-CH-UA') || '');
 
 // True when contentVersion() can answer from this isolate's memo without a
 // D1 read. ssrRoute() uses it to decide whether a page's own row should be
@@ -11665,7 +11665,10 @@ const app = {
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);
-      const changes = table === 'characters' && fields !== 'full' && feedChangesFor(request) ? { 'X-Botc-Feed-Changes': 'on' } : null;
+      // "off" is said out loud: on a 304 the browser keeps the headers of its
+      // stored copy, so one that only went missing would still read "on".
+      const changes = table === 'characters' && fields !== 'full' && feedChangesFor(request)
+        ? { 'X-Botc-Feed-Changes': _feedChanges ? 'on' : 'off' } : null;
 
       // The browser already has this feed, whichever version it came with.
       const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
@@ -11677,7 +11680,7 @@ const app = {
       }
 
       // A browser that kept an older copy names it and gets what changed.
-      const since = changes && url.searchParams.get('since');
+      const since = changes && _feedChanges && url.searchParams.get('since');
       if (since) {
         const still = await feedUnchanged(env, ctx, table, fields, version, since);
         const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);
