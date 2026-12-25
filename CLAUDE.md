@@ -3779,6 +3779,14 @@ a third host is one row of that map.
   the save), then the set page. A 429 stops the run; rows already done are
   skipped on the next press, and a set page made in this sitting is updated,
   not made again.
+- **Art three at a time, saves one at a time** (`LANES` in the page; `settle()`
+  and `writeAll()` in importer.js). Identities are asked for together and handed
+  out in file order, so each comes out as one at a time would give. Saves never
+  overlap: two racing for one address can leave a page with none, and Recently
+  Added follows the order they land in. An error from the wiki, a lost request
+  or an answer over `SLOW_MS` drops the rest of the run to one at a time.
+  Nothing new is asked after a 429, and an icon already uploaded is not sent
+  again on the next press (`r.placed`).
 - **Art** is read through a canvas and standardized (`art-normalize.js`,
   icons only) before `/api/upload`. When the host will not allow that and the
   image is on Bloodstar, `/api/bloodstar-art` copies it server-side and the

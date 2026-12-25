@@ -202,3 +202,89 @@ test('importer: a set page takes the name typed on the form over the source\'s',
   assert.equal(coll.name, 'Mine'); assert.equal(coll.displayName, 'Mine');
   assert.equal(I.setPage({ meta: { name: 'Src' } }, { destination: 'script' }, 'src', [], {}).name, 'Src');
 });
+
+/* The run (settle, writeAll) against a wiki kept in memory: what overlaps is
+   counted, not timed. */
+function counter() {
+  const c = { now: 0, peak: 0, async on(fn) {
+    c.peak = Math.max(c.peak, ++c.now);
+    for (let i = 0; i < 30; i++) await null;
+    try { return await fn(); } finally { c.now--; }
+  } };
+  return c;
+}
+const names = list => list.map((name, i) => ({ id: 'x' + i, name, slug: '' }));
+
+test('importer: identities are asked for together and come out as one at a time gives', async () => {
+  const I = await load();
+  const live = new Set(['imp', 'warden', 'warden-set']);
+  const free = (name, avoid) => {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), used = s => live.has(s) || avoid.includes(s);
+    if (!used(base)) return base;
+    if (!used(base + '-set')) return base + '-set';
+    for (let i = 2; ; i++) if (!used(base + '-' + i)) return base + '-' + i;
+  };
+  // "Owl Set" asks for the name the second Owl is given.
+  const list = ['Warden', 'Owl', 'Warden', 'Owl', 'Owl Set', 'Warden 2', 'Imp', 'Owl', 'Constructor', 'Warden', ...Array.from({ length: 20 }, (_, i) => 'Solo ' + i)];
+  const before = [];
+  for (const n of list) before.push(free(n, ['owl-2', ...before]));
+  const rows = names(list), claimed = ['owl-2'], c = counter();
+  await I.settle(rows, claimed, () => 6, (r, avoid) => { const seen = [...avoid]; return c.on(() => free(r.name, seen)); });
+  assert.deepEqual(rows.map(r => r.slug), before);
+  assert.equal(new Set(claimed).size, list.length + 1);
+  assert.equal(c.peak, 6);
+});
+
+test('importer: a check that fails stops the run, with nothing left running', async () => {
+  const I = await load(), c = counter(); let asked = 0;
+  await assert.rejects(I.settle(names(Array.from({ length: 40 }, (_, i) => 'N' + i)), [], () => 6,
+    () => { const n = ++asked; return c.on(() => { if (n === 8) throw new Error('no'); return 's' + n; }); }), /no/);
+  assert.equal(c.now, 0);
+  assert.ok(asked < 20, 'asked ' + asked);
+});
+
+test('importer: art is copied three at a time, saves go one at a time in file order', async () => {
+  const I = await load(), prep = counter(), save = counter(), log = [], saved = new Set();
+  const rows = names(['Warden', 'Imp', 'Imp Alt', 'Warden', 'Warden', ...Array.from({ length: 15 }, (_, i) => 'Solo ' + i)]);
+  rows.forEach((r, i) => { r.slug = ['warden', 'imp-set', 'imp-set-alt', 'warden-2', 'warden-3'][i] || 'solo-' + i; });
+  await I.writeAll(rows, () => 3, r => {
+    // One art file between two characters: the second waits for the first's save.
+    if (r.slug === 'imp-set-alt') assert.ok(saved.has('imp-set'));
+    return prep.on(async () => {
+      if (r.slug === 'solo-7') throw new Error('unread');
+      for (let i = r.slug === 'warden' ? 600 : 200; i > 0; i--) await null;   // slower than a save, the first most
+      return r.slug;
+    });
+  }, (r, ready) => save.on(async () => {
+    log.push(r.slug);
+    await ready.then(s => { assert.equal(s, r.slug); saved.add(s); }, e => assert.equal(e.message, 'unread'));
+  }));
+  assert.deepEqual(log, rows.map(r => r.slug));
+  assert.equal(saved.size, rows.length - 1);
+  assert.equal(prep.peak, 3);
+  assert.equal(save.peak, 1);
+});
+
+test('importer: once told to slow down, the run finishes one at a time', async () => {
+  const I = await load(), c = counter(), after = counter(); let width = 3, n = 0;
+  await I.writeAll(names(Array.from({ length: 20 }, (_, i) => 'N' + i)).map(r => ({ ...r, slug: r.id })), () => width,
+    () => c.on(() => { if (++n === 5) width = 1; if (n > 8) return after.on(() => {}); }), (r, ready) => ready);
+  assert.equal(n, 20);
+  assert.equal(c.peak, 3);
+  assert.equal(after.peak, 1);
+});
+
+test('importer: the page slows down on trouble, and asks for nothing new after a 429', async () => {
+  const html = await read('mass-upload.html');
+  assert.match(html, /I\.settle\(/);
+  assert.match(html, /I\.writeAll\(todo, width/);
+  const req = html.slice(html.indexOf('var LANES = 3'), html.indexOf('var copies'));
+  const fresh = answer => vm.runInNewContext('(function () {' + req.slice(0, req.lastIndexOf('}') + 1) + '; return { request, width }; })()',
+    { Date, Promise, fetch: answer });
+  const after = async (answer, path = '/api/character') => { const x = fresh(answer); await x.request(path).catch(() => {}); return x.width(); };
+  assert.equal(await after(async () => ({ status: 200 })), 3);
+  assert.equal(await after(async () => ({ status: 503 })), 1);
+  assert.equal(await after(async () => { throw new Error('dropped'); }), 1);
+  const write = html.slice(html.indexOf('function prepareCharacter('), html.indexOf('function writeSet('));
+  assert.ok(write.split('unlessHalted()').length - 1 >= 3);
+});
