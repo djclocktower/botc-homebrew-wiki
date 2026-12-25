@@ -480,9 +480,12 @@
       }
       return what;
     }
-    function draw() {
-      var pick = $('t-pick').value;
-      $('rows').innerHTML = rows.map(function (r, i) {
+    /* Every row is written out, and only the ones that read differently are
+       put on the page: a tap on one of 200 characters changes one. */
+    var drawn = [];
+    function drawRows() {
+      var pick = $('t-pick').value, body = $('rows');
+      var html = rows.map(function (r, i) {
         var t = rowTags(r), pagey = r.kind === 'new' || r.kind === 'update';
         return '<tr id="row-' + i + '" class="' + (r.include ? '' : 'off') + '">' +
           '<td class="c"><input type="checkbox" data-act="inc" data-id="' + esc(r.id) + '"' + (r.include ? ' checked' : '') +
@@ -495,7 +498,13 @@
               (pick ? '<br><button type="button" class="mu-tog' + (t.indexOf(pick) >= 0 ? ' on' : '') + '" data-act="tag" data-id="' + esc(r.id) + '">' + esc(pick) + '</button>' : '')
             : '&mdash;') + '</td>' +
           '<td class="mu-state mu-state-' + (r.state || 'wait') + '">' + (r.stateHtml || (!r.include ? 'left out' : pagey ? 'waiting' : 'on the roster')) + '</td></tr>';
-      }).join('');
+      });
+      if (body.rows.length !== html.length) body.innerHTML = html.join('');
+      else html.forEach(function (h, i) { if (h !== drawn[i]) body.rows[i].outerHTML = h; });
+      drawn = html;
+    }
+    function draw() {
+      drawRows();
       var pages = rows.filter(function (r) { return r.include && (r.kind === 'new' || r.kind === 'update'); });
       var upd = pages.filter(function (r) { return r.kind === 'update'; }).length;
       var here = rows.filter(function (r) { return r.include && r.kind === 'existing'; }).length;
