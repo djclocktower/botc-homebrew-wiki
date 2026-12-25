@@ -476,6 +476,23 @@ const T = {
     await c.close();
   },
 
+  async 'the Token Tool\'s preview'(check) {
+    const icon = fs.readFileSync(ROOT + '/assets/art/' + fs.readdirSync(ROOT + '/assets/art').find(f => f.endsWith('.png')));
+    const c = await context({ hook: (r, u) => u.pathname.startsWith('/assets/art/') && (r.fulfill({ contentType: 'image/png', body: icon }), true) });
+    await c.addInitScript(() => localStorage.setItem('botc_token_set', '["char-9"]'));
+    const p = await open(c, '/tokens');
+    const size = () => p.$eval('#preview', b => { const i = b.querySelector('img'); return b.children.length + ':' + i.naturalWidth; });
+    await p.waitForSelector('#preview img', { state: 'attached', timeout: 90000 });
+    check('is drawn', await size() === '1:760', await size());
+    await p.click('#tt-tablist [data-tab=adjust]');
+    const src = await p.$eval('#preview img', i => i.src);
+    await p.$eval('#ga-icon_scale', r => { for (const v of [1.1, 1.2, 1.3]) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); } });
+    await p.waitForFunction(s => (document.querySelector('#preview img') || { src: s }).src !== s, src, { timeout: 30000 });
+    check('and again when a slider moves', await size() === '1:760', await size());
+    check('no errors', !p.errs.length, p.errs);
+    await c.close();
+  },
+
   async 'Icon Forge\'s drawer'(check) {
     const c = await context({ phone: true });
     const p = await open(c, '/iconforge');
