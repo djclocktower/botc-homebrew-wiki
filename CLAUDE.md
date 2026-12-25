@@ -1395,6 +1395,17 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        arrived or failed, 15 seconds in at the latest, and at
                        once when this browser already keeps it (startEngine():
                        side by side, a slow line gave the list a small share).
+                       **Previews are quick, what is kept is not**: only the two
+                       previews send `opts.quick`, which answers with an
+                       uncompressed PNG; a saved token and the sheets get a
+                       proper one, drawn from nothing. A preview keeps the
+                       last name, ability, background and icon (`_kept` in
+                       web_render.py): each notes the inputs it read and is
+                       used again only while they are the same, and any error
+                       draws the whole token from nothing.
+                       A slider draws at once where the last drawing took
+                       under 150 ms, and waits 280 ms where it took longer;
+                       one is drawn at a time and only the newest waits.
                        Its two character lists draw the 192px thumbnails
                        (thumbSrc() in token-tool.js); the tokens themselves
                        render from the originals (artAbs).

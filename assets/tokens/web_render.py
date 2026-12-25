@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os
+import io, re, math, json, os, struct, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -159,6 +159,125 @@ def render_character_token(entry, art_path, char_margin=1.05, adj=None):
     big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
                                   round(gen.DCY * (char_margin - 1))))
     return big
+
+# ----------------------------------------------------------------------------
+# PREVIEWS ONLY: WHAT DID NOT CHANGE IS NOT DRAWN AGAIN
+# ----------------------------------------------------------------------------
+# Moving one slider changes one layer of a token, so the last of each layer is
+# kept, one per kind and no more. Nobody lists what a layer depends on: it is
+# drawn from _Watched copies of its inputs, which note every value it reads,
+# and it is used again only while all of those are the same. What it uses that
+# is not a value (the name's outline, all of deco.py's art, the browser's
+# letters) must be the very same objects. An icon is compared by its bytes.
+# A kept picture must never be drawn on: copy it first.
+#
+# Sheets and saved tokens never come here: render_character_token() above draws
+# them from nothing, and so is a preview if anything below fails.
+_kept = {}
+KEEP_ART_PX = 2000000                # a bigger icon is used and let go
+_NOT_THERE = 'not there'             # no repr() is this
+
+class _Watched:
+    """A dict to read from, noting what was read. Anything else a layer tries
+    on it (a loop, len) is an error, and the token is drawn from nothing."""
+    __iter__ = None
+    def __init__(self, src): self.src, self.read = src, {}
+    def _note(self, k): self.read[k] = repr(self.src[k]) if k in self.src else _NOT_THERE
+    def __getitem__(self, k): self._note(k); return self.src[k]
+    def get(self, k, default=None): self._note(k); return self.src.get(k, default)
+    def __bool__(self): return True
+    def same(self, now): return all((repr(now[k]) if k in now else _NOT_THERE) == v for k, v in self.read.items())
+
+def _keep(kind, make, sources, objects=()):
+    objects = (glyphs.version, *objects)
+    old = _kept.get(kind)
+    if (old and len(old[1]) == len(objects) and all(x is y for x, y in zip(old[1], objects))
+            and all(w.same(now) for w, now in zip(old[0], sources))):
+        return old[2]
+    old = None
+    _kept.pop(kind, None)            # let the old one go before making the new
+    watched = [_Watched(s) for s in sources]
+    out = make(*watched)
+    _kept[kind] = (watched, objects, out)
+    return out
+
+def _trimmed(img):
+    """(the part with anything on it, where it goes), or None for a blank layer."""
+    box = img.getchannel('A').getbbox()
+    return (img.crop(box), box[:2]) if box else None
+
+def _noting(draw):
+    """(what draw() made, the letters it could not draw): a layer used again
+    has to report them again."""
+    before = set(glyphs.bad)
+    glyphs.bad.clear()
+    out = draw()
+    bad = set(glyphs.bad)
+    glyphs.bad.update(before)
+    return out, bad
+
+def _name_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_name(
+        entry['name'], float(a['name_size']), int(a['name_dy']), int(a['name_dx']),
+        float(a['name_arc']), float(a['name_kern']), a['name_gaps']))
+    return _trimmed(img), np.array(img)[:, :, 3] > 40, bad
+
+def _ability_layer(entry, a):
+    img, bad = _noting(lambda: gen.render_ability(entry['ability'], float(a['abil_size']), int(a['abil_dy'])))
+    return _trimmed(img), gen.fits, bad
+
+def _frame_layer(entry, a, o, name_mask):
+    """The background with its leaves and flower, at the size it is shown."""
+    frame = deco.frame_for(first_night=float(entry.get('firstNight', 0) or 0) > 0,
+                           other_night=float(entry.get('otherNight', 0) or 0) > 0,
+                           setup=bool(entry.get('setup')),
+                           reminders=len(entry.get('reminders', []) or []),
+                           name=entry['name'], adj=a, name_mask=name_mask)
+    cm = o['char_margin']
+    return frame.size, frame.resize((round(frame.width * cm), round(frame.height * cm)), Image.LANCZOS)
+
+def _icon(path):
+    with open(path, 'rb') as f:
+        raw = f.read()
+    old = _kept.get('icon')
+    if old and old[0] == raw:
+        return old[1]
+    _kept.pop('icon', None)
+    img = gen.autocrop(Image.open(io.BytesIO(raw)).convert('RGBA'))
+    if img.width * img.height <= KEEP_ART_PX:
+        _kept['icon'] = (raw, img)
+    return img
+
+def _preview_character_token(entry, art_path, char_margin, adj):
+    """render_character_token(), the same steps in the same order, from kept layers."""
+    a = _adj(adj)
+    name, nm, bad_name = _keep('name', _name_layer, (entry, a))
+    size, base = _keep('frame', lambda e, d, o: _frame_layer(e, d, o, nm),
+                       (entry, a, {'char_margin': char_margin}), (nm, *vars(deco).values()))
+    content = Image.new('RGBA', size, (0, 0, 0, 0))
+    gen.place_art(content, _icon(art_path), nm,
+                  int(a['icon_dx']), int(a['icon_dy']), float(a['icon_scale']),
+                  float(a['icon_rot']))
+    ability, fits, bad_ability = _keep('ability', _ability_layer, (entry, a))
+    for layer in (ability, name):
+        if layer:
+            content.alpha_composite(*layer)
+    if float(a['all_scale']) != 1.0:
+        content = _clip_to_disk(content, deco._DISK)
+    big = base.copy()
+    big.alpha_composite(content, (round(gen.DCX * (char_margin - 1)),
+                                  round(gen.DCY * (char_margin - 1))))
+    gen.fits = fits
+    glyphs.bad.update(bad_name | bad_ability)
+    return big
+
+def preview_character_token(entry, art_path, char_margin=1.05, adj=None):
+    try:
+        return _preview_character_token(entry, art_path, char_margin, adj)
+    except Exception:
+        _kept.clear()
+        glyphs.begin(); gen.fits = True
+        return render_character_token(entry, art_path, char_margin, adj)
 
 def _premade_token(path, char_margin=1.05):
     """A finished token image (the wiki's saved art/{slug}-token.png), used in
@@ -449,7 +568,22 @@ def geometry():
 missing_glyphs = glyphs.missing
 add_glyphs = glyphs.add
 
+def _quick_png(img):
+    """A PNG with nothing squeezed. Squeezing was most of what a preview cost,
+    for a picture that never leaves the page. Same pixels, bigger file."""
+    img = img.convert('RGBA')
+    w, h = img.size
+    rows = np.zeros((h, w * 4 + 1), np.uint8)              # each row: filter 0, then its pixels
+    rows[:, 1:] = np.frombuffer(img.tobytes(), np.uint8).reshape(h, w * 4)
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(data, zlib.crc32(kind)))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows.tobytes(), 0)) + chunk(b'IEND', b''))
+
+quick = b''                          # the picture of the last preview asked for with opts.quick
+
 def web_preview(entry_json, opts_json):
+    global quick
     e = json.loads(entry_json); o = json.loads(opts_json)
     art = e.get('_art')
     art_ok = bool(art) and os.path.exists(art)
@@ -469,12 +603,22 @@ def web_preview(entry_json, opts_json):
     else:
         if not art_ok:
             return json.dumps({'error': 'art-missing'})
-        img = render_character_token(e, art, float(o.get('char_margin', 1.05)), a)
+        draw = preview_character_token if o.get('quick') else render_character_token
+        img = draw(e, art, float(o.get('char_margin', 1.05)), a)
     sc = float(o.get('preview_scale', 0.42))
     img = img.resize((max(1, round(img.width*sc)), max(1, round(img.height*sc))), Image.LANCZOS)
-    b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
-    return json.dumps({'png': _b64.b64encode(b.getvalue()).decode(),
-                       'long': not gen.fits, 'letters': bool(glyphs.bad)})
+    out = {'long': not gen.fits, 'letters': bool(glyphs.bad)}
+    if o.get('quick'):               # shown and thrown away: the worker takes the bytes
+        quick = _quick_png(img)
+    else:                            # kept (saved to a page): a proper, small PNG
+        b = io.BytesIO(); img.convert('RGBA').save(b, 'PNG')
+        out['png'] = _b64.b64encode(b.getvalue()).decode()
+    return json.dumps(out)
+
+def take_quick():
+    global quick
+    b, quick = quick, b''
+    return b
 
 def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)
