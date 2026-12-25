@@ -4707,7 +4707,7 @@ the rules and `markHTML()`, the one way a mark is drawn (a CSS tooltip,
   computed on save and refreshed by the nightly cron (`refreshMarkNames()`),
   and at once when a page is saved crediting its owner under a name the mark
   does not list yet (`markNamesAfterSave()`, from `logActivity()`: one PK read
-  for an owner with no mark) or an admin links/unlinks a creator name.
+  for an owner with no mark; a page save does not wait for it) or an admin links/unlinks a creator name.
   Cached on the content version; every mark change bumps it (scope `all`), so
   the SSR pages that draw marks roll with it. `setMarkRegistry()` installs it
   before an SSR render; a failed read falls back to the legacy table and marks
@@ -6006,6 +6006,18 @@ count is per request (`timedEnv()` wraps `env.DB` for those routes), and the
 header is added to the response only, never to a copy stored in
 `caches.default`. In Workers, time advances only across I/O, so `dur` is
 wall time spent waiting, not CPU.
+
+**A save asks for things together as well** (`save-trips.test.mjs` counts the
+waits). The write gate reads the session, the account's flags and the wiki lock
+at once; `saveReads()` reads the row and its protection while the limiter
+counts; uploads, comments and favorites do the same. An early read is never an
+answer: each is awaited where its check always stood, so the same refusal comes
+first and nothing is written before every check has passed. The writes stay one
+after another: old version, page, address, content version, log. Only pruning
+old versions and `markNamesAfterSave()` are not waited for (`ctx`), and both
+already failed in silence. Do not move a check's read further from the write
+it guards, and do not batch the revision with the page: a failed history must
+not undo a save.
 
 **Not adopted: D1 read replication (`env.DB.withSession()`).** With
 replication off it does nothing; with it on, a replica can lag the primary.
