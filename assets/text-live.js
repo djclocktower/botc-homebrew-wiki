@@ -680,7 +680,10 @@
   function useCatalog(entries, stale) {
     if (!setIndex(entries)) return;
     idleNote();
-    if (stale) refreshCatalog();
+    if (!stale) return;
+    // The old list works meanwhile, so the page being read loads first.
+    if (document.readyState === 'complete') refreshCatalog();
+    else window.addEventListener('load', refreshCatalog, { once: true });
   }
 
   function loadScanner() {
@@ -700,6 +703,7 @@
       if (!TS) { note('could not read the site’s files'); return; }
       note('reading the site…');
       return TS.scan({
+        quiet: true,
         onProgress: function (done, total) { note('reading the site… ' + done + '/' + total); }
       }).then(function (res) {
         TS.saveCatalog(res.entries);
