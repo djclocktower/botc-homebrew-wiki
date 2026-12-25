@@ -1138,7 +1138,14 @@ needs its ratio re-measured or it is picked at the wrong size.
   plain-paper look. "Shuffle" rolls one hue for the ribbon, title and back.
 - **Things a soak test of 30 random wiki scripts found (2026-10)**, each
   easy to reintroduce:
-  - **Every html-to-image capture passes `includeQueryParams: true`.** The
+  - **Every html-to-image capture takes its options from `captureOpts()`**
+    (export.js), which carries the two below.
+  - `includeStyleProperties` is every property the browser lists except the
+    `--variables` (`realProperties()`, util.js). The library copies them all
+    onto every node, and the wiki's colour table was two thirds of them. Do
+    not cut it to a list kept by hand: a list goes stale when a renderer uses
+    one more property, and the picture is wrong with no error.
+  - `includeQueryParams: true`. The
     library caches embedded images by URL with the query stripped, and every
     off-site image is `images.weserv.nl/?url=…`, so without it the first
     off-site picture fetched was reused for all of them (a script's logo
