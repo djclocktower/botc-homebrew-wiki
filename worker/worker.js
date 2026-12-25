@@ -592,12 +592,9 @@ function pageImageWidths(d, add) {
 }
 async function stampPageImageWidths(env, origin, d) {
   const add = {};
-  for (const p of [d.header, d.logo]) {
-    if (typeof p === 'string' && PAGE_IMG_RE.test(p) && !(p in add)) {
-      const w = await sourceImageWidth(env, origin, p);
-      if (w) add[p] = w;
-    }
-  }
+  const own = [...new Set([d.header, d.logo])].filter(p => typeof p === 'string' && PAGE_IMG_RE.test(p));
+  const widths = await Promise.all(own.map(p => sourceImageWidth(env, origin, p)));
+  own.forEach((p, i) => { if (widths[i]) add[p] = widths[i]; });
   // Only what was just measured: a client cannot hand in a width.
   delete d.imageW;
   const w = pageImageWidths(d, add);
@@ -1409,12 +1406,15 @@ function lowerFirst(str) { return str.charAt(0).toLowerCase() + str.slice(1); }
 // One answer per request: several routes ask more than once (the admin gate,
 // then the route itself), and each answer now costs a D1 read.
 const _sessionOf = new WeakMap();
-function getSession(env, request) {
+// `onUser(userId)` runs once the cookie has named an account and BEFORE that
+// account is checked, so a caller can start reads of its own beside the check.
+// Nothing it starts may be acted on until this function has answered.
+function getSession(env, request, onUser) {
   let p = _sessionOf.get(request);
-  if (!p) { p = readSession(env, request); _sessionOf.set(request, p); }
+  if (!p) { p = readSession(env, request, onUser); _sessionOf.set(request, p); }
   return p;
 }
-async function readSession(env, request) {
+async function readSession(env, request, onUser) {
   const cookie = request.headers.get('Cookie') || '';
   // Anchored to the start of a cookie, so `xbotc_session=` (any other site's
   // cookie that happens to end in the name) can never be read as ours.
@@ -1431,6 +1431,7 @@ async function readSession(env, request) {
   let sess;
   try { sess = { token: m[1], ...JSON.parse(raw) }; } catch { return null; }
   if (!sess || !sess.userId) return null;
+  if (onUser) onUser(sess.userId);
   // The account as it is NOW, one primary-key read: a session minted before
   // the last revoke is over, and isAdmin is D1's answer rather than whatever
   // the cookie was minted with — so a promotion counts at once and a demotion
@@ -2323,8 +2324,19 @@ async function writeCharacterData(env, pages) {
   return failed;
 }
 
+// The username behind a session, for the history and the log: the one the write
+// gate read with the account's flags, else a read. Null when it cannot be read.
+async function actorName(env, sess) {
+  if (sess && sess.nameNow !== undefined) return sess.nameNow;
+  try {
+    const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
+    return u ? u.username : null;
+  } catch { return null; /* non-fatal */ }
+}
+
 // ---- activity log helper ----
-async function logActivity(env, sess, action, entityType, slug, name) {
+// With `ctx`, the creator mark is refreshed without the caller waiting for it.
+async function logActivity(env, sess, action, entityType, slug, name, ctx) {
   // Bulk actions arrive as 'bulk-publish', 'bulk-delete', ...
   if (FEED_CHANGING_ACTIONS.has(action) || String(action || '').startsWith('bulk-')) {
     await bumpContentVersion(env, entityType);
@@ -2332,13 +2344,11 @@ async function logActivity(env, sess, action, entityType, slug, name) {
   // Creator marks follow new credit names straight away (see refreshMarkNames).
   if (entityType === 'creator') await refreshMarkNames(env).catch(() => {});
   else if (['create', 'update', 'publish', 'restore', 'rollback', 'suggestion-approve'].includes(action)) {
-    await markNamesAfterSave(env, entityType, slug);
+    // After the bump above: a refresh reads lists cached on the version.
+    const marks = markNamesAfterSave(env, entityType, slug);
+    if (ctx) ctx.waitUntil(marks); else await marks;
   }
-  let username = null;
-  try {
-    const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
-    username = u ? u.username : null;
-  } catch { /* non-fatal: still log with null username */ }
+  const username = await actorName(env, sess);
   try {
     await env.DB.prepare(
       `INSERT INTO activity_log (user_id, username, action, entity_type, entity_slug, entity_name)
@@ -2471,8 +2481,10 @@ function diffFieldLabels(beforeJSON, afterJSON) {
 }
 
 // Snapshot an existing row before it gets overwritten. `edited_by` records
-// who made the edit that replaced this version. Never blocks the save.
-async function saveRevision(env, sess, type, row) {
+// who made the edit that replaced this version. Never blocks the save. The
+// snapshot is always stored before this returns; with `ctx`, taking the oldest
+// versions off the end is not waited for.
+async function saveRevision(env, sess, type, row, ctx) {
   // Drafts have no history: they are saved over constantly while being
   // written and nobody wants those versions back, so a page's history starts
   // at the version that was published. What is snapshotted is the version
@@ -2480,18 +2492,15 @@ async function saveRevision(env, sess, type, row) {
   if ((row.status || 'published') !== 'published') return;
   try {
     await ensureRevisionsTable(env);
-    let by = null;
-    try {
-      const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
-      by = u ? u.username : null;
-    } catch { /* non-fatal */ }
+    const by = await actorName(env, sess);
     await env.DB.prepare(
       'INSERT INTO revisions (entity_type, slug, name, status, data, edited_by) VALUES (?,?,?,?,?,?)'
     ).bind(type, row.slug, row.name || null, row.status || 'published', row.data, by).run();
-    await env.DB.prepare(
+    const prune = env.DB.prepare(
       `DELETE FROM revisions WHERE entity_type=? AND slug=? AND id NOT IN (
          SELECT id FROM revisions WHERE entity_type=? AND slug=? ORDER BY id DESC LIMIT ${REVISIONS_KEEP})`
-    ).bind(type, row.slug, type, row.slug).run();
+    ).bind(type, row.slug, type, row.slug).run().catch(() => { /* the next save prunes it */ });
+    if (ctx) ctx.waitUntil(prune); else await prune;
   } catch { /* history must never break a write */ }
 }
 
@@ -4675,11 +4684,11 @@ function profileThemeBase(userId) { return 'avatars/u' + userId; }
 // but bans and demotions must apply immediately, not when the cookie expires.
 async function getAccountFlags(env, userId) {
   try {
-    return await env.DB.prepare('SELECT is_admin, banned FROM users WHERE id=?').bind(userId).first();
+    return await env.DB.prepare('SELECT is_admin, banned, username FROM users WHERE id=?').bind(userId).first();
   } catch {
     // banned column not created yet
-    const r = await env.DB.prepare('SELECT is_admin FROM users WHERE id=?').bind(userId).first().catch(() => null);
-    return r ? { is_admin: r.is_admin, banned: 0 } : null;
+    const r = await env.DB.prepare('SELECT is_admin, username FROM users WHERE id=?').bind(userId).first().catch(() => null);
+    return r ? { is_admin: r.is_admin, banned: 0, username: r.username } : null;
   }
 }
 
@@ -5213,15 +5222,21 @@ function isApprovedEditor(sess, d) {
 async function sanitizeEditors(env, v, ownerId) {
   const list = [], unknown = [], seen = new Set();
   if (!Array.isArray(v)) return { list, unknown };
-  for (const raw of v.slice(0, PAGE_EDITORS_MAX * 2)) {
+  const posted = v.slice(0, PAGE_EDITORS_MAX * 2);
+  const idOf = raw => raw && typeof raw === 'object' ? parseInt(raw.id, 10) : NaN;
+  // The ones already on the list come back as pairs: looked up together, and
+  // read below in the order they were posted.
+  const byId = posted.map(raw => idOf(raw) > 0
+    ? env.DB.prepare('SELECT id, username FROM users WHERE id=?').bind(idOf(raw)).first().catch(() => null) : null);
+  for (const [i, raw] of posted.entries()) {
     const name = typeof raw === 'string' ? raw
       : (raw && typeof raw === 'object' ? String(raw.username || '') : '');
     // A pair is resolved by id alone: a renamed editor stays on the list, and
     // a deleted one drops off instead of passing to the next owner of the name.
-    const id = raw && typeof raw === 'object' ? parseInt(raw.id, 10) : NaN;
+    const id = idOf(raw);
     if (!name.trim() && !(id > 0)) continue;
     const u = id > 0
-      ? await env.DB.prepare('SELECT id, username FROM users WHERE id=?').bind(id).first().catch(() => null)
+      ? await byId[i]
       : await selectUserByName(env, 'id, username', name).catch(() => null);
     if (!u) { if (unknown.length < PAGE_EDITORS_MAX) unknown.push(normUsername(name)); continue; }
     // The owner is not a guest on their own page, and an account listed twice
@@ -6037,6 +6052,22 @@ async function getEntityRow(env, type, slug, opts) {
   return opts && opts.strict ? q : q.catch(() => null);
 }
 
+/* What every save asks first, sent while the limiter is still counting: the
+   row it is about, and whether an admin has protected it. `row(slug)` and
+   `guarded(slug)` give those answers for the slug that was posted and read
+   afresh for any other. A row that could not be read still throws, and a
+   protection that could not be read still counts as protected. */
+function saveReads(env, sess, type, posted) {
+  const key = typeof posted === 'string' && posted.length <= 200 ? posted : '';
+  const row = key ? getEntityRow(env, type, key, { strict: true }) : null;
+  if (row) row.catch(() => {});   // reported where it is awaited, if it ever is
+  const guarded = key && !sess.isAdmin ? isProtected(env, type, key) : null;
+  return {
+    row: slug => row && slug === key ? row : getEntityRow(env, type, slug, { strict: true }),
+    guarded: slug => guarded && slug === key ? guarded : isProtected(env, type, slug)
+  };
+}
+
 // ---- history: resolving a page of any revisable type ----
 // `revisions` rows are written for wiki pages too (saveRevision is called on
 // every /api/wiki-page save), but both the read and the rollback route gated
@@ -6147,15 +6178,17 @@ function officialPrefixed(slug) {
    Throws on a read error; the save treats that as "try again", not "free". */
 async function identityParked(env, slug) {
   await ensureUrlSlugColumn(env);
+  const moved = (async () => {
+    await ensureRedirectsTable(env);
+    return env.DB.prepare(
+      `SELECT 1 AS hit FROM redirects r WHERE r.entity_type='character' AND r.from_slug=? AND ${LIVE_REDIRECT_SQL} LIMIT 1`
+    ).bind(slug).first();
+  })();
+  moved.catch(() => {});   // thrown below, unless the first answer settles it
   const own = await env.DB.prepare(
     "SELECT 1 AS hit FROM characters WHERE url_slug=? AND slug<>? AND status<>'deleted' LIMIT 1"
   ).bind(slug, slug).first();
-  if (own) return true;
-  await ensureRedirectsTable(env);
-  const r = await env.DB.prepare(
-    `SELECT 1 AS hit FROM redirects r WHERE r.entity_type='character' AND r.from_slug=? AND ${LIVE_REDIRECT_SQL} LIMIT 1`
-  ).bind(slug).first();
-  return !!r;
+  return !!own || !!(await moved);
 }
 
 /* Would this NEW identity share an R2 art slot with another character? Art
@@ -11266,9 +11299,10 @@ async function artRowStamp(env, key, prefer) {
    path that is not its slug (art/vampire-good.png) is found by that path in
    its JSON — a scan, so only when the key matched no slug, which is also
    the case for a NEW character whose art is uploaded before its row exists.
-   Fails soft: a miss here costs a stale picture, never the upload. */
-async function touchArtRow(env, key) {
-  if (!key.startsWith('art/')) return false;
+   Fails soft: a miss here costs a stale picture, never the upload.
+   Given `prefer`, answers with the touched row's new stamp (artRowStamp). */
+async function touchArtRow(env, key, prefer) {
+  if (!key.startsWith('art/')) return null;
   // Every row the key can name (artRowSlugs): when it names two, both may be
   // drawing this very file, so both versions roll.
   const slugs = artRowSlugs(key);
@@ -11279,9 +11313,11 @@ async function touchArtRow(env, key) {
       r = await env.DB.prepare(`UPDATE characters SET updated_at=datetime('now') WHERE status IS NOT 'deleted' AND instr(data, ?) > 0`).bind('"' + key + '"').run();
       n = (r && r.meta && r.meta.changes) || 0;
     }
-    if (n) await bumpContentVersion(env, 'character');
-    return n > 0;
-  } catch { return false; }
+    if (!n) return null;
+    const stamp = prefer ? artRowStamp(env, key, prefer) : null;   // never rejects
+    await bumpContentVersion(env, 'character');
+    return await stamp;
+  } catch { return null; }
 }
 
 /* Public reading HTML is shared by every viewer. Only cookie-free GET
@@ -15767,20 +15803,6 @@ const app = {
 
     // ---------- WRITES (logged-in users; ownership enforced) ----------
     if (method === 'POST' && path.startsWith('/api/')) {
-      const sess = await getSession(env, request);
-      if (!sess) return jsonResponse({ error: 'Not logged in. Create an account or log in first.' }, { status: 401 });
-
-      // Fresh account flags from D1: bans and admin promotions/demotions
-      // apply immediately instead of when the 30-day session cookie expires.
-      const acctFlags = await getAccountFlags(env, sess.userId);
-      if (!acctFlags) return jsonResponse({ error: 'Not logged in.' }, { status: 401, 'Set-Cookie': clearCookie() });
-      sess.isAdmin = !!acctFlags.is_admin;
-
-      // Every /api/admin/* endpoint (plus lock/seed/backup) is admin-only.
-      const adminOnly = path.startsWith('/api/admin/') ||
-                        path === '/api/lock' || path === '/api/seed' || path === '/api/backup';
-      if (adminOnly && !sess.isAdmin) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
-
       // Content writes are blocked while the wiki is locked (true freeze,
       // applies to admins too). Lock toggle + seed are intentionally exempt.
       // Posting a comment counts as a content write: a wiki locked because of
@@ -15792,6 +15814,30 @@ const app = {
       // would belong to is refused here anyway.
       const isContentWrite = ['/api/character', '/api/collection', '/api/script', '/api/wiki-page', '/api/publish', '/api/delete', '/api/upload', '/api/bloodstar-art', '/api/comments', '/api/jinx',
         '/api/page-rollback', '/api/suggest', '/api/suggestion', '/api/fancy-design', '/api/script-image', '/api/starlit', '/api/starlit-file', '/api/official-tags'].includes(path) && method !== 'GET';
+
+      // The session, the account's flags and the lock are three independent
+      // reads, sent together and answered in the order they always were.
+      let flagsRead = null, lockRead = null;
+      const sess = await getSession(env, request, userId => {
+        flagsRead = getAccountFlags(env, userId);
+        flagsRead.catch(() => {});   // reported where it is awaited, if it ever is
+        if (isContentWrite) lockRead = isWikiLocked(env);
+      });
+      if (!sess) return jsonResponse({ error: 'Not logged in. Create an account or log in first.' }, { status: 401 });
+
+      // Fresh account flags from D1: bans and admin promotions/demotions
+      // apply immediately instead of when the 30-day session cookie expires.
+      const acctFlags = await (flagsRead || getAccountFlags(env, sess.userId));
+      if (!acctFlags) return jsonResponse({ error: 'Not logged in.' }, { status: 401, 'Set-Cookie': clearCookie() });
+      sess.isAdmin = !!acctFlags.is_admin;
+      // For the history and the log (actorName). None of these routes can
+      // change a username.
+      if (isContentWrite) sess.nameNow = acctFlags.username;
+
+      // Every /api/admin/* endpoint (plus lock/seed/backup) is admin-only.
+      const adminOnly = path.startsWith('/api/admin/') ||
+                        path === '/api/lock' || path === '/api/seed' || path === '/api/backup';
+      if (adminOnly && !sess.isAdmin) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
 
       // What a SUSPENDED account may still reach. Everything else that writes
       // is closed to them. The old rule only covered the content-write list
@@ -15814,7 +15860,7 @@ const app = {
       if (acctFlags.banned && !BANNED_ALLOWED.has(path)) {
         return jsonResponse({ error: 'This account is suspended. You can contact the admins from your account page.' }, { status: 403 });
       }
-      if (isContentWrite && await isWikiLocked(env)) {
+      if (isContentWrite && await (lockRead || isWikiLocked(env))) {
         return jsonResponse({ error: 'The wiki is locked. Editing and page creation are temporarily disabled.' }, { status: 423 });
       }
 
@@ -16346,6 +16392,9 @@ const app = {
         // made by the browser right after the image it copies, so it draws on
         // its own allowance rather than the one an import's art is counted
         // against (see WRITE_LIMITS).
+        // Whose slot it is gets asked at the same time, and answered below.
+        const slotRead = uploadSlotDenied(env, sess, key);
+        slotRead.catch(() => {});
         {
           const limited = await writeLimited(env, request, sess, uploadLimitKind(key));
           if (limited) return limited;
@@ -16386,7 +16435,7 @@ const app = {
         }
 
         {
-          const denied = await uploadSlotDenied(env, sess, key);
+          const denied = await slotRead;
           if (denied) return denied;
         }
         // The character editors upload the art and THEN save the row, and
@@ -16444,8 +16493,7 @@ const app = {
         // except for character art, where touchArtRow() rolls the row's
         // version so the year-long image cache lets the new picture through.
         await logActivity(env, sess, 'upload', 'image', key, Math.round(bytes.length / 1024) + ' KB');
-        const touched = await touchArtRow(env, key);
-        const stamp = touched ? await artRowStamp(env, key, { slug: artRow && artRow.slug }) : null;
+        const stamp = await touchArtRow(env, key, { slug: artRow && artRow.slug });
         return jsonResponse({
           ok: true, path: '/assets/' + key, etag: stored && stored.etag,
           ...(stamp && stamp.updated_at ? { updatedAt: stamp.updated_at } : {})
@@ -17148,12 +17196,18 @@ const app = {
         if (acctFlags.banned) {
           return jsonResponse({ error: 'This account is suspended and cannot post comments.' }, { status: 403 });
         }
-        if (await rateLimited(env, request, 'comment', 30, 3600, { sess })) {
+        const counted = rateLimited(env, request, 'comment', 30, 3600, { sess });
+        const b = await request.json().catch(() => ({}));
+        const targetRead = (async () => commentTarget(env, String(b.type || ''), String(b.slug || '')))();
+        targetRead.catch(() => {});
+        // No column yet reads as not agreed, which is what it means.
+        const termsRead = env.DB.prepare('SELECT comment_terms FROM users WHERE id=?')
+          .bind(sess.userId).first().catch(() => null);
+        if (await counted) {
           return tooManyResponse('Too many comments in the last hour. Try again later.', 3600);
         }
-        const b = await request.json().catch(() => ({}));
+        const target = await targetRead;
         const type = String(b.type || '');
-        const target = await commentTarget(env, type, String(b.slug || ''));
         if (!target) return jsonResponse({ error: 'That page does not exist (or is not published yet).' }, { status: 404 });
         const body = String(b.body || '').replace(/\r\n/g, '\n').trim().slice(0, COMMENT_MAX);
         // An image on its own is a comment — a screenshot of the bug, the
@@ -17166,8 +17220,7 @@ const app = {
         await ensureCommentTables(env);
         // First-time commenters must accept the terms; the client sends
         // agree:true from the modal alongside their first comment.
-        const u = await env.DB.prepare('SELECT comment_terms FROM users WHERE id=?')
-          .bind(sess.userId).first().catch(() => null);
+        const u = await termsRead;
         let agreed = u && String(u.comment_terms || '') === COMMENT_TERMS_VERSION;
         if (!agreed && b.agree) {
           await env.DB.prepare('UPDATE users SET comment_terms=? WHERE id=?')
@@ -17282,14 +17335,16 @@ const app = {
 
       // ---- content create / update ----
       if (path === '/api/character') {
-        {
-          const limited = await writeLimited(env, request, sess, 'character');
-          if (limited) return limited;
-        }
+        const counted = writeLimited(env, request, sess, 'character');
         // `let`, not `const`: the tags-only branch below replaces the posted
         // page with the stored one, and esbuild refuses a const reassignment
         // at build time (which is what failed the Cloudflare deploy).
         let c = await readPost(request);
+        const early = saveReads(env, sess, 'character', c && c.slug);
+        {
+          const limited = await counted;
+          if (limited) return limited;
+        }
         if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (typeof c !== 'object' || !c.slug || !c.team)
           return jsonResponse({ error: 'Missing required fields' }, { status: 400 });
@@ -17376,7 +17431,7 @@ const app = {
           c.slug = renameFrom;
         }
         let existing;
-        try { existing = await getEntityRow(env, 'character', c.slug, { strict: true }); }
+        try { existing = await early.row(c.slug); }
         catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         if (!existing) {
           // A NEW identity: never the official-roster prefix, and never one a
@@ -17392,13 +17447,15 @@ const app = {
             return jsonResponse({ error: 'A character\u2019s URL cannot start with \u201coff-\u201d. Pick a different name.' }, { status: 400 });
           }
           let parked;
+          const clashRead = artSlotClash(env, c.slug);
+          clashRead.catch(() => {});
           try { parked = await identityParked(env, c.slug); }
           catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
           if (parked) {
             return jsonResponse({ error: 'That URL still belongs to a page that was renamed. Pick a different name.' }, { status: 409 });
           }
           let clash;
-          try { clash = await artSlotClash(env, c.slug); }
+          try { clash = await clashRead; }
           catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
           if (clash) {
             return jsonResponse({ error: 'That URL would share its icon file with another character. Pick a different name.' }, { status: 409 });
@@ -17421,7 +17478,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'character', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -17591,7 +17648,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(c, existing, status);
-        if (existing) await saveRevision(env, sess, 'character', existing);
+        if (existing) await saveRevision(env, sess, 'character', existing, ctx);
         // A create never lands on a row it did not load: one that appeared
         // since (two saves racing for one name) is a conflict, not an update
         // made in somebody else's name.
@@ -17612,7 +17669,9 @@ const app = {
         // Never lose a save over an address.
         const { address, movedFrom } = await refreshCharAddress(
           env, c.slug, c, existing ? existing.owner_id : sess.userId, existing);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name);
+        // The stamp this save left; nothing after this point moves it.
+        const savedRead = getEntityRow(env, 'character', c.slug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'character', c.slug, c.name, ctx);
         badgeSave(env, ctx, request, sess.userId, 'character', c.slug, existing, firstTags);
         if (tagLog) ctx.waitUntil(recordTagFeedback(env, sess, c.slug, tagLog, splitTags(c.tags)).catch(e => console.error('tag-feedback', e)));
         if (existing && perm !== 'owner') {
@@ -17631,7 +17690,7 @@ const app = {
         if (movedFrom) {
           await logActivity(env, sess, 'rename', 'character', c.slug, c.name + ' (was /c/' + movedFrom + ')');
         }
-        const savedRow = await getEntityRow(env, 'character', c.slug);
+        const savedRow = await savedRead;
         return jsonResponse({
           ok: true, slug: c.slug, page: 'c/' + address, address,
           // The address it used to have, when this save moved it.
@@ -17694,12 +17753,16 @@ const app = {
       }
 
       if (path === '/api/favorite') {
-        if (await rateLimited(env, request, 'fav', 300, 3600, { sess })) {
+        const counted = rateLimited(env, request, 'fav', 300, 3600, { sess });
+        const b = await request.json().catch(() => null);
+        const known = !!b && FAVORITE_TYPES.includes(b.type);
+        const targetRead = known ? favoriteTarget(env, b.type, b.slug, url.origin) : null;
+        if (targetRead) targetRead.catch(() => {});
+        if (await counted) {
           return tooManyResponse('Too many favorite changes in the last hour. Try again later.', 3600);
         }
-        const b = await request.json().catch(() => null);
-        if (!b || !FAVORITE_TYPES.includes(b.type)) return jsonResponse({ error: 'Unknown page type' }, { status: 400 });
-        const target = await favoriteTarget(env, b.type, b.slug, url.origin);
+        if (!known) return jsonResponse({ error: 'Unknown page type' }, { status: 400 });
+        const target = await targetRead;
         await ensureFavoritesTable(env);
         const on = b.on !== false && b.on !== 0 && b.on !== 'false';
         if (!target || target.status !== 'published') {
@@ -17927,11 +17990,13 @@ const app = {
       }
 
       if (path === '/api/collection') {
+        const counted = writeLimited(env, request, sess, 'collection');
+        const c = await readPost(request);
+        const early = saveReads(env, sess, 'collection', c && c.slug);
         {
-          const limited = await writeLimited(env, request, sess, 'collection');
+          const limited = await counted;
           if (limited) return limited;
         }
-        const c = await readPost(request);
         if (!c) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (!c.slug && !c.id && !c.displayName) {
           return jsonResponse({ error: 'Missing collection name' }, { status: 400 });
@@ -17944,7 +18009,7 @@ const app = {
         // (legacy rows have display-string PK slugs, e.g. "The Academy").
         let existing;
         try {
-          existing = c.slug ? await getEntityRow(env, 'collection', c.slug, { strict: true }) : null;
+          existing = c.slug ? await early.row(c.slug) : null;
           if (!existing) existing = await findCollectionRow(env, c.id || c.slug, { strict: true });
         } catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         const perm = existing ? await editPermission(env, sess, 'collection', existing) : 'owner';
@@ -17960,7 +18025,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'collection', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -18049,7 +18114,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(c, existing, status);
-        if (existing) await saveRevision(env, sess, 'collection', existing);
+        if (existing) await saveRevision(env, sess, 'collection', existing, ctx);
         // A create never lands on a row it did not load (see /api/character).
         const written = await env.DB.prepare(
           `INSERT INTO collections (slug,display_name,owner_id,data,status,created_at,updated_at)
@@ -18062,7 +18127,8 @@ const app = {
         }
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'collections', pkSlug);
         const urlDone = await commitCustomUrl(env, 'collection', pkSlug, urlChange);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName);
+        const stampRead = savedAt(env, 'collections', pkSlug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'collection', pkSlug, c.displayName, ctx);
         badgeSave(env, ctx, request, sess.userId, 'collection', pkSlug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -18077,17 +18143,19 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: pkSlug, id: c.id, status,
-                              updatedAt: await savedAt(env, 'collections', pkSlug),
+                              updatedAt: await stampRead,
                               customUrl: urlDone.ok ? (c.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (c.editors || []) : undefined, editorsUnknown });
       }
 
       if (path === '/api/script') {
+        const counted = writeLimited(env, request, sess, 'script');
+        const s = await readPost(request);
+        const early = saveReads(env, sess, 'script', s && s.slug);
         {
-          const limited = await writeLimited(env, request, sess, 'script');
+          const limited = await counted;
           if (limited) return limited;
         }
-        const s = await readPost(request);
         if (!s) return jsonResponse({ error: BAD_POST }, { status: 400 });
         if (!s.slug) return jsonResponse({ error: 'Could not build a URL from that name.' }, { status: 400 });
         if (!/^[a-z0-9-]{1,80}$/.test(String(s.slug))) {
@@ -18098,7 +18166,7 @@ const app = {
           if (long) return long;
         }
         let existing;
-        try { existing = await getEntityRow(env, 'script', s.slug, { strict: true }); }
+        try { existing = await early.row(s.slug); }
         catch { return jsonResponse({ error: ROW_READ_FAILED }, { status: 503 }); }
         const perm = existing ? await editPermission(env, sess, 'script', existing) : 'owner';
         // A deleted page comes back through an admin's restore, never through a
@@ -18113,7 +18181,7 @@ const app = {
         if (existing && !permCanWrite(perm)) {
           return jsonResponse({ error: SUGGEST_INSTEAD, suggest: true }, { status: 403 });
         }
-        if (existing && perm === 'owner' && !sess.isAdmin && await isProtected(env, 'script', existing.slug)) {
+        if (existing && perm === 'owner' && !sess.isAdmin && await early.guarded(existing.slug)) {
           return jsonResponse({ error: PROTECTED_MSG }, { status: 423 });
         }
         {
@@ -18183,7 +18251,7 @@ const app = {
            republishing — a note that vanished on the first save would be gone
            before it had been acted on. */
         carryDraftNote(s, existing, status);
-        if (existing) await saveRevision(env, sess, 'script', existing);
+        if (existing) await saveRevision(env, sess, 'script', existing, ctx);
         // A create never lands on a row it did not load (see /api/character).
         const written = await env.DB.prepare(
           `INSERT INTO scripts (slug,name,author,owner_id,data,status,created_at,updated_at)
@@ -18196,7 +18264,8 @@ const app = {
         }
         if (existing && existing.status === 'draft' && status === 'published') await markNewlyLive(env, 'scripts', s.slug);
         const urlDone = await commitCustomUrl(env, 'script', s.slug, urlChange);
-        await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug);
+        const stampRead = savedAt(env, 'scripts', s.slug);
+        await logActivity(env, sess, existing ? 'update' : 'create', 'script', s.slug, s.name || s.slug, ctx);
         badgeSave(env, ctx, request, sess.userId, 'script', s.slug, existing);
         if (existing && perm !== 'owner') {
           ctx.waitUntil(notifyPageEdit(env, {
@@ -18211,7 +18280,7 @@ const app = {
           }));
         }
         return jsonResponse({ ok: true, slug: s.slug, status,
-                              updatedAt: await savedAt(env, 'scripts', s.slug),
+                              updatedAt: await stampRead,
                               customUrl: urlDone.ok ? (s.customUrl || '') : '', customUrlError: urlDone.error,
                               editors: perm === 'owner' ? (s.editors || []) : undefined, editorsUnknown });
       }
