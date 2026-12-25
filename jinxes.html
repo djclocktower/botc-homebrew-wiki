@@ -162,7 +162,12 @@
   .jg-panel-note { font-family: 'Trade Gothic', sans-serif; font-size: .72rem; opacity: .6; margin: 3px 0 0; }
 
   /* The list below the map */
-  .jx-list-char { margin: 0 0 22px; }
+  /* Only the characters near the screen are laid out and painted: all of them
+     are 20,000 elements. renderList() guesses each one's height until then. */
+  .jx-list-char { margin: 0 0 22px; content-visibility: auto; }
+  /* A glide past them, as they turn real, stops in the wrong place (a letter,
+     the browser's own find): go straight there. */
+  html { scroll-behavior: auto; }
   .jx-list-head { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
   .jx-list-head img { width: 42px; height: 42px; object-fit: contain; flex: none; }
   .jx-list-head a { font-family: 'Roboto',sans-serif; font-weight: 600; font-size: 1.06rem; color: var(--maroon); text-decoration: none; }
@@ -599,7 +604,11 @@
          the page the reader would go to next. An edge whose two ends are both
          wiki characters is listed under the one that declares it; the index
          already de-duplicates the pair, so it appears once. */
+      var LISTED = [], listTurn = 0, drawRest = function () {};
       function renderList() {
+        clearTimeout(listTurn);
+        LISTED = [];
+        drawRest = function () {};
         var groups = {};
         DATA.edges.forEach(function (e) {
           var a = NODE[e.a], b = NODE[e.b];
@@ -629,15 +638,21 @@
           return;
         }
 
-        var html = '';
-        var seenLetter = {};
-        keys.forEach(function (k) {
+        LISTED = keys;
+        var box = $('jx-list'), at = 0, seenLetter = {};
+        var perLine = Math.max(20, (box.clientWidth - 100) / 8.2);   // letters of rule text, roughly
+        function oneHTML(k) {
+          var html = '';
           var g = groups[k];
           var L = String(g.node.name).trim().charAt(0).toUpperCase();
           if (!/[A-Z]/.test(L)) L = 'other';
           var anchor = seenLetter[L] ? '' : ' id="jxL-' + L + '"';
           seenLetter[L] = 1;
-          html += '<div class="jx-list-char"' + anchor + '>' +
+          var tall = 48;
+          g.rows.forEach(function (r) {
+            tall += 18 + Math.max(48, 20 + 21 * Math.ceil(String(r.e.text || '').length / perLine));
+          });
+          html += '<div class="jx-list-char"' + anchor + ' style="contain-intrinsic-height:auto ' + tall + 'px">' +
             '<div class="jx-list-head">' +
               (g.node.icon ? '<img loading="lazy" decoding="async" src="' + esc(g.node.icon) + '" alt="" onerror="this.style.display=\'none\'">' : '') +
               '<a href="' + esc(g.node.href) + '">' + esc(g.node.name) + '</a>' +
@@ -652,9 +667,18 @@
               esc(r.other.name) + '</a>' +
               '<span class="jtext">' + esc(r.e.text) + '</span></div></div>';
           });
-          html += '</div></div>';
-        });
-        $('jx-list').innerHTML = html;
+          return html + '</div></div>';
+        }
+        // The first screen now, the rest a few at a time straight after.
+        function more(count) {
+          box.insertAdjacentHTML('beforeend', keys.slice(at, at += count).map(oneHTML).join(''));
+        }
+        box.innerHTML = '';
+        more(20);
+        drawRest = function () { clearTimeout(listTurn); if (at < keys.length) more(keys.length); };
+        (function later() {
+          if (at < keys.length) listTurn = setTimeout(function () { more(40); later(); }, 16);
+        })();
         buildAZ(keys.map(function (k) { return groups[k].node.name; }));
       }
 
@@ -675,6 +699,60 @@
             : '<span>' + L + '</span>';
         }).join('');
         az.hidden = names.length < 12;
+      }
+
+      /* Bring `el` to `top` on the screen. A character that has not been near
+         the screen yet only has a guessed height, so aim again as the ones on
+         the way become real. The reader scrolling or tapping ends it. */
+      var aiming = 0;
+      function aim(el, top) {
+        var mine = ++aiming, tries = 0, still = 0;
+        (function go() {
+          if (mine !== aiming) return;
+          var y = window.pageYOffset, off = el.getBoundingClientRect().top - top;
+          if (Math.abs(off) > 1) window.BotcData.jumpTo(y + off);
+          still = window.pageYOffset === y ? still + 1 : 0;
+          if (still < 4 && ++tries < 30) requestAnimationFrame(go);
+        })();
+      }
+      // The link itself still moves the address and the keyboard's place.
+      $('jx-az').addEventListener('click', function (ev) {
+        var id = (ev.target.getAttribute('href') || '').slice(1);
+        if (!id) return;
+        drawRest();
+        var el = document.getElementById(id);
+        if (el) requestAnimationFrame(function () { aim(el, 90); });
+      });
+
+      /* Back and a reload: site.js puts back a number of pixels, which the
+         guessed heights would turn into another character. So for a reader who
+         was in the list, the character is kept instead. */
+      var backTo = window.BotcData.keep('jinxes', function () {
+        if (backTo) return backTo;   // left again before it was used
+        var rows = $('jx-list').querySelectorAll('.jx-list-char');
+        var out = { id: '' };   // not in the list; nothing at all would leave the last answer standing
+        if (!rows.length || rows[0].getBoundingClientRect().top > 0) return out;
+        for (var i = 0; i < rows.length; i++) {
+          var r = rows[i].getBoundingClientRect();
+          if (r.bottom > 60) return { id: LISTED[i], top: Math.round(r.top) };
+        }
+        return out;
+      });
+      if (backTo && !backTo.id) backTo = null;
+      function ownScroll(on) { try { history.scrollRestoration = on ? 'manual' : 'auto'; } catch (e) {} }
+      if (backTo) ownScroll(true);
+      ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (ev) {
+        window.addEventListener(ev, function () {
+          aiming++;
+          if (backTo) { backTo = null; ownScroll(false); }
+        }, { capture: true, passive: true });
+      });
+      function goBackTo() {
+        if (!backTo) return;
+        var i = LISTED.indexOf(backTo.id);
+        if (i >= 0) { drawRest(); aim($('jx-list').children[i], backTo.top); }
+        backTo = null;
+        setTimeout(function () { ownScroll(false); }, 2000);   // not while site.js may still jump
       }
 
       var listTimer = null;
@@ -855,6 +933,7 @@
           } else {
             // The list first, and on the screen before the map is begun.
             renderList();
+            goBackTo();
             setTimeout(function () { buildAuthorList(); buildGraph(); }, 0);
           }
           setupForm();

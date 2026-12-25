@@ -195,3 +195,51 @@ test('/jinxes lists the jinxes before it starts on the map, and asks for no pict
   const only = graph.indexOf('function loadIcons()');
   assert.ok(only > 0 && graph.indexOf("setAttribute('href'") > only);
 });
+
+test('the list under the map is drawn a screen at a time, in order, and a new search drops the rest', async () => {
+  const page = await readFile(new URL('../../jinxes.html', import.meta.url), 'utf8');
+  const script = page.match(/<script>\s*\/\* \/jinxes: the whole jinx picture[\s\S]*?<\/script>/)[0].replace(/<\/?script>/g, '');
+  const elements = {};
+  const make = () => ({
+    innerHTML: '', textContent: '', value: '', clientWidth: 700, dataset: {}, style: {}, on: {},
+    classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, appendChild() {}, querySelectorAll: () => [],
+    addEventListener(ev, f) { this.on[ev] = f; }, insertAdjacentHTML(_, html) { this.innerHTML += html; }
+  });
+  const byId = id => (elements[id] ??= make());
+  // Whatever the page puts off runs when the test says so.
+  const later = new Map();
+  let timer = 0;
+  const run = () => { const now = [...later.values()]; later.clear(); now.forEach(f => f()); };
+  const count = 90, names = Array.from({ length: count }, (_, i) => 'N' + String(i).padStart(3, '0'));
+  const data = {
+    nodes: names.map(n => ({ id: n, name: n, slug: n, href: '/c/' + n })).reverse(),
+    edges: names.map((n, i) => ({ a: n, b: names[(i + 1) % count], text: 'rule ' + n }))
+  };
+  let ready;
+  const arrived = new Promise(done => { ready = done; });
+  const window = { BotcData: { keep: () => null, jumpTo() {} }, addEventListener() {}, pageYOffset: 0 };
+  new Function('window', 'document', 'fetch', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'history', 'location', script)(
+    window, { getElementById: byId, createElement: make },
+    async url => url === '/api/jinxes' ? { json: async () => { setImmediate(ready); return data; } } : { ok: false },
+    f => { later.set(++timer, f); return timer; }, id => later.delete(id), () => {}, {}, { search: '' });
+  await arrived;
+  const list = byId('jx-list');
+  const shown = () => [...list.innerHTML.matchAll(/jx-list-head"><a [^>]*>([^<]+)/g)].map(m => m[1]);
+
+  assert.ok(shown().length > 5 && shown().length <= 30, 'first go: ' + shown().length + ' of ' + count);
+  for (let i = 0; i < 20; i++) run();
+  assert.deepEqual(shown(), names, 'all of them, in order, once each');
+
+  const search = byId('jx-list-search');
+  search.value = 'n0'; search.on.input.call(search); run();
+  assert.ok(shown().length <= 30);
+  search.value = 'n001'; search.on.input.call(search);
+  for (let i = 0; i < 20; i++) run();
+  assert.deepEqual(shown(), ['N000', 'N001'], 'nothing left over from the search before');
+
+  // A letter may be further down than what is drawn so far.
+  search.value = ''; search.on.input.call(search); run();
+  assert.ok(shown().length <= 30);
+  byId('jx-az').on.click({ target: { getAttribute: () => '#jxL-N' } });
+  assert.deepEqual(shown(), names);
+});

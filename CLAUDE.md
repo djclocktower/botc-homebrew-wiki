@@ -1237,6 +1237,12 @@ jinxes.html            /jinxes: every jinx on the wiki, as a grouped list and an
                        cannot disagree. Creators can add a jinx to a character
                        they own (POST /api/jinx). Linked from tools.html and the
                        homepage browse cards; in the sitemap's staticPages.
+                       The list is 20,000 elements: twenty characters are drawn
+                       at once and the rest in turns, and only those near the
+                       screen are laid out (content-visibility). Heights off
+                       the screen are guesses, so scrolling to a place in it
+                       goes through aim(), Back keeps the character rather
+                       than the pixels, and the page has no smooth scrolling.
 articles.html          /articles — every published STANDALONE ARTICLE (a wiki
                        page with no script or collection; see "Standalone
                        articles"), newest first, with a filter box, a sort,
