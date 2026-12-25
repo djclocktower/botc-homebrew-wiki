@@ -5005,6 +5005,14 @@ async function cachedCreatorAccount(env, ctx, name) {
 async function creatorNamesFor(env, userId, username) {
   const names = new Set();
   const disowned = new Set();
+  // Read beside the account's own pages: neither needs the other.
+  const aliasRead = (async () => {
+    try {
+      return (await env.DB.prepare(
+        `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
+      ).all()).results || [];
+    } catch { return []; /* no aliases set */ }
+  })();
   try {
     // Published only, for the same reason resolveCreatorAccount insists on it:
     // a draft nobody else can see must not be able to claim a name. Not
@@ -5025,12 +5033,7 @@ async function creatorNamesFor(env, userId, username) {
     // A disown beats any number of pages that did not tick it.
     for (const n of seen) if (dis.has(userId, n)) { disowned.add(n); names.delete(n); }
   } catch { /* leave whatever we got */ }
-  let aliasRows = [];
-  try {
-    aliasRows = (await env.DB.prepare(
-      `SELECT key, value FROM settings WHERE key LIKE 'creator_alias:%'`
-    ).all()).results || [];
-  } catch { /* no aliases set */ }
+  const aliasRows = await aliasRead;
   /* Being credited on a page is not owning the name. "Gobinator, Questionably"
      on one of Gobinator's pages made Gobinator's profile claim "questionably"
      and gather all of Questionably's pages onto it, while /author?a= sent the
@@ -12613,6 +12616,16 @@ const app = {
         }
       }
 
+      // Reads that need nothing below start here and are awaited where they are
+      // used. hold() is only so that one failing early is not reported as
+      // unhandled; whoever awaits it still sees the failure.
+      const hold = p => { p.catch(() => {}); return p; };
+      const adminsRead = hold(adminUserIds(env));
+      const badgesRead = u ? hold(badgesOf(env, u.id)) : null;
+      // Puts the collections in this isolate's memory for the two applyCollection
+      // calls. It never throws, and a failed read is tried again there.
+      const collectionsWarm = hold(curataCollections(env));
+
       // Every creator name this page covers, lower-cased for matching, plus
       // the names this account has ticked "not mine" — those pages come off
       // its own creator page even though it still owns them.
@@ -12695,17 +12708,42 @@ const app = {
         } catch { degraded = true; return []; }
       }
 
-      const [charRows, scriptRows] = await Promise.all([
-        pagesFrom('characters', 'creator'),
-        pagesFrom('scripts', 'author')
-      ]);
+      // This person's wiki pages, newest first, with each script or collection
+      // they hang off read once however many of the pages are on it. Only the
+      // sets of the first 200 are started here: 200 pages are all that is shown.
+      const parentKey = r => r.parent_type + '|' + r.parent_slug;
+      async function wikiRows() {
+        await ensurePagesTable(env);
+        const lists = await Promise.all(wheresFor('author').map(async w => (await env.DB.prepare(
+          `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
+           WHERE ${w.sql} AND status='published'
+           ORDER BY updated_at DESC`
+        ).bind(...w.binds).all()).results || []));
+        const admins = await adminsRead;
+        // Owned by this account, or credited to one of its names — and an
+        // article credited by somebody else's hand is not proof of that
+        // (articleCreditStands).
+        const rows = newestFirst(lists).filter(r => (u && Number(r.owner_id) === Number(u.id)) ||
+          (creditHas(r.author, names) && articleCreditStands(r, u, admins)));
+        const parents = new Map();
+        for (const r of rows.slice(0, 200)) {
+          const key = parentKey(r);
+          if (!parents.has(key)) parents.set(key, hold(wikiParentRow(env, r.parent_type, r.parent_slug)));
+        }
+        return { rows, parents };
+      }
+
+      const charRead = pagesFrom('characters', 'creator'), scriptRead = pagesFrom('scripts', 'author');
+      const collRead = hold((async () => env.DB.prepare(
+        `SELECT slug, data, status, owner_id, updated_at FROM collections WHERE status IN ${statusIn}`
+      ).all())());
+      const wikiRead = hold(wikiRows());
+      const [charRows, scriptRows] = await Promise.all([charRead, scriptRead]);
       // Collections keep their author in the JSON blob (no column), so they are
       // filtered in JS — the same full-table read applyCollectionCurata does.
       let collRows = [];
       try {
-        const { results } = await env.DB.prepare(
-          `SELECT slug, data, status, owner_id, updated_at FROM collections WHERE status IN ${statusIn}`
-        ).all();
+        const { results } = await collRead;
         collRows = (results || []).filter(r => {
           if (!draftOk(r)) return false;
           const d = parseData(r);
@@ -12790,6 +12828,7 @@ const app = {
       const collections = collRows.map(r => card(r, 'collection'));
       // A Curata collection lends its status to its characters here too, so
       // the mark on a profile card agrees with the mark on the character page.
+      await collectionsWarm;
       await applyCollectionCurata(env, characters);
       // And the collections that list a character by hand, so "Group: By
       // script or collection" on this page files it where its own page's
@@ -12817,39 +12856,31 @@ const app = {
       // shows up on the page for that name.
       let pages = [];
       try {
-        await ensurePagesTable(env);
-        const lists = await Promise.all(wheresFor('author').map(async w => (await env.DB.prepare(
-          `SELECT slug, title, parent_type, parent_slug, author, owner_id, data, updated_at FROM pages
-           WHERE ${w.sql} AND status='published'
-           ORDER BY updated_at DESC`
-        ).bind(...w.binds).all()).results || []));
-        if (lists.length) {
-          const admins = await adminUserIds(env);
-          for (const r of newestFirst(lists)) {
-            if (pages.length >= 200) break;
-            // Owned by this account, or credited to one of its names — and an
-            // article credited by somebody else's hand is not proof of that
-            // (articleCreditStands).
-            if (!(u && Number(r.owner_id) === Number(u.id)) &&
-                !(creditHas(r.author, names) && articleCreditStands(r, u, admins))) continue;
-            const d = parseData(r);
-            const parent = await wikiParentRow(env, r.parent_type, r.parent_slug);
-            if (!wikiParentPublic(parent)) continue;
-            pages.push({
-              slug: r.slug, title: r.title,
-              blurb: d.blurb || WikiRender.autoSummary(d.body, 140),
-              parentType: r.parent_type,
-              parentKey: parent ? parent.key : r.parent_slug,
-              parentName: parent ? parent.name : null,
-              updatedAt: r.updated_at
-            });
-          }
+        const { rows, parents } = await wikiRead;
+        for (const r of rows) {
+          if (pages.length >= 200) break;
+          const d = parseData(r);
+          const key = parentKey(r);
+          if (!parents.has(key)) parents.set(key, wikiParentRow(env, r.parent_type, r.parent_slug));
+          const parent = await parents.get(key);
+          // "No such set" is also what a failed read looks like, so it is never
+          // shared: one blip hides one page, not every page on that set.
+          if (!parent) parents.delete(key);
+          if (!wikiParentPublic(parent)) continue;
+          pages.push({
+            slug: r.slug, title: r.title,
+            blurb: d.blurb || WikiRender.autoSummary(d.body, 140),
+            parentType: r.parent_type,
+            parentKey: parent ? parent.key : r.parent_slug,
+            parentName: parent ? parent.name : null,
+            updatedAt: r.updated_at
+          });
         }
       } catch { degraded = true; /* the creator page still works without them */ }
 
       let badges = [];
       if (u) {
-        try { badges = await badgesOf(env, u.id); }
+        try { badges = await badgesRead; }
         catch { degraded = true; }
       }
 
