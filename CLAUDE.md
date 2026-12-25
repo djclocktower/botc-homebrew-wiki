@@ -427,7 +427,16 @@ assets/
                        small spring layout, no library and no CDN. Positions are
                        seeded from a hash of the node id so the map looks the
                        same every visit, and the simulation runs a fixed number
-                       of ticks and STOPS rather than animating forever. Read the
+                       of ticks and STOPS rather than animating forever. It
+                       runs in a worker made from layoutEngine()'s own source
+                       text (so that function may use nothing from outside
+                       itself), or on the page 8 ms at a time where there is
+                       no worker, and the last result is kept in localStorage
+                       (`botc_jinx_layout`) against a hash of the characters,
+                       the lines and the code. The map must stay the same to
+                       the last bit: migration/tests/jinx-graph.test.mjs
+                       compares it with the plain version. Icons are fetched
+                       as they come near the visible part. Read the
                        header before touching the physics: REPEL_CAP, the
                        DRAG_SLOP threshold and MIN_ICON_PX all exist because of
                        specific bugs. NODE_GAP/LINK_REST set how far apart the
@@ -1228,6 +1237,12 @@ jinxes.html            /jinxes: every jinx on the wiki, as a grouped list and an
                        cannot disagree. Creators can add a jinx to a character
                        they own (POST /api/jinx). Linked from tools.html and the
                        homepage browse cards; in the sitemap's staticPages.
+                       The list is 20,000 elements: twenty characters are drawn
+                       at once and the rest in turns, and only those near the
+                       screen are laid out (content-visibility). Heights off
+                       the screen are guesses, so scrolling to a place in it
+                       goes through aim(), Back keeps the character rather
+                       than the pixels, and the page has no smooth scrolling.
 articles.html          /articles — every published STANDALONE ARTICLE (a wiki
                        page with no script or collection; see "Standalone
                        articles"), newest first, with a filter box, a sort,
