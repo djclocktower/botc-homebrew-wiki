@@ -280,6 +280,33 @@
     if (p) p.style.minHeight = '';
     if (window.scrollY !== y) window.scrollTo(x, y);
   }
+  /* The same for many boxes: collapse all, measure all, set all. One at a
+     time, each box lays the whole form out again, and a character with 180
+     jinxes has over 200 of them. Boxes above the reader may change height, so
+     what is on screen (the first of these boxes' own rows, or the end of the
+     last one above) is put back where it was. */
+  function fitAll(boxes, size) {
+    var held = new Set(), was, at = -1, edge = 'top', heights, by;
+    boxes = Array.prototype.slice.call(boxes);
+    boxes.forEach(function (ta) { if (ta.parentNode) held.add(ta.parentNode); });
+    held = Array.from(held);
+    was = held.map(function (p) { return p.getBoundingClientRect(); });
+    heights = held.map(function (p) { return p.offsetHeight; });
+    was.some(function (r, i) {
+      if (!r.height) return false;
+      at = i;
+      edge = r.bottom > 0 ? 'top' : 'bottom';
+      return edge === 'top';
+    });
+    held.forEach(function (p, i) { p.style.minHeight = heights[i] + 'px'; });
+    boxes.forEach(function (ta) { ta.style.height = 'auto'; });
+    heights = boxes.map(function (ta) { return size(ta); });
+    boxes.forEach(function (ta, i) { ta.style.height = heights[i] + 'px'; });
+    held.forEach(function (p) { p.style.minHeight = ''; });
+    if (at < 0) return;
+    by = held[at].getBoundingClientRect()[edge] - was[at][edge];
+    if (Math.abs(by) >= 1) jumpTo(window.scrollY + by);
+  }
 
   /* The official characters as card rows (OfficialRoles.cards()), for the
      pages that list them beside the homebrew ones: All Characters, team,
@@ -660,7 +687,7 @@
     toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
     boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent,
-    fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
+    fitHeight: fitHeight, fitAll: fitAll, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
 })();
