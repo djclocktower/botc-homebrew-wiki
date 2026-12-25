@@ -3,7 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <script>try{if(localStorage.getItem("botc_theme")==="dark"&&document.cookie.indexOf("botc_li=1")>-1&&!document.documentElement.hasAttribute("data-own-colours"))document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
+<!-- The character feed starts downloading here on a first visit. A browser that
+     keeps a copy asks for the changes to it instead (feed-changes.js). -->
+<script data-feed-preload>(function(f,l){try{f=localStorage.getItem("botc_feed:grid")}catch(e){}if(f)return;l=document.createElement("link");l.rel="preload";l.as="fetch";l.crossOrigin="anonymous";l.href="characters.json?fields=grid";document.head.appendChild(l)})()</script>
 <script src="assets/data.js"></script>
+<script src="assets/feed-changes.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Script Builder — BOTC HomeBrew Wiki</title>
 <meta name="description" content="Build a Blood on the Clocktower script from homebrew and official characters. Arrange the night order, save your scripts, and export, print, share or publish them.">
@@ -15,10 +19,6 @@
 <link rel="apple-touch-icon" href="assets/logo/favicon.png">
 <link rel="stylesheet" href="assets/styles.css">
 <link rel="stylesheet" href="assets/tools.css">
-<!-- The sidebar draws from the small grid feed, which starts downloading here
-     rather than after the scripts at the end of the body; the card feed the
-     export needs follows in the background once the page is up. -->
-<link rel="preload" href="characters.json?fields=grid" as="fetch" crossorigin="anonymous">
 <link rel="stylesheet" href="assets/editor.css">
 <link rel="stylesheet" href="assets/header-redesign.css">
 </head>

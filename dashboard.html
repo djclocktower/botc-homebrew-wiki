@@ -992,6 +992,7 @@
             </optgroup>
             <optgroup label="Site">
               <option>lock</option><option>unlock</option><option>announce</option><option>rules</option>
+              <option>feed-changes-on</option><option>feed-changes-off</option>
               <option>backup</option><option>restore-backup</option><option>purge-images</option>
             </optgroup>
           </select>
@@ -1054,6 +1055,12 @@
         <button type="button" class="small-btn" id="stag-scan">Scan</button>
         <button type="button" class="small-btn alt" id="stag-run" hidden>Add them</button>
         <div id="stag-list" role="status"></div>
+      </section>
+      <section class="panel">
+        <h3>Smaller downloads <span class="count-pill" id="fc-state"></span></h3>
+        <p class="note">On a return visit, search and the script tools download only the characters that changed. Off, they download the whole list, as before.</p>
+        <button type="button" class="small-btn" id="fc-btn" hidden></button>
+        <div class="toast" id="fc-toast"></div>
       </section>
       <section class="panel">
         <h3>Card thumbnails <span class="count-pill" id="thumb-count"></span></h3>
@@ -3503,6 +3510,28 @@
       }
     }
 
+    // The switch for assets/feed-changes.js. Every page follows it within
+    // seconds, with no deploy.
+    var feedChanges = false;
+    function renderFeedChanges(on){
+      feedChanges = !!on;
+      $('fc-state').textContent = feedChanges ? 'On' : 'Off';
+      $('fc-btn').textContent = feedChanges ? 'Switch off' : 'Switch on';
+      $('fc-btn').hidden = false;
+    }
+    $('fc-btn').addEventListener('click', function(){
+      var btn = this, toast = $('fc-toast');
+      btn.disabled = true; toast.className = 'toast'; toast.textContent = '';
+      fetch('/api/admin/feed-changes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ on: !feedChanges })
+      }).then(function(r){ return r.json(); }).then(function(d){
+        if (!d.ok) throw new Error(d.error || 'Could not save.');
+        renderFeedChanges(d.on);
+      }).catch(function(e){ toast.className = 'toast err'; toast.textContent = e.message; })
+        .then(function(){ btn.disabled = false; });
+    });
+
     function wireLockButton(){
       $('lock-btn').addEventListener('click', function(){
         var goingToLock = !currentLocked;
@@ -3559,6 +3588,7 @@
 
           renderTeams(d.charactersByTeam);
           renderLock(d.locked);
+          renderFeedChanges(d.feedChanges);
 
           loadActivity(true);
           fillList('feed-edits', d.recentEdits, function(it){ return renderContentRow(it, 'updated_at'); }, 'Nothing yet.');

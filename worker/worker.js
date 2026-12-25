@@ -10,6 +10,8 @@
  *                                ?fields=card&script={slug}: that script's rows
  *   GET  /collections.json    -> built from D1
  *   GET  /scripts.json        -> built from D1
+ *     characters.json?fields=grid|card&since={etag}
+ *                             -> the changes since that copy, or the whole feed
  *     ?drafts=1               -> ADMINS ONLY: also includes draft rows, each
  *                                stamped with `status`. Non-admins asking for
  *                                it get the ordinary published-only feed.
@@ -352,6 +354,7 @@
  *   POST /api/admin/nest-urls -> give every character a nested /c/{set}/{character}
  *                                address ({dryRun:true} to preview; re-runnable)
  *   POST /api/lock            -> lock/unlock the wiki
+ *   POST /api/admin/feed-changes -> {on}: smaller downloads on a return visit
  *   POST /api/backup          -> run a D1 -> R2 backup now
  *   POST /api/seed            -> one-time data load from repo JSON
  *
@@ -437,6 +440,7 @@ import OfficialRoles from '../assets/official-roles.js';
 // between requests, see shareRead.)
 const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
+import { feedText, feedRows, feedPatch, packMarks, unpackMarks } from './feed-patch.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
@@ -7581,15 +7585,22 @@ async function contentVersion(env, scopes) {
     const epoch = _contentVersionEpoch;
     const snapshot = { at: Date.now(), v: '0', scopes: null };
     try {
-      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes FROM settings WHERE key=?")
+      const r = await env.DB.prepare("SELECT value, (SELECT value FROM settings WHERE key='cache_versions') AS scopes, (SELECT value FROM settings WHERE key='feed_changes') AS changes FROM settings WHERE key=?")
         .bind(CONTENT_VERSION_KEY).first();
       if (r && r.value) snapshot.v = String(r.value);
       if (r && r.scopes) snapshot.scopes = JSON.parse(r.scopes);
+      _feedChanges = !!(r && r.changes === '1');
       if (epoch === _contentVersionEpoch) _contentVersionCache = snapshot;
     } catch { snapshot.failed = true; /* retry; never match an old version-zero cache */ }
     return snapshot;
   }), scopes);
 }
+
+// Whether browsers may ask for only what changed in the character feed: the
+// dashboard's switch (settings.feed_changes), read with the version. Anything
+// but a clear yes is no.
+let _feedChanges = false;
+const feedChangesOn = () => _feedChanges;
 
 // True when contentVersion() can answer from this isolate's memo without a
 // D1 read. ssrRoute() uses it to decide whether a page's own row should be
@@ -8762,12 +8773,13 @@ async function edgeCacheGet(key) {
     return hit ? await hit.text() : null;
   } catch { return null; }
 }
-function edgeCachePut(ctx, key, body, cacheControl, contentType) {
+function edgeCachePut(ctx, key, body, cacheControl, contentType, extraHeaders) {
   try {
     const stored = new Response(body, {
       headers: {
         'Content-Type': contentType || JSON_HEADERS['Content-Type'],
-        'Cache-Control': cacheControl
+        'Cache-Control': cacheControl,
+        ...extraHeaders
       }
     });
     const put = caches.default.put(new Request(key, { method: 'GET' }), stored).catch(() => {});
@@ -8783,30 +8795,137 @@ function edgeCachePut(ctx, key, body, cacheControl, contentType) {
 // from here. Completed bodies are shared across isolates in a colo; overlapping
 // misses for the same version and projection share one build within an isolate.
 // Separate isolates can still build concurrently on a cold edge cache.
-const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body }
+const _feedBodyCache = new Map();   // `${table}|${fields}` -> { version, body, hash }
+const _feedHashCache = new Map();   // the same key -> { version, hash }
 // 3: public feeds stopped carrying a `status` stored inside the data blob.
 // 4: script and collection rows carry their PK `slug` when the blob has none,
 //    and a row whose JSON cannot be parsed is skipped instead of failing all.
 // 7: `classification` looks past invisible characters.
-const FEED_FORMAT_V = 7;
+// 8: the stored copy carries the hash of its body (FEED_HASH_HEADER).
+// 9: character feeds have one row to a line (worker/feed-patch.js).
+const FEED_FORMAT_V = 9;
+const FEED_HASH_HEADER = 'X-Botc-Feed-Hash';
 const _feedBodyPending = new Map(); // coalesce overlapping misses within this isolate
+const feedEdgeKey = (table, fields, version) =>
+  `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
 async function cachedFeedBody(env, ctx, table, fields, knownVersion) {
+  return (await cachedFeed(env, ctx, table, fields, knownVersion)).body;
+}
+// { body, hash }: the hash names the body itself, so that a version that
+// changed nothing in the feed is known to have. A degraded body has none.
+async function cachedFeed(env, ctx, table, fields, knownVersion) {
   const version = knownVersion === undefined ? await contentVersion(env, FEED_DEPS[table]) : knownVersion;
   const memoKey = table + '|' + fields;
   const memo = _feedBodyCache.get(memoKey);
-  if (memo && memo.version === version) return memo.body;
-  const key = `https://feed.internal/${table}.json?fields=${fields}&v=${version}&f=${FEED_FORMAT_V}`;
+  if (memo && memo.version === version) return memo;
+  const key = feedEdgeKey(table, fields, version);
   return shareRead(_feedBodyPending, key, async () => {
-    let body = await edgeCacheGet(key);
+    let body = null, hash = '';
+    try {
+      const hit = await caches.default.match(new Request(key, { method: 'GET' }));
+      if (hit) { hash = hit.headers.get(FEED_HASH_HEADER) || ''; body = await hit.text(); }
+    } catch { body = null; }
     if (body === null) {
       const flags = {};
-      body = JSON.stringify(await buildPublicJSON(env, table, { fields, flags }));
-      if (flags.degraded) return DEGRADED_FEED + body;
-      edgeCachePut(ctx, key, body, INTERNAL_CACHE_CONTROL);
+      const rows = await buildPublicJSON(env, table, { fields, flags });
+      body = table === 'characters' ? feedText(rows) : JSON.stringify(rows);
+      if (flags.degraded) return { body: DEGRADED_FEED + body, hash: '' };
+      const bytes = new TextEncoder().encode(body);
+      hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+      edgeCachePut(ctx, key, bytes, INTERNAL_CACHE_CONTROL, null, { [FEED_HASH_HEADER]: hash });
+      if (table === 'characters' && fields !== 'full' && feedChangesOn()) keepFeedMarks(env, ctx, fields, body, hash);
     }
-    _feedBodyCache.set(memoKey, { version, body });
-    return body;
+    const feed = { version, body, hash };
+    _feedBodyCache.set(memoKey, feed);
+    _feedHashCache.set(memoKey, feed.hash && { version, hash });
+    return feed;
   });
+}
+// The hash alone, off the stored copy's header, so telling a browser that its
+// copy is still good loads no body. '' when there is none to give.
+async function feedHash(env, ctx, table, fields, version) {
+  const memoKey = table + '|' + fields, memo = _feedHashCache.get(memoKey);
+  if (memo && memo.version === version) return memo.hash;
+  try {
+    const hit = await caches.default.match(new Request(feedEdgeKey(table, fields, version), { method: 'GET' }));
+    const hash = hit && hit.headers.get(FEED_HASH_HEADER);
+    if (hit && hit.body) hit.body.cancel().catch(() => {});
+    if (hash) { _feedHashCache.set(memoKey, { version, hash }); return hash; }
+  } catch { /* build it */ }
+  return (await cachedFeed(env, ctx, table, fields, version)).hash;
+}
+/* A feed's ETag says which version it was sent for and what was in it. The
+   version answers at once while nothing has been saved; the hash answers after
+   a save that changed nothing in this feed (a draft, a collection's synopsis),
+   which used to send the whole list again. */
+const feedETag = (table, fields, version, hash) => `W/"${table}-${fields}-v${version}-h${hash}-f${FEED_FORMAT_V}"`;
+async function feedUnchanged(env, ctx, table, fields, version, etag) {
+  const had = new RegExp(`^W/"${table}-${fields}-v([\\w.-]+)-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(etag || '');
+  if (!had) return '';
+  if (had[1] === String(version)) return etag;
+  return (await feedHash(env, ctx, table, fields, version)) === had[2] ? feedETag(table, fields, version, had[2]) : '';
+}
+
+/* ---- the character feed as a change from an older copy ----
+   `characters.json?fields=grid&since={etag}`: see worker/feed-patch.js for
+   what is compared and assets/data.js for the browser's half. Everything here
+   is named by the hash of a body, so it holds for every data centre and every
+   version that body went out under. A failure of any kind answers null, and
+   the caller sends the whole feed. */
+const FEED_MARKS_PREFIX = 'feed-marks/';
+const FEED_MARKS_DAYS = 14;
+const FEED_MARKS_WAIT = 2500;           // ms
+const FEED_PATCH_BODY_MAX = 16000000;   // past this the whole feed goes out, as it always did
+const _feedPatchPending = new Map();
+const _feedRowsCache = new Map();   // fields -> { hash, rows }
+function rowsOfFeed(fields, body, hash) {
+  let memo = _feedRowsCache.get(fields);
+  if (!memo || memo.hash !== hash) _feedRowsCache.set(fields, memo = { hash, rows: feedRows(body) });
+  return memo.rows;
+}
+function keepFeedMarks(env, ctx, fields, body, hash) {
+  try {
+    const put = env.ART.put(FEED_MARKS_PREFIX + fields + '-' + hash, packMarks(rowsOfFeed(fields, body, hash).marks))
+      .catch(() => { /* readers holding this copy get the whole feed */ });
+    if (ctx) ctx.waitUntil(put);
+  } catch { /* the same */ }
+}
+async function cachedFeedPatch(env, ctx, fields, since, version) {
+  const from = new RegExp(`^W/"characters-${fields}-v[\\w.-]+-h([0-9a-f]{16})-f${FEED_FORMAT_V}"$`).exec(since);
+  if (!from) return null;
+  try {
+    const to = await feedHash(env, ctx, 'characters', fields, version);
+    if (!to) return null;
+    const key = `https://feed.internal/characters-patch.txt?fields=${fields}&from=${from[1]}&to=${to}&v=${version}&f=${FEED_FORMAT_V}`;
+    return await shareRead(_feedPatchPending, key, async () => {
+      const kept = await edgeCacheGet(key);
+      if (kept !== null) return kept;
+      const [marks, feed] = await Promise.all([
+        // A slow store is no better than a missing one: the feed is at hand.
+        Promise.race([env.ART.get(FEED_MARKS_PREFIX + fields + '-' + from[1]).then(o => o && o.arrayBuffer()),
+          new Promise(resolve => setTimeout(resolve, FEED_MARKS_WAIT, null))]),
+        cachedFeed(env, ctx, 'characters', fields, version)
+      ]);
+      const { body, hash } = feed, old = marks && hash && unpackMarks(marks);
+      if (!old || body.length > FEED_PATCH_BODY_MAX) return null;
+      const rows = rowsOfFeed(fields, body, hash);
+      const patch = feedPatch(old, body, rows, { etag: feedETag('characters', fields, version, hash) });
+      if (patch.length * 2 > body.length) return null;
+      edgeCachePut(ctx, key, patch, INTERNAL_CACHE_CONTROL);
+      return patch;
+    });
+  } catch { return null; }
+}
+async function pruneFeedMarks(env) {
+  const cutoff = Date.now() - FEED_MARKS_DAYS * 86400000;
+  let cursor;
+  do {
+    const page = await env.ART.list({ prefix: FEED_MARKS_PREFIX, cursor, limit: 1000 });
+    const old = page.objects.filter(o => +new Date(o.uploaded) < cutoff).map(o => o.key);
+    if (old.length) await env.ART.delete(old);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
 }
 
 /* ---- the card feed, one script's rows of it ----
@@ -11690,28 +11809,42 @@ const app = {
       }
 
       const version = await contentVersion(env, FEED_DEPS[table]);
-      const etag = `W/"${table}-${fields}-v${version}-f${FEED_FORMAT_V}"`;
+      const changes = { 'X-Botc-Feed-Changes': feedChangesOn() ? 'on' : 'off' };
 
-      // A matching ETag means the browser already has this exact version.
-      if ((request.headers.get('If-None-Match') || '') === etag) {
+      // The browser already has this feed, whichever version it came with.
+      const same = await feedUnchanged(env, ctx, table, fields, version, request.headers.get('If-None-Match'));
+      if (same) {
         return withServerTiming(env, new Response(null, {
           status: 304,
-          headers: { ETag: etag, 'Cache-Control': FEED_CACHE_CONTROL }
+          headers: { ETag: same, 'Cache-Control': FEED_CACHE_CONTROL, ...changes }
         }));
+      }
+
+      // A browser that kept an older copy names it and gets what changed.
+      const since = feedChangesOn() && table === 'characters' && fields !== 'full' && url.searchParams.get('since');
+      if (since) {
+        const still = await feedUnchanged(env, ctx, table, fields, version, since);
+        const patch = still ? '{"same":true}' : await cachedFeedPatch(env, ctx, fields, since, version);
+        if (patch !== null) {
+          return withServerTiming(env, new Response(patch, {
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...changes }
+          }));
+        }
       }
 
       // Isolate + edge cache, keyed on the content version so a bump misses
       // automatically rather than needing an explicit purge (cachedFeedBody
       // owns both layers; the stored copy carries the long INTERNAL ttl).
-      const body = await cachedFeedBody(env, ctx, table, fields, version);
+      const { body, hash } = await cachedFeed(env, ctx, table, fields, version);
       if (isDegradedFeed(body)) {
         return withServerTiming(env, new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': 'no-store' } }));
       }
       return withServerTiming(env, new Response(body, {
         headers: {
           ...JSON_HEADERS,
-          ETag: etag,
-          'Cache-Control': FEED_CACHE_CONTROL
+          ETag: feedETag(table, fields, version, hash),
+          'Cache-Control': FEED_CACHE_CONTROL,
+          ...changes
         }
       }));
     }
@@ -14798,7 +14931,8 @@ const app = {
            UNION ALL SELECT 'collection', slug, display_name, updated_at, data FROM collections WHERE status='deleted'
            UNION ALL SELECT 'script', slug, name, updated_at, data FROM scripts WHERE status='deleted'
            ORDER BY updated_at DESC LIMIT 200`),
-        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`)
+        env.DB.prepare(`SELECT key FROM settings WHERE key LIKE 'protected:%' ORDER BY key`),
+        env.DB.prepare(`SELECT value FROM settings WHERE key='feed_changes'`)
       ]);
 
       const lockVal = batch[6].results[0];
@@ -14826,6 +14960,7 @@ const app = {
         recentActivity: batch[4].results,
         recentSignups: batch[5].results,
         locked: !!lockVal && lockVal.value === '1',
+        feedChanges: (batch[10].results[0] || {}).value === '1',
         unowned: batch[7].results,
         deleted: deleted,
         protectedPages: protectedPages
@@ -19074,6 +19209,18 @@ const app = {
         return jsonResponse({ ok: true, locked: locked === '1' });
       }
 
+      // ---- admin: smaller downloads on a return visit (feed-changes.js) ----
+      if (path === '/api/admin/feed-changes') {
+        const body = await request.json().catch(() => ({}));
+        await env.DB.prepare(
+          `INSERT INTO settings (key,value) VALUES ('feed_changes',?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+        ).bind(body.on === true ? '1' : '0').run();
+        _contentVersionCache = null;
+        await logActivity(env, sess, body.on === true ? 'feed-changes-on' : 'feed-changes-off', 'wiki', null, null);
+        return jsonResponse({ ok: true, on: body.on === true });
+      }
+
       // ---- admin: run a D1 -> R2 backup right now ----
       if (path === '/api/backup') {
         try {
@@ -21374,6 +21521,9 @@ const app = {
       } catch (e) {
         console.error('[cron] password wrapping threw:', (e && e.message) || e);
       }
+
+      try { await pruneFeedMarks(env); }
+      catch (e) { console.error('[cron] feed marks prune threw:', (e && e.message) || e); }
 
       // Creator marks follow the names their owners publish under.
       try {
