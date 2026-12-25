@@ -229,7 +229,7 @@ test('importer: identities are asked for together and come out as one at a time 
   const before = [];
   for (const n of list) before.push(free(n, ['owl-2', ...before]));
   const rows = names(list), claimed = ['owl-2'], c = counter();
-  await I.settle(rows, claimed, 6, (r, avoid) => { const seen = [...avoid]; return c.on(() => free(r.name, seen)); });
+  await I.settle(rows, claimed, () => 6, (r, avoid) => { const seen = [...avoid]; return c.on(() => free(r.name, seen)); });
   assert.deepEqual(rows.map(r => r.slug), before);
   assert.equal(new Set(claimed).size, list.length + 1);
   assert.equal(c.peak, 6);
@@ -237,36 +237,54 @@ test('importer: identities are asked for together and come out as one at a time 
 
 test('importer: a check that fails stops the run, with nothing left running', async () => {
   const I = await load(), c = counter(); let asked = 0;
-  await assert.rejects(I.settle(names(Array.from({ length: 40 }, (_, i) => 'N' + i)), [], 6,
+  await assert.rejects(I.settle(names(Array.from({ length: 40 }, (_, i) => 'N' + i)), [], () => 6,
     () => { const n = ++asked; return c.on(() => { if (n === 8) throw new Error('no'); return 's' + n; }); }), /no/);
   assert.equal(c.now, 0);
   assert.ok(asked < 20, 'asked ' + asked);
 });
 
-test('importer: characters are written six at a time, those sharing a name or a file in turn', async () => {
-  const I = await load(), c = counter(), busy = new Map(), log = [];
-  const rows = names(['Warden', 'Owl', 'Wárden', 'Warden 2', 'Imp', 'Imp Alt', '太一', '守卫', 'warden', ...Array.from({ length: 12 }, (_, i) => 'Solo' + 'abcdefghijkl'[i])]);
-  ['warden', 'owl', 'warden-set', 'warden-2', 'imp-set', 'imp-set-alt', 'untitled-a', 'untitled-b', 'warden-3'].forEach((s, i) => { rows[i].slug = s; });
-  rows.slice(9).forEach(r => { r.slug = r.name.toLowerCase(); });
-  const group = r => /^warden/.test(r.slug) ? 'warden' : /^imp/.test(r.slug) ? 'imp' : r.slug;
-  await I.writeAll(rows, 6, async r => {
-    const g = group(r);
-    assert.ok(!busy.has(g), r.slug + ' overlaps ' + busy.get(g));
-    busy.set(g, r.slug); log.push(r.slug);
-    await c.on(() => {});
-    busy.delete(g);
-  });
-  assert.equal(log.length, rows.length);
-  assert.deepEqual(log.filter(s => /^warden/.test(s)), ['warden', 'warden-set', 'warden-2', 'warden-3']);
-  assert.ok(log.indexOf('imp-set') < log.indexOf('imp-set-alt'));
-  assert.equal(c.peak, 6);
+test('importer: art is copied three at a time, saves go one at a time in file order', async () => {
+  const I = await load(), prep = counter(), save = counter(), log = [], saved = new Set();
+  const rows = names(['Warden', 'Imp', 'Imp Alt', 'Warden', 'Warden', ...Array.from({ length: 15 }, (_, i) => 'Solo ' + i)]);
+  rows.forEach((r, i) => { r.slug = ['warden', 'imp-set', 'imp-set-alt', 'warden-2', 'warden-3'][i] || 'solo-' + i; });
+  await I.writeAll(rows, () => 3, r => {
+    // One art file between two characters: the second waits for the first's save.
+    if (r.slug === 'imp-set-alt') assert.ok(saved.has('imp-set'));
+    return prep.on(async () => {
+      if (r.slug === 'solo-7') throw new Error('unread');
+      for (let i = r.slug === 'warden' ? 600 : 200; i > 0; i--) await null;   // slower than a save, the first most
+      return r.slug;
+    });
+  }, (r, ready) => save.on(async () => {
+    log.push(r.slug);
+    await ready.then(s => { assert.equal(s, r.slug); saved.add(s); }, e => assert.equal(e.message, 'unread'));
+  }));
+  assert.deepEqual(log, rows.map(r => r.slug));
+  assert.equal(saved.size, rows.length - 1);
+  assert.equal(prep.peak, 3);
+  assert.equal(save.peak, 1);
 });
 
-test('importer: the page runs through them, and asks for nothing new after a 429', async () => {
+test('importer: once told to slow down, the run finishes one at a time', async () => {
+  const I = await load(), c = counter(), after = counter(); let width = 3, n = 0;
+  await I.writeAll(names(Array.from({ length: 20 }, (_, i) => 'N' + i)).map(r => ({ ...r, slug: r.id })), () => width,
+    () => c.on(() => { if (++n === 5) width = 1; if (n > 8) return after.on(() => {}); }), (r, ready) => ready);
+  assert.equal(n, 20);
+  assert.equal(c.peak, 3);
+  assert.equal(after.peak, 1);
+});
+
+test('importer: the page slows down on trouble, and asks for nothing new after a 429', async () => {
   const html = await read('mass-upload.html');
   assert.match(html, /I\.settle\(/);
-  assert.match(html, /I\.writeAll\(todo, LANES/);
-  assert.match(html, /var LANES = [678];/);
-  const write = html.slice(html.indexOf('function writeCharacter('), html.indexOf('function writeSet('));
-  assert.ok(write.split('unlessHalted()').length - 1 >= 4);
+  assert.match(html, /I\.writeAll\(todo, width/);
+  const req = html.slice(html.indexOf('var LANES = 3'), html.indexOf('var copies'));
+  const fresh = answer => vm.runInNewContext('(function () {' + req.slice(0, req.lastIndexOf('}') + 1) + '; return { request, width }; })()',
+    { Date, Promise, fetch: answer });
+  const after = async (answer, path = '/api/character') => { const x = fresh(answer); await x.request(path).catch(() => {}); return x.width(); };
+  assert.equal(await after(async () => ({ status: 200 })), 3);
+  assert.equal(await after(async () => ({ status: 503 })), 1);
+  assert.equal(await after(async () => { throw new Error('dropped'); }), 1);
+  const write = html.slice(html.indexOf('function prepareCharacter('), html.indexOf('function writeSet('));
+  assert.ok(write.split('unlessHalted()').length - 1 >= 3);
 });

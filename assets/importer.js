@@ -297,17 +297,19 @@
     };
   }
 
-  /* `one(item)` for every item, `lanes` at a time, started in order. The first
+  /* `one(item)` for every item, `width()` at a time, started in order; a width
+     that drops while it runs is kept to from the next item on. The first
      failure stops anything new; it is thrown once what was running has ended. */
-  function pool(items, lanes, one) {
-    var next = 0, failed = null, running = [];
+  function pool(items, width, one) {
+    var next = 0, busy = 0, failed = null, running = [];
     function lane() {
-      if (failed || next >= items.length) return null;
+      if (failed || next >= items.length || busy >= width()) return null;
       var item = items[next++];
+      busy++;
       return Promise.resolve().then(function () { return one(item); })
-        .then(lane, function (e) { failed = failed || { error: e }; });
+        .then(function () { busy--; }, function (e) { busy--; failed = failed || { error: e }; }).then(lane);
     }
-    while (running.length < lanes) running.push(lane());
+    for (var i = width(); i > 0; i--) running.push(lane());
     return Promise.all(running).then(function () { if (failed) throw failed.error; });
   }
 
@@ -315,9 +317,9 @@
      `ask(row, avoid)` is the wiki's answer. All are asked at once, then handed
      out in file order; an answer an earlier row has just taken is asked again,
      so each row gets what it would have got one at a time. */
-  function settle(rows, claimed, lanes, ask) {
+  function settle(rows, claimed, width, ask) {
     var known = claimed.slice(), offers = [];
-    return pool(rows.map(function (r, i) { return i; }), lanes, function (i) {
+    return pool(rows.map(function (r, i) { return i; }), width, function (i) {
       return ask(rows[i], known).then(function (s) { offers[i] = s; });
     }).then(function () {
       return rows.reduce(function (before, r, i) {
@@ -328,25 +330,18 @@
     });
   }
 
-  /* What two characters must not share while both are being written. The name,
-     less any number: their addresses come off one ladder (foo, foo-2), and
-     three saves racing up it leave one with no address. And the identity, less
-     an art suffix: "imp-alt" and "imp" would draw one file, and the wiki only
-     refuses the second once the first is saved. */
-  function turnKeys(row) {
-    var name = key(row.name).slice(0, 40), slug = String(row.slug || '');
-    return ['n ' + (name.replace(/\d+$/, '') || name || slug), 's ' + slug.replace(/-(alt2?|token|alm)$/, '')];
-  }
-
-  /* `write(row)` for every row, `lanes` at a time, rows that share a turnKey
-     one after the other in file order. */
-  function writeAll(rows, lanes, write) {
-    var last = table();
-    return pool(rows, lanes, function (r) {
-      var keys = turnKeys(r);
-      var job = Promise.all(keys.map(function (k) { return last[k]; })).then(function () { return write(r); });
-      var over = job.catch(function () {});
-      keys.forEach(function (k) { last[k] = over; });
+  /* `prepare(row)` (its art) for `width()` rows at a time, then `save(row, it)`
+     strictly one at a time in file order, so addresses, dates and Recently
+     Added come out as the file has them. A row waits for an earlier one that
+     draws on the same art file ("imp" and "imp-alt") to be saved first. */
+  function writeAll(rows, width, prepare, save) {
+    var art = table(), turn = Promise.resolve();
+    return pool(rows, width, function (r) {
+      var file = String(r.slug || '').replace(/-(alt2?|token|alm)$/, ''), before = turn;
+      var ready = Promise.resolve(art[file]).then(function () { return prepare(r); });
+      ready.catch(function () {});   // reported when its turn comes
+      var job = before.then(function () { return save(r, ready); });
+      turn = art[file] = job.catch(function () {});
       return job;
     });
   }

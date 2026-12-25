@@ -602,7 +602,7 @@
       return e;
     }
     function post(path, body) {
-      return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      return request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin', body: JSON.stringify(body) }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (r.status === 429) throw limitError(r, j);
@@ -613,7 +613,7 @@
       });
     }
     function getJSON(url) {
-      return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      return request(url, { credentials: 'same-origin' }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) throw new Error(j.error || 'failed');
           return j;
@@ -640,8 +640,19 @@
         });
     }
 
-    // How many characters are worked on at once.
-    var LANES = 6;
+    // How many characters are got ready at once (saves are always one at a
+    // time). One for the rest of the run at the first sign of trouble: an
+    // error from the wiki, a lost request, or an answer this slow.
+    var LANES = 3, SLOW_MS = 4000, lanes = LANES;
+    function width() { return lanes; }
+    function request(path, init) {
+      var at = Date.now();
+      return fetch(path, init).then(function (r) {
+        // An upload is as slow as the connection, which says nothing.
+        if (r.status >= 500 || (path !== '/api/upload' && Date.now() - at > SLOW_MS)) lanes = 1;
+        return r;
+      }, function (e) { lanes = 1; throw e; });
+    }
     // The thumbnails and display copies still being made: never more than a
     // few behind, and all in before the run says it is finished.
     var copies = [];
@@ -706,7 +717,9 @@
 
     var SLOTS = [['main', '', 'art', 'image', 'image'], ['alt', '-alt', 'artAlt', 'imageAlt', 'imageAlt'],
                  ['alt2', '-alt2', 'artAlt2', 'imageAlt2', 'imageAlt2']];
-    function writeCharacter(r, opts, jinxList) {
+    // Everything up to the save: the page as it stands and its art. Resolves
+    // with what to post.
+    function prepareCharacter(r, opts, jinxList) {
       unlessHalted();
       var type = 'character', slug = r.slug, update = r.kind === 'update';
       var c = I.character(r.entry, opts, rowTags(r));
@@ -726,8 +739,10 @@
             unlessHalted();
             rowSay(r, 'work', 'copying art&hellip;');
             var key = 'art/' + slug + s[1] + '.png';
+            // Uploaded on an earlier press whose save did not happen.
+            if (r.placed && r.placed[key]) { art[s[2]] = key; art[s[3]] = 'https://botchomebrew.wiki/assets/' + key; return; }
             return tryArt(key, src).then(function (ok) {
-              if (ok) { wrote = true; art[s[2]] = key; art[s[3]] = 'https://botchomebrew.wiki/assets/' + key; }
+              if (ok) { wrote = true; (r.placed = r.placed || {})[key] = true; art[s[2]] = key; art[s[3]] = 'https://botchomebrew.wiki/assets/' + key; }
               // Could not copy: link the picture where it is, unless the page has one.
               else if (!(page && page.data && (page.data[s[2]] || page.data[s[3]]))) art[s[3]] = src;
             });
@@ -738,10 +753,7 @@
           // Writing art touches the row, so re-read it for the current stamp.
           return wrote && page ? loadPage(type, slug) : page;
         }).then(function (p) {
-          unlessHalted();
-          rowSay(r, 'work', 'saving&hellip;');
-          var out = Object.assign(I.merge(p, c, opts), art, { slug: slug });
-          return post('/api/character', out);
+          return Object.assign(I.merge(p, c, opts), art, { slug: slug });
         });
       });
     }
@@ -793,7 +805,7 @@
 
     /* ── the run ──
        1. settle every identity (a jinx names the other character's)
-       2. write the characters, LANES at a time, art first
+       2. copy the characters' art, LANES at a time, and save them in file order
        3. write the script or collection page, which needs the roster
        A rate limit stops it; rows already done are skipped on the next press. */
     $('go').addEventListener('click', function () {
@@ -824,13 +836,13 @@
       }
       running = true;
       $('go').disabled = $('read-url').disabled = $('read-json').disabled = true;
-      var made = 0, failed = 0, started = 0, setKey = '';
-      halted = null; copies = []; shortened = [];
+      var made = 0, failed = 0, setKey = '';
+      halted = null; lanes = LANES; copies = []; shortened = [];
 
       todo.forEach(function (r) { r.cuts = []; if (r.kind === 'update' && !r.done) r.slug = r.target; });
       // Settled on an earlier press (stopped, or failed): keep it.
       var claimed = rows.filter(function (r) { return r.slug && (r.done || todo.indexOf(r) !== -1); }).map(function (r) { return r.slug; });
-      var settle = I.settle(todo.filter(function (r) { return !r.slug; }), claimed, LANES, function (r, avoid) {
+      var settle = I.settle(todo.filter(function (r) { return !r.slug; }), claimed, width, function (r, avoid) {
         rowSay(r, 'work', 'finding an address&hellip;');
         return freeSlug('character', r.name, opts.appearsIn, avoid);
       });
@@ -838,13 +850,19 @@
       settle.then(function () {
         var jx = I.jinxes(bundle, rows, opts.destination, officialNames, wiki);
         opts.night = I.metaNight(bundle, rows, nightKnown);
-        return I.writeAll(todo, LANES, function (r) {
-          if (halted) return;
-          started++;
+        return I.writeAll(todo, width, function (r) {
+          if (halted || r.done) return;
+          return Promise.all(copies.splice(0, copies.length - lanes)).then(function () {
+            return prepareCharacter(r, opts, jx.byOwner[r.slug] || []);
+          });
+        }, function (r, ready) {
           if (r.done) { made++; return; }
-          say('run', 'work', 'Character ' + started + ' of ' + todo.length + '&hellip; leave this page open.');
-          return Promise.all(copies.splice(0, copies.length - LANES + 1)).then(function () {
-            return writeCharacter(r, opts, jx.byOwner[r.slug] || []);
+          if (halted) { rowSay(r, 'err', 'stopped: hourly limit'); return; }
+          say('run', 'work', 'Character ' + (todo.indexOf(r) + 1) + ' of ' + todo.length + '&hellip; leave this page open.');
+          return ready.then(function (out) {
+            unlessHalted();
+            rowSay(r, 'work', 'saving&hellip;');
+            return post('/api/character', out);
           }).then(function (j) {
             made++; r.done = true;
             var href = '/' + String((j && j.page) || ('c/' + r.slug)).replace(/^\//, '');
