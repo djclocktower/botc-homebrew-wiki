@@ -450,13 +450,41 @@
      The scan
      ================================================================ */
 
-  function fetchText(url) {
-    return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+  /* no-cache asks the server about every file but downloads only the changed
+     ones, so wording from a new deploy always shows. */
+  function fetchText(url, quiet) {
+    return fetch(url, { credentials: 'same-origin', cache: 'no-cache', priority: quiet ? 'low' : 'auto' })
       .then(function (r) { return r.ok ? r.text() : null; })
       .catch(function () { return null; });
   }
 
-  /* opts: { onProgress(done, total, label), maxPages }
+  /* A turn for the page between two files. Several can be waiting already
+     downloaded, and read back to back they would be one long freeze. */
+  function breathe(text) {
+    if (typeof scheduler !== 'undefined' && scheduler && typeof scheduler.yield === 'function') {
+      return scheduler.yield().then(function () { return text; });
+    }
+    return new Promise(function (resolve) { setTimeout(function () { resolve(text); }, 0); });
+  }
+
+  /* Files are ASKED FOR a few at a time but READ strictly in list order,
+     whatever order they arrive in: the order decides which pages the crawl
+     finds first and how the catalogue is sorted. The list may still grow. */
+  function reader(quiet) {
+    var atOnce = quiet ? 3 : 12, asked = Object.create(null);
+    return function (list, i, end) {
+      for (var k = i; k < i + atOnce && k < list.length && k < end; k++) {
+        if (!asked[list[k]]) asked[list[k]] = fetchText(list[k].replace(/^assets/, '/assets'), quiet);
+      }
+      var mine = asked[list[i]];
+      asked[list[i]] = true;   // read once, so the text can be let go
+      return mine.then(breathe);
+    };
+  }
+
+  /* opts: { onProgress(done, total, label), maxPages, quiet }
+     `quiet` is for a scan behind somebody's reading (live editing): fewer
+     files at once, and after the page's own.
      Resolves to { entries, files, skipped } where entries are deduplicated
      across files and carry every source they were found in. */
   function scan(opts) {
@@ -471,6 +499,7 @@
     var queued = Object.create(null);
     pageQueue.forEach(function (p) { queued[p] = 1; });
 
+    var read = reader(opts.quiet);
     var raw = [];
     var files = [];
     var skipped = [];
@@ -482,7 +511,7 @@
       if (i >= pageQueue.length || i >= maxPages) return Promise.resolve();
       var path = pageQueue[i];
       onProgress(done, total(), path);
-      return fetchText(path).then(function (html) {
+      return read(pageQueue, i, maxPages).then(function (html) {
         done++;
         if (html == null) { skipped.push(path); return nextPage(i + 1); }
         var res = scanHTML(html, path);
@@ -517,7 +546,7 @@
         if (i >= list.length) return Promise.resolve();
         var file = list[i];
         onProgress(done, total(), file);
-        return fetchText('/' + file).then(function (src) {
+        return read(list, i, Infinity).then(function (src) {
           done++;
           if (src == null) { skipped.push(file); return step(i + 1); }
           addImports(src, file, list);
