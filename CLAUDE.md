@@ -1381,6 +1381,10 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        into localStorage botc_token_style_v1 and clears the
                        layers it absorbed, so nothing counts twice; every
                        reset steps back to the style, Reset Style to stock.
+                       The engine (~13 MB) starts once the character list has
+                       arrived or failed, 15 seconds in at the latest, and at
+                       once when this browser already keeps it (startEngine():
+                       side by side, a slow line gave the list a small share).
                        Its two character lists draw the 192px thumbnails
                        (thumbSrc() in token-tool.js); the tokens themselves
                        render from the originals (artAbs).
