@@ -6203,6 +6203,15 @@ shown from a prefetch sends one beacon to `POST /api/view {type, slug}` —
 no login, same bot filter and daily counter, published pages only,
 rate-limited per connection, always 204.
 
+**Back to a list.** Chrome keeps no `no-store` page of a signed-in reader, so
+Back to `/all-characters`, `/team` and `/tag` loaded them again. To Chromium
+browsers those three are now `private, no-cache` with `Vary: *`
+(`listResponse()`), so Back shows them from memory; `backToList()` in data.js
+reloads one if the login, a heart or the content version has changed. They
+qualify because they carry no owner or admin controls: **do not add any**, and
+anything personal added to them has to repaint on `pageshow` or be in
+`changes()`. Every other server-drawn page stays `no-store`.
+
 **The login hint.** The session cookie is HttpOnly, so every page used to ask
 `/api/me` — logged-out first visits included, and twice on `/c/` and
 `/collection/`. `withLoginHint()` (default export) adds a JS-readable
@@ -6226,7 +6235,8 @@ architecture notes) are cached the same way but by `worker/list-pages.js`
 itself: one cookie-free copy per normalised query (team id, lower-cased
 tag), keyed on the character + collection (+ script, for All Characters'
 Source chips) versions and `SSR_RENDER_V`; built from the published grid
-feed only, no view counting, `no-store` to the browser. The server copy
+feed only, no view counting, `no-store` to the browser (Chromium: see "Back
+to a list"). The server copy
 drops the feed `<link rel=preload>`s: the cards are already there, so the
 1 MB feed waits for idle instead of competing with the first screen.
 

@@ -113,6 +113,39 @@
   function loginHint() {
     try { return /(?:^|;\s*)botc_li=1(?:;|$)/.test(document.cookie || ''); } catch (e) { return false; }
   }
+  /* The lists the Worker draws (/all-characters, /team, /tag) may come back
+     from memory on Back (listResponse in worker.js; the `page` version it
+     sends is what switches this on). A list that comes back
+       - is hidden and loaded again if the login has changed since it was
+         drawn, or a heart or the announcement was changed on another page;
+       - else is shown, and loaded again if the wiki has changed since.
+     First listener on the page, so nothing else starts work on a page that
+     is going. */
+  function kept(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function who() { return loginHint() + '|' + kept('botc_tool_session'); }
+  function changes() { return kept('botc_fav_at') + '|' + kept('botc_announce_dismissed'); }
+  function backToList() {
+    var nav, version = '', drawn = who(), left = '';
+    try { nav = performance.getEntriesByType('navigation')[0]; } catch (e) {}
+    (nav && nav.serverTiming || []).forEach(function (t) { if (t.name === 'page') version = t.description; });
+    if (!version) return;
+    window.addEventListener('pagehide', function () { left = changes(); });
+    window.addEventListener('pageshow', function (e) {
+      if (e.persisted && (who() !== drawn || changes() !== left)) {
+        e.stopImmediatePropagation();
+        document.documentElement.style.visibility = 'hidden';
+        location.reload();
+        return;
+      }
+      // The second half: the browser's stored file, should Vary get lost.
+      if (!e.persisted && !(nav.type === 'back_forward' && nav.transferSize === 0)) return;
+      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        var now = /page;desc="([^"]*)"/.exec(r.headers.get('Server-Timing') || '');
+        if (!now || now[1] !== version) location.reload();
+      }).catch(function () { /* offline: the page stays */ });
+    });
+  }
+  if (window.addEventListener) backToList();
   function clearLoginHint() {
     try { document.cookie = 'botc_li=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
   }
@@ -148,6 +181,7 @@
   // rejects only when /api/me itself fails, as the old per-file copies did.
   function me(opts) {
     if (opts && opts.fresh) forgetMe();
+    else if (opts && opts.again) mePromise = null;   // the minute's copy will do
     if (mePromise) return mePromise;
     if (loginHint()) mePromise = withHint();
     else {

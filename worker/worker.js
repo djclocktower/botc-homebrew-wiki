@@ -11473,10 +11473,24 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
 }
 
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
-// edge cache as the SSR pages, and the same no-store HTML response.
+// edge cache as the SSR pages, and the same no-store HTML response, except to
+// a browser built on Chromium (they all send Sec-CH-UA). That may keep the
+// list in memory for the Back button, which no-store forbids once a reader is
+// signed in. `Vary: *` keeps it from ever reusing its stored file unasked, and
+// `page` is what data.js compares to see whether the list has changed since.
 const LIST_HELPERS = {
   contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
-  htmlPage: html => htmlPage(html), cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
+  htmlPage: html => htmlPage(html),
+  listResponse(html, request, version) {
+    const res = htmlPage(html);
+    if (request.headers.has('Sec-CH-UA')) {
+      res.headers.set('Cache-Control', 'private, no-cache');
+      res.headers.set('Vary', '*');
+      res.headers.set('Server-Timing', 'page;desc="' + encodeURIComponent(version + '-' + BUILD_ID) + '"');
+    }
+    return res;
+  },
+  cacheControl: SSR_EDGE_CACHE_CONTROL, renderV: SSR_RENDER_V
 };
 
 const app = {

@@ -881,9 +881,11 @@
     var paintedIn = null;
     window.addEventListener('pageshow', function (e) {
       if (!e.persisted) return;
-      if (paintedIn !== null && window.BotcData.loginHint() === paintedIn) return;
-      window.BotcData.forgetMe();
-      window.botcMePromise = window.BotcData.me();
+      // Unchanged: the unread count is still looked at again, from the
+      // answer kept for a minute, as a page loaded afresh would.
+      var same = paintedIn !== null && window.BotcData.loginHint() === paintedIn;
+      if (same && !paintedIn) return;
+      window.botcMePromise = window.BotcData.me(same ? { again: true } : { fresh: true });
       window.botcMePromise.then(paintAccount).catch(function () {});
     });
 
