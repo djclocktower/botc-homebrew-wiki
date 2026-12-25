@@ -4110,7 +4110,8 @@ window.BotcData.toolSession().then(function (session) {
      last visit (null when there is none), `fresh` with the network's. */
   function cachedJSON(url) {
     // With a copy it can build on, only what changed since (feed-changes.js).
-    var changes = window.FeedChanges, some = changes && changes.open(url);
+    // Not the grid: the page's head has already asked for all of it.
+    var changes = !/fields=grid$/.test(url) && window.FeedChanges, some = changes && changes.open(url);
     if (some) {
       var now = some.rows.then(function (rows) { return rows || plainJSON(url).fresh; });
       now.catch(function () { /* reported by whoever waits on it */ });

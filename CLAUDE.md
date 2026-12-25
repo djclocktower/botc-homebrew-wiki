@@ -5953,6 +5953,11 @@ within seconds). The browser keeps its last grid and card feed in Cache Storage
 and asks for `characters.json?fields=grid&since={etag}`; the Worker answers
 with the changed rows and where every other row stands in the old copy.
 
+- **Chromium browsers only.** Safari (every browser on an iPhone) and Firefox
+  get exactly today's requests and answers. Two lines decide it and are changed
+  together: `SUPPORTED` in feed-changes.js (`navigator.userAgentData`) and
+  `feedChangesFor()` in worker.js (`Sec-CH-UA`), which refuses the rest even if
+  they ask.
 - **Only five pages load the script**: `/script`, `/tokens`, `/grimoire`,
   `/publish-script`, `/search`. The four tools go together because a script
   moves between them and they read one feed. Everywhere else, and whenever it
@@ -5963,12 +5968,16 @@ with the changed rows and where every other row stands in the old copy.
   never answers (10 s) ends in the whole feed too.
 - **Rows are compared as text, never by `updated_at`**: a collection's Curata
   or "Appears in" changes rows nobody saved.
-- The old side is one 32-bit hash per row, kept in R2 (`feed-marks/`, 22 KB,
-  pruned after 14 days) under the body's hash, written only while this is on.
-  Comparing two whole card bodies cost ~130 ms and ~30 MB more.
-- Character bodies are one row to a line (`feedText()`); both sides cut on it.
-- `script.html` and `search.html` preload the grid from an inline
-  `data-feed-preload` script, only while `localStorage botc_feed:grid` is empty.
+- Each body leaves its marks in R2 (`feed-marks/`, a hash and two lengths per
+  row, 65 KB, pruned after 14 days) under its own hash, written only while this
+  is on. Two sets of marks and the new body make the patch. Comparing two whole
+  card bodies cost ~130 ms and ~30 MB more.
+- **The feed itself is untouched** (`JSON.stringify(rows)`): the patch names byte
+  ranges of the old copy.
+- `search.html` preloads the grid from an inline `data-feed-preload` script, only
+  while `localStorage botc_feed:grid` is empty (always, outside Chromium).
+  `script.html` keeps its plain preload, so the builder's grid is always whole
+  and only its card feed comes as changes.
 
 `settings.cache_versions` stores per-type dependency counters beside the
 legacy `content_version`. One SQL statement updates both. Character feeds

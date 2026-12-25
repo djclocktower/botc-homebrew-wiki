@@ -64,7 +64,7 @@ test('a degraded feed has no ETag', async t => {
   const f = await fixture(); t.after(() => f.finish());
   f.insert('characters', 'warden', char);
   f.state.intercept = ({ sql, value }) => { if (/FROM collections/.test(sql)) throw new Error('D1 is down'); return value; };
-  const res = await ask(f, FEEDS[0], 'W/"characters-grid-v1-h0123456789abcdef-f9"');
+  const res = await ask(f, FEEDS[0], 'W/"characters-grid-v1-h0123456789abcdef-f8"');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('ETag'), null);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');

@@ -6,6 +6,7 @@
    here whenever load() or open() answers null, the page makes the plain
    request it always made. The rules that keep it safe:
 
+   - Chromium browsers only (SUPPORTED, below).
    - The server says whether it is on (X-Botc-Feed-Changes, a switch on the
      dashboard). Off, nothing is kept and nothing is asked for.
    - Nothing kept or rebuilt is used until its SHA-256 matches the hash in the
@@ -14,15 +15,20 @@
    - A copy older than MAX_AGE is dropped.
 
    localStorage botc_feed:{fields} holds "{etag} {time}", so the request can
-   leave before the copy has been read, and the pages that preload the grid
-   know in their head whether there is one. */
+   leave before the copy has been read, and search.html, which preloads the
+   grid, knows in its head whether there is one. */
 (function () {
   'use strict';
   var STORE = 'botc-sb-feeds-1';   // the Script Builder's own: it already kept both feeds there
   var KEPT = /^\/characters\.json\?fields=(grid|card)$/;
+  // The browsers it runs in: those built on Chromium. Safari (every browser on
+  // an iPhone) and Firefox have no userAgentData and stop at the next line,
+  // before anything is read, asked for or kept. TO WIDEN IT, change this line
+  // and feedChangesFor() in worker/worker.js together.
+  var SUPPORTED = ((navigator.userAgentData || {}).brands || []).some(function (b) { return b.brand === 'Chromium'; });
   var MAX_AGE = 13 * 86400000;     // the server keeps its half for 14 days
   var READ_WAIT = 10000;         // a slow phone can take seconds over the 6 MB one
-  if (typeof caches === 'undefined' || !window.crypto || !crypto.subtle || !window.TextDecoder) return;
+  if (!SUPPORTED || typeof caches === 'undefined' || !window.crypto || !crypto.subtle || !window.TextDecoder) return;
 
   function mark(url) {
     url = new URL(url, document.baseURI);
@@ -77,21 +83,20 @@
   // The old copy with the server's instructions applied (feedPatch()). Bytes
   // throughout: making strings of it costs a phone a tenth of a second.
   function rebuild(old, lines) {
-    var starts = [2], parts = [], size = 0, comma = new Uint8Array([44, 10]), encoder = new TextEncoder();
-    for (var nl = old.indexOf(10, 2); nl > 0; nl = old.indexOf(10, nl + 1)) starts.push(nl + 1);
-    var last = starts.length - 2;
-    function add(part) { parts.push(part); size += part.length; }
-    add(encoder.encode('[\n'));
-    for (var i = 1; i < lines.length; i++) {
-      if (i > 1) add(comma);
-      if (lines[i].charAt(0) === '{') { add(encoder.encode(lines[i])); continue; }
-      var at = lines[i].split(','), from = +at[0], to = from + +at[1] - 1;
-      if (!(from >= 0 && to >= from && to <= last)) throw new Error('not a change to this copy');
-      add(old.subarray(starts[from], starts[to + 1] - (to === last ? 1 : 2)));
-    }
-    add(encoder.encode('\n]'));
-    var out = new Uint8Array(size), pos = 0;
-    parts.forEach(function (part) { out.set(part, pos); pos += part.length; });
+    var encoder = new TextEncoder(), size = 1, pos = 0;
+    var parts = lines.slice(1).map(function (line) {
+      var at = line.split(','), part;
+      if (line.charAt(0) === '{') part = encoder.encode(line);
+      else {
+        if (!(+at[0] > 0 && +at[1] > 0 && +at[0] + +at[1] < old.length)) throw new Error('not a change to this copy');
+        part = old.subarray(+at[0], +at[0] + +at[1]);
+      }
+      size += part.length + 1;
+      return part;
+    });
+    var out = new Uint8Array(size);
+    parts.forEach(function (part, i) { out[pos++] = i ? 44 : 91; out.set(part, pos); pos += part.length; });   // , and [
+    out[pos] = 93;   // ]
     return out;
   }
   function changes(m, kept, tag) {
@@ -150,7 +155,7 @@
     keep: keep,
     stored: function (url, r) { var m = mark(url); if (m) stored(m, r); }
   };
-  // The pages with the feed's preload script need the grid at once. With a copy
+  // The page with the feed's preload script needs the grid at once. With a copy
   // kept that script leaves it to this: ask for the changes now, not when the
   // page's own scripts have run.
   if (document.querySelector('script[data-feed-preload]')) {
