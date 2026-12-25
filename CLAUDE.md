@@ -2858,7 +2858,8 @@ Things worth knowing before touching any of it:
   `artRowStamp()` / `touchArtRow()` likewise try the exact identity first.
 - **The emblem draws each version's DISPLAY copy** (`display`, a WebP of
   the same picture — see "Caching", part 3), never `src`; `src` and `url`
-  keep the PNG. The printable token has no display copy and draws its PNG.
+  keep the PNG. The printable token has a display copy too: its PNG is
+  1.4 MB, drawn 286px wide. The Token Tool prints the PNG.
   An explicit picture handed to `renderCharacter()` (the editors' preview of
   a file just picked) replaces both; the `/c/` route passes the art's own
   address, which keeps the display copy.
@@ -6190,7 +6191,7 @@ version but the printable token) and the homepage's Featured card — loads
 `art/` stays exactly as it was and stays what everything that LEAVES reads**
 — `buildSchema()`, the official script tool, the Token Tool, `og:image`.
 It is a `media/` variant like the banner sizes (`mediaParts()` in worker.js,
-slot `full`, art/ only, no `-token`, no GIF): same permission as the art, the
+slot `full`, art/ only, `-token` included, no GIF): same permission as the art, the
 original's ETag on it, served only while that matches, deleted with the
 thumbnail when the art is rewritten (`dropThumbFor`). The editors only hand
 art-thumb.js the picture, so it reads the ETag with **`HEAD

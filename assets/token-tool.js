@@ -1130,6 +1130,10 @@
           body: JSON.stringify({ key: key, data: 'data:image/png;base64,' + pngB64 })
         }).then(function (r) { return r.json(); }).then(function (up) {
           if (!up || up.error) throw new Error((up && up.error) || 'The upload failed.');
+          // The smaller copy the character's page draws. Never waited for.
+          BotcData.script('art-thumb.js').then(function () {
+            ArtThumb.upload(key, 'data:image/png;base64,' + pngB64, up.etag, { thumb: false });
+          }).catch(function () {});
           // Point the row at the slot just written. Everything else on the
           // page goes back unchanged, its published/draft status included —
           // saving a token must never publish a draft.
