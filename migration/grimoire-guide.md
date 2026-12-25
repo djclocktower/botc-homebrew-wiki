@@ -23,7 +23,8 @@ unmaintained) in plain JS on the wiki's look; the owner asked for it
   DIFFERENCES in that file's header. New features go in grimoire.js, on top.
 - **The data is the wiki's, never Town Square's** (its roster stopped in
   2023): `OfficialRoles.buildOfficialRoles` plus reminders and `setup` from
-  roles.json, the card feed for wiki characters, `PageRender.nightItems`
+  roles.json, the card feed for wiki characters (a wiki script's own rows only,
+  `loadScriptChars()`; the whole feed for a collection or a builder script), `PageRender.nightItems`
   for night positions (so a script's arranged `nightOrder` and the info
   steps are the script page's; `rankNights()` turns the list into the
   numbers the rules compare) and `PageRender.scriptJinxes` for jinxes in
