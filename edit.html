@@ -723,7 +723,7 @@
     var tokenRemoved   = false; // user removed the existing token image
 
     // ── jinx rows ──
-    function addJinx(name, align, text, slug, id){
+    function addJinx(name, align, text, slug, id, many){
       var row = document.createElement('div'); row.className = 'jinx-row';
       row.innerHTML =
         '<input type="text" class="jx-name" placeholder="Jinxed character">' +
@@ -752,12 +752,22 @@
       row.querySelectorAll('textarea').forEach(function(ta) {
         ta.style.overflowY = 'hidden';
         ta.addEventListener('input', function() { autoExpand(ta); });
-        autoExpand(ta);
+        if (!many) autoExpand(ta);
       });
       if (window.mountJinxPicker) window.mountJinxPicker(row.querySelector('.jx-name'));
       row.querySelectorAll('input,select').forEach(function (el) {
         el.addEventListener('input', function () { if (window.checkJinxConflicts) window.checkJinxConflicts(); });
       });
+      if (!many && window.checkJinxConflicts) window.checkJinxConflicts();
+    }
+    // A whole list at once: every row first, then one measuring and one check.
+    function addJinxes(list) {
+      if (!(list || []).length) { addJinx(); return; }
+      list.forEach(function (j) {
+        var n = normalizeJinx(j);
+        addJinx(n.name, n.align, n.text, n.slug, n.id, true);
+      });
+      autoExpandAll($('jinxes'));
       if (window.checkJinxConflicts) window.checkJinxConflicts();
     }
     $('addjinx').addEventListener('click', function(){ addJinx(); });
@@ -1826,15 +1836,14 @@
       if (window.refreshArtLabels) window.refreshArtLabels();
       $('slug-display').textContent = '/' + (pageAddress || ('c/' + originalSlug));
       // expand textareas to fit loaded content
-      document.querySelectorAll('textarea').forEach(function(ta) { ta.style.overflowY='hidden'; autoExpand(ta); });
+      autoExpandAll(document);
 
       $('jinxDisplay').value = (entry.jinxDisplay === 'dropdown') ? 'dropdown' : 'sidebar';
       $('hideSnapshot').checked = !!entry.hideSnapshot;
       $('hideCopyLink').checked = !!entry.hideCopyLink;
 
       document.querySelectorAll('.jinx-row').forEach(function(r){ r.remove(); });
-      (entry.jinxes || []).forEach(function(j){ var n=normalizeJinx(j); addJinx(n.name,n.align,n.text,n.slug,n.id); });
-      if(!(entry.jinxes||[]).length) addJinx();
+      addJinxes(entry.jinxes);
 
       document.querySelectorAll('.box-row').forEach(function(r){ r.remove(); });
       (entry.customBoxes || []).forEach(function(b){ addBox((b&&b.title)||'', (b&&b.content)||''); });
@@ -1926,11 +1935,15 @@
     function autoExpand(el) {
       BotcData.fitHeight(el, function () { return el.scrollHeight; });
     }
+    function autoExpandAll(scope) {
+      var list = scope.querySelectorAll('textarea');
+      list.forEach(function (ta) { ta.style.overflowY = 'hidden'; });
+      BotcData.fitAll(list, function (ta) { return ta.scrollHeight; });
+    }
     document.querySelectorAll('textarea').forEach(function(ta) {
-      ta.style.overflowY = 'hidden';
       ta.addEventListener('input', function() { autoExpand(ta); });
-      autoExpand(ta);
     });
+    autoExpandAll(document);
 
     // ── R2 image upload via the site Worker ──
     function apiUpload(key, dataUrl) {
