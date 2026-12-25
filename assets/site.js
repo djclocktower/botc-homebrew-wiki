@@ -678,12 +678,6 @@
       if (old) old.parentNode.replaceChild(bar, old);
       else document.body.insertBefore(bar, document.body.firstChild);
     }
-    // Dismissed on a later page, then Back to this one from memory.
-    window.addEventListener('pageshow', function (e) {
-      var bar = e.persisted && existingBar();
-      if (!bar) return;
-      try { if (localStorage.getItem(DISMISS_KEY) === bar.getAttribute('data-text')) bar.remove(); } catch (err) {}
-    });
     // The early bar is clickable before /api/boot answers: closing it does
     // what the close button will do.
     var early = existingBar();

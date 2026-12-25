@@ -215,6 +215,8 @@
     });
   }
   function notify(body) {
+    // A list the Back button brings back looks at this (data.js).
+    try { localStorage.setItem('botc_fav_at', String(Date.now())); } catch (e) {}
     listeners.forEach(function (fn) { try { fn(body); } catch (e) { /* one listener must not stop the rest */ } });
   }
 
@@ -357,7 +359,7 @@
         }
         delete memo.expanded;
         try { sessionStorage.removeItem(CACHE_KEY + ':expanded'); } catch (e) { /* nothing cached */ }
-        listeners.forEach(function (fn) { try { fn(body); } catch (e) { /* one listener must not stop the rest */ } });
+        notify(body);
         return body;
       });
     });
