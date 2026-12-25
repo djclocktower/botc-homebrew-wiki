@@ -11359,8 +11359,12 @@ function htmlPage(html, viewKey, degraded) {
    the back/forward cache is the only thing this lets in. data.js reloads a
    page restored after a login, a logout or a save (botc_gen, above). */
 const BACK_CACHE_HEADERS = { 'Cache-Control': 'private, no-cache', Vary: '*' };
+// Only to browsers built on Chromium, which all send this header: they are the
+// ones it was tried in, and the ones that throw a page away when data.js asks.
+// Everybody else gets no-store, as before.
+const mayRemember = request => request.headers.has('Sec-CH-UA');
 
-// `shared`: the caller knows this is the cookie-free published build.
+// `shared`: the cookie-free published build, for a browser that mayRemember().
 function stripViewHeader(res, shared) {
   if (!res || !res.headers || !res.headers.has(VIEW_HEADER)) return res;
   const headers = new Headers(res.headers);
@@ -11477,7 +11481,7 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
     if (hit) {
       const [type, slug] = (hit.headers.get(VIEW_HEADER) || '').split('|');
       if (type && slug && ctx) ctx.waitUntil(bumpView(env, request, type, slug));
-      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers }), true), 'hit', mark);
+      return withServerTiming(env, stripViewHeader(new Response(hit.body, { status: 200, headers: hit.headers }), mayRemember(request)), 'hit', mark);
     }
   } catch { cacheReq = null; }
   const res = (await build(publicRequest)) || await assetsOrNotFound(env, publicRequest);
@@ -11504,7 +11508,7 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
       if (ctx) ctx.waitUntil(put);
     } catch { /* cache storage never blocks the response */ }
   }
-  return withServerTiming(env, stripViewHeader(res, publicPage), 'miss', publicPage && mark);
+  return withServerTiming(env, stripViewHeader(res, publicPage && mayRemember(request)), 'miss', publicPage && mark);
 }
 
 // What worker/list-pages.js borrows: the same version keys, feed bodies and
@@ -11512,10 +11516,10 @@ async function ssrRoute(env, ctx, request, url, build, prefetch) {
 // and the same for everybody, so Back may show it from memory).
 const LIST_HELPERS = {
   contentVersion, cachedFeedBody, isDegradedFeed, edgeCacheGet, edgeCachePut, officialRoles: loadOfficialRoles,
-  htmlPage: (html, shared, version) => {
+  htmlPage: (html, shared, version, request) => {
     const res = htmlPage(html);
     if (!shared) return res;
-    for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) res.headers.set(k, v);
+    if (mayRemember(request)) for (const [k, v] of Object.entries(BACK_CACHE_HEADERS)) res.headers.set(k, v);
     res.headers.set('Server-Timing', pageMark(version));
     return res;
   },

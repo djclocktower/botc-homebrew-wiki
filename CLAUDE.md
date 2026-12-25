@@ -6207,7 +6207,8 @@ rate-limited per connection, always 204.
 
 **Back from memory.** Chrome keeps no `no-store` page of a signed-in reader, so
 Back used to load every server-drawn page again. Published shared pages (and
-the list pages) are now restorable. The rules that make it safe:
+the list pages) are now restorable, in Chromium browsers only
+(`mayRemember()`; Safari and Firefox still get `no-store`). The rules that make it safe:
 - **`Vary: *` is load-bearing.** With `private, no-cache` alone the browser
   reuses its stored file on Back, however old, without asking. data.js also
   reloads if it sees that happen (`fromStore()`).

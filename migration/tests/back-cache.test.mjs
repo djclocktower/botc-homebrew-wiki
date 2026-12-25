@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { fixture } from './worker-fixture.mjs';
 
-const member = id => ({ headers: { Cookie: 'botc_session=user-' + id + '; botc_li=1' } });
+const member = id => ({ headers: { Cookie: 'botc_session=user-' + id + '; botc_li=1', 'Sec-CH-UA': '"Chromium";v="150"' } });
 const SHARED = 'private, no-cache';
 async function site(t) {
   const f = await fixture(); t.after(() => f.finish());
@@ -32,6 +32,10 @@ test('published shared pages may be restored by Back, on a miss and on a hit', a
       // Without this the browser's own stored copy is reused on Back,
       // however old it is, with no question asked.
       assert.equal(res.headers.get('Vary'), '*', path);
+      // Safari and Firefox send no Sec-CH-UA, and get what they always did.
+      const other = await f.safeRequest(path, { headers: { Cookie: 'botc_session=user-1' } });
+      assert.equal(cc(other), 'no-store', path);
+      assert.equal(other.headers.get('Vary'), null, path);
     }
   }
 });
