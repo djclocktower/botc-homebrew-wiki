@@ -145,7 +145,7 @@ def add(list_json, path):
     """The browser's pictures: [{role, c, w, h, left, top, adv}] and one file
     of their alpha bytes end to end."""
     global version
-    _adv.clear()
+    _adv.clear(); _scaled.clear()
     with open(path, 'rb') as fh:
         raw = fh.read()
     at = 0

@@ -14,7 +14,7 @@ Public API (what the Pyodide bridge will call):
   pack_sheets(tokens, kind, opts) -> [RGBA page Images]
   sheets_to_png(pages) / sheets_to_pdf(pages) -> bytes
 """
-import io, re, math, json, os, struct, zlib
+import io, re, math, json, os, struct, sys, hashlib, zlib
 import numpy as np
 from PIL import Image
 import gen, deco, reminder, glyphs
@@ -347,6 +347,14 @@ def _scaled(img, disk_now_px, disk_target_px):
     s = disk_target_px / disk_now_px
     return img.resize((max(1, round(img.width * s)), max(1, round(img.height * s))), Image.LANCZOS)
 
+def _disk_px(kind, o):
+    """(disk in a fresh render, disk as printed), px. o has DEFAULTS in it."""
+    if kind == 'char':
+        now, mm = _char_disk_px(o.get('char_margin', 1.05)), o['char_disk_mm']
+    else:
+        now, mm = _rem_disk_px(o.get('rem_margin', 1.10)), o['rem_disk_mm']
+    return now, mm * o['dpi'] / MM_PER_IN
+
 # A custom page ('Custom', with paper_w_mm / paper_h_mm). The floor fits one
 # character token and the page margins; the ceiling is 17 in (432 mm), which
 # takes A3 and Tabloid, and keeps a 400 dpi page inside what the browser can
@@ -371,12 +379,8 @@ def pack_sheets(tokens, kind, opts=None):
     px = lambda mm: mm * o['dpi'] / MM_PER_IN
     PW, PH = round(px(pw_mm)), round(px(ph_mm))
     M = px(o['page_margin_mm']); PAD = px(o['pad_mm'])
-    if kind == 'char':
-        disk_now = _char_disk_px(o.get('char_margin', 1.05)); disk_mm = o['char_disk_mm']
-    else:
-        disk_now = _rem_disk_px(o.get('rem_margin', 1.10));   disk_mm = o['rem_disk_mm']
-    disk_t = px(disk_mm)
-    toks = [_scaled(t, disk_now, disk_t) for t in tokens]
+    disk_now, disk_t = _disk_px(kind, o)
+    toks = tokens if o.get('_sized') else [_scaled(t, disk_now, disk_t) for t in tokens]
 
     pitch_x = disk_t + PAD
     usable_w = PW - 2 * M
@@ -436,7 +440,11 @@ def sheets_to_png(pages, dpi=400):
     out = []
     for p in pages:
         b = io.BytesIO()
-        p.convert('RGBA').save(b, 'PNG', dpi=(dpi, dpi))   # or "actual size" prints wrong
+        # A page is white paper, so it is opaque and needs no alpha channel;
+        # the colours are the same. A see-through one keeps its alpha.
+        opaque = p.mode == 'RGB' or p.convert('RGBA').getchannel('A').getextrema()[0] == 255
+        p.convert('RGB' if opaque else 'RGBA').save(
+            b, 'PNG', dpi=(dpi, dpi), compress_level=2)   # no dpi: "actual size" prints wrong
         out.append(b.getvalue())
     return out
 
@@ -456,16 +464,126 @@ def sheets_to_pdf(pages, dpi=400):
 # ----------------------------------------------------------------------------
 import base64 as _b64
 
+# FINISHED TOKENS, KEPT BETWEEN PRESSES. Changing the paper, the layout or a
+# copy count prints the same tokens again, and drawing them is most of the
+# work. What must never happen is an old token on a new sheet, so nothing here
+# picks what matters; everything counts unless it is named as not counting:
+#   - _toolkit_state() is every value in every file of this folder (custom art,
+#     the browser's letters, colours, sizes, the stock art), pictures by their
+#     pixels. It is taken again at each press, and any difference at all
+#     empties the lot.
+#   - a token's own key is everything handed to the function that draws it:
+#     its whole payload, the bytes of its art file, the margin; and the size
+#     it is printed at.
+# Anything that goes wrong in here means the token is drawn.
+# Kept as the difference from the blank token, which packs to a sixth of the
+# size (about 0.4 MB a character, 0.16 MB a reminder at 400 dpi). A run keeps
+# only its own tokens, up to KEEP_MAX bytes; what does not fit is drawn again.
+KEEP_MAX = 64 * 1024 * 1024
+_tokens_kept, _tokens_from, _blanks = {}, None, {}
+
+# The values that change as tokens are drawn and change no picture: what the
+# last one reported, and results looked up again by everything they came from.
+# A name missing from here costs speed, never a wrong sheet.
+_NOT_STATE = {'web_render': ('_tokens_kept', '_tokens_from', '_blanks', '_kept', 'quick'),
+              'gen': ('fits', '_tg_cache'),
+              'glyphs': ('bad', '_fonts', '_has', '_scaled', '_adv')}
+# What _build uses of a payload itself. The rest is the token's.
+_NOT_KEY = ('_label', '_count', '_rem')
+
+def _toolkit_state():
+    """(a hash of every plain value, and the other things themselves: a
+    function or a module counts as changed when it is another one)."""
+    h, others, here = hashlib.sha256(), [], os.path.dirname(os.path.abspath(__file__))
+    def add(v):
+        h.update(type(v).__name__.encode() + b'\0')
+        if isinstance(v, Image.Image):
+            h.update(repr((v.mode, v.size)).encode()); h.update(v.tobytes())
+        elif isinstance(v, np.ndarray):
+            h.update(repr((v.dtype.str, v.shape)).encode()); h.update(v.tobytes())
+        elif v is None or isinstance(v, (bool, int, float, str, bytes)):
+            b = repr(v).encode(); h.update(b'%d ' % len(b) + b)
+        elif isinstance(v, (dict, list, tuple, set)):
+            h.update(b'%d ' % len(v))
+            for x in (sorted(v, key=repr) if isinstance(v, set) else v):
+                add(x)
+                if isinstance(v, dict): add(v[x])
+        else:
+            others.append(v)
+    for name, m in sorted(sys.modules.items()):
+        f = getattr(m, '__file__', None)
+        if f and os.path.dirname(os.path.abspath(f)) == here:
+            for k, v in list(vars(m).items()):
+                if not k.startswith('__') and k not in _NOT_STATE.get(name, ()):
+                    add(name + '.' + k); add(v)
+    return h.digest(), others
+
+def _check_kept():
+    global _tokens_from
+    try:
+        now = _toolkit_state()
+        was, _tokens_from = _tokens_from, now
+        if was and was[0] == now[0] and len(was[1]) == len(now[1]) and \
+                all(a is b for a, b in zip(was[1], now[1])):
+            return
+    except Exception:
+        _tokens_from = None
+    _tokens_kept.clear(); _blanks.clear()
+
+def _blank(kind, margin, now, to, used):
+    k = (kind, margin, now, to)
+    used.add(k)
+    if k not in _blanks:
+        b = deco.BARE if kind == 'char' else reminder.BLANK
+        b = b.resize((round(b.width * margin), round(b.height * margin)), Image.LANCZOS)
+        _blanks[k] = np.asarray(_scaled(b, now, to))
+    return _blanks[k]
+
+def _file_hash(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+def _token(kind, o, what, draw, used):
+    """One token at its printed size, and its (long, letters) marks: the kept
+    one when `what` (all it is drawn from) is unchanged, else draw()n."""
+    margin = float(o.get('char_margin', 1.05) if kind == 'char' else o.get('rem_margin', 1.10))
+    now, to = _disk_px(kind, o)
+    key = json.dumps([kind, margin, now, to, what])
+    used.add(key)
+    try:
+        if key in _tokens_kept:
+            data, size, plain, marks = _tokens_kept[key]
+            a = np.frombuffer(zlib.decompress(data), np.uint8).reshape(size[1], size[0], 4)
+            return Image.fromarray(a if plain else a ^ _blank(kind, margin, now, to, used)), marks
+    except Exception:
+        _tokens_kept.pop(key, None)
+    img, marks = draw(margin)
+    img = _scaled(img, now, to)
+    try:
+        a, ref = np.asarray(img), _blank(kind, margin, now, to, used)
+        plain = a.shape != ref.shape      # a saved token of another shape
+        data = zlib.compress((a if plain else a ^ ref).tobytes(), 1)
+        size = lambda: sum(len(v[0]) for v in _tokens_kept.values()) + len(data)
+        if size() > KEEP_MAX:
+            for k in [k for k in _tokens_kept if k not in used]: del _tokens_kept[k]
+        if size() <= KEEP_MAX:
+            _tokens_kept[key] = (data, img.size, plain, marks)
+    except Exception:
+        _tokens_kept.pop(key, None)       # not kept: the next press draws it
+    return img, marks
+
 def _build(characters, o, notes=None):
     """notes collects what the reader should be told, by character: 'skipped'
     (no art arrived), 'long' (ability too long to fit), 'letters' (writing
-    that could not be drawn properly)."""
+    that could not be drawn properly). The tokens come back at the size they
+    are printed at."""
     notes = {} if notes is None else notes
     def note(kind, e):
         who = notes.setdefault(kind, [])
         nm = e.get('_label') or e.get('name') or '?'
         if nm not in who: who.append(nm)
-    cm = float(o.get('char_margin', 1.05)); rm = float(o.get('rem_margin', 1.10))
+    o = dict(DEFAULTS, **o)
+    _check_kept(); used = set()
     inc = bool(o.get('include_global', True))
     chars, rems = [], []
     for e in characters:
@@ -488,16 +606,22 @@ def _build(characters, o, notes=None):
         if not art_ok and not pm_ok:
             continue
         a = e.get('_adj') or {}
+        art_id = [art, _file_hash(art)] if art_ok else None
         _c = e.get('_count', 1)
         cnt = max(0, min(50, int(1 if _c is None else _c)))
         if cnt > 0:
             if pm_ok:
-                img = _premade_token(pm, cm)
+                img, _ = _token('char', o, ['saved', pm, _file_hash(pm)],
+                                lambda m: (_premade_token(pm, m), None), used)
             else:
-                glyphs.begin()
-                img = render_character_token(e, art, cm, a)
-                if not gen.fits: note('long', e)
-                if glyphs.bad: note('letters', e)
+                own = {k: v for k, v in e.items() if k not in _NOT_KEY}
+                def draw(m):
+                    glyphs.begin()
+                    t = render_character_token(own, art, m, a)
+                    return t, (not gen.fits, bool(glyphs.bad))
+                img, (long, letters) = _token('char', o, [own, art_id], draw, used)
+                if long: note('long', e)
+                if letters: note('letters', e)
             chars.extend([img] * cnt)
         if not art_ok:
             continue
@@ -513,10 +637,15 @@ def _build(characters, o, notes=None):
             rc = max(0, min(50, int(1 if _rc is None else _rc)))
             if rc == 0 or not r.get('text'):
                 continue
-            glyphs.begin()
-            rimg = render_reminder_token(art, r['text'], rm, a)
-            if glyphs.bad: note('letters', e)
+            def draw_rem(m):
+                glyphs.begin()
+                t = render_reminder_token(art, r['text'], m, a)
+                return t, bool(glyphs.bad)
+            rimg, letters = _token('reminder', o, [r['text'], a, art_id], draw_rem, used)
+            if letters: note('letters', e)
             rems.extend([rimg] * rc)
+    for d in (_tokens_kept, _blanks):
+        for k in [k for k in d if k not in used]: del d[k]
     return chars, rems
 
 def _placed_box(deco, draw_fn, fallback):
@@ -624,6 +753,7 @@ def web_sheets(chars_json, opts_json):
     characters = json.loads(chars_json); o = json.loads(opts_json)
     notes = {}
     chars, rems = _build(characters, o, notes)
+    o['_sized'] = True
     fmt = o.get('format', 'png'); dpi = int(o.get('dpi', 400))
     cpages = pack_sheets(chars, 'char', o) if (o.get('want_char', True) and chars) else []
     rpages = pack_sheets(rems, 'reminder', o) if (o.get('want_rem', True) and rems) else []
