@@ -625,15 +625,23 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
        whole feed is asked for only when the roster names somebody that answer
        did not have (a script not on the wiki, a draft, a character added in
        another tab, a request that failed). */
-    var allLoaded = null;
-    function addChars(list){ list.forEach(function(c){ bySlug[c.slug] = c; }); }
+    var allLoaded = null, haveAll = false;
+    function addChars(list){ list.forEach(function(c){ if (c && c.slug) bySlug[c.slug] = c; }); }
+    function unresolved(roster){ return !haveAll && (roster || getScript()).some(function(s){ return !bySlug[s]; }); }
     function rosterReady(roster){
-      if (!(roster || getScript()).some(function(s){ return !bySlug[s]; })) return Promise.resolve();
+      if (!unresolved(roster)) return Promise.resolve();
       if (!allLoaded) {
-        allLoaded = window.BotcData.json('characters.json?fields=card').then(addChars);
+        allLoaded = window.BotcData.json('characters.json?fields=card').then(function(list){ addChars(list); haveAll = true; });
         allLoaded.catch(function(){ allLoaded = null; });
       }
       return allLoaded.catch(function(){ throw new Error('Could not load the characters. Nothing was saved.'); });
+    }
+
+    // Nothing is rearranged around a character that is still being looked up.
+    function waiting(){
+      if (!unresolved()) return false;
+      rosterReady().then(renderSummary, function(e){ pubStatus('err', esc(e.message)); });
+      return true;
     }
 
     // ── the roster, in the order the script page will show it ──
@@ -665,6 +673,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     // ▲▼ swap with the neighbour on the same team only: the page draws one
     // section per team, so a move across that line could not be shown.
     function moveChar(i, dir){
+      if (waiting()) return;
       var r = orderedRoster();
       var j = i + dir;
       if (!r.chars[i] || !r.chars[j] || r.chars[j].team !== r.chars[i].team) return;
@@ -938,7 +947,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     function renderSummary(){
       if (live) live.refresh();
       var roster = orderedRoster();
-      if (roster.missing.length && !allLoaded) rosterReady().then(renderSummary, function(){});
+      if (unresolved()) rosterReady().then(renderSummary, function(){});
       var chars = roster.chars;
       var body = $('pub-summary-body');
       // The night order and the jinxes hang off the same roster, so they are
@@ -1256,7 +1265,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
     // ── SAO sort of the roster (shared logic in assets/sao.js) ──
     $('sb-sao-sort').addEventListener('click', function(){
       var current = getScript();
-      if (!current.length) return;
+      if (!current.length || waiting()) return;
       setScript(window.sortRosterSAO(current, bySlug));
       renderSummary();
       var btn = this; btn.innerHTML = '<span class="ico ico-check" aria-hidden="true"></span> Sorted!';
@@ -1633,8 +1642,7 @@ details.sb-details > .sb-details-body { padding:4px 20px 18px; }
               !confirm('Open "' + (entry.name || slug) + '"?\n\nIt replaces ' +
                 (getMeta().name ? '"' + getMeta().name + '"' : 'the script') + ' in your Script Builder, which has changes you have not saved to the wiki.')) {
             history.replaceState(null, '', location.pathname);
-            openLocal();
-            return;
+            return rosterReady().then(openLocal);
           }
           currentStatus = res.status || 'published';
           draftedNotice(entry);

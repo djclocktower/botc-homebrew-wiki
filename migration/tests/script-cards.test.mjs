@@ -116,9 +116,24 @@ test('the Grimoire opens a script on its own rows, and on the whole feed when th
   assert.ok(!bad.find && bad.all.imp);
 });
 
+test('the Grimoire takes the whole feed when its own rows leave somebody out', async () => {
+  const code = cut(await source('assets/grimoire.js'), "    if (d.kind === 'wiki' && d.slug) {", '    return Promise.resolve(editionScript(');
+  const open = (rows, roster, wholeUp) => {
+    let all = 0;
+    const find = s => rows.includes(s) ? 'small ' + s : null;
+    return new Function('d', 'loadScriptChars', 'json', 'fetch', 'list', 'loadWiki', 'rosterScript', code)(
+      { kind: 'wiki', slug: 'a' }, async () => find, async () => [{ slug: 'a', characters: roster }], async () => ({ ok: false }), v => v || [],
+      async () => { all++; if (!wholeUp) throw new Error('down'); },
+      (base, slugs, f) => ({ all, got: slugs.map(s => f ? f(s) : 'whole ' + s) }));
+  };
+  assert.deepEqual(await open(['b'], ['b', 'off-imp'], true), { all: 0, got: ['small b', null] });
+  assert.deepEqual(await open(['b'], ['b', 'c'], true), { all: 1, got: ['whole b', 'whole c'] });
+  assert.deepEqual(await open(['b'], ['b', 'c'], false), { all: 1, got: ['small b', null] });
+});
+
 test('the script editor asks for the whole feed only for somebody it cannot name', async () => {
   const html = await source('publish-script.html');
-  const code = cut(html, '    var allLoaded = null;', '    // ── the roster, in the order');
+  const code = cut(html, '    var allLoaded = null, haveAll', '    // ── the roster, in the order');
   const asked = [];
   let answer = () => Promise.reject(new Error('down'));
   const page = new Function('window', 'var bySlug = Object.create(null), script = ["a"]; function getScript() { return script; }' + code +
@@ -136,6 +151,23 @@ test('the script editor asks for the whole feed only for somebody it cannot name
   page.set(['a', 'b', 'gone']);
   await page.ready();
   assert.equal(asked.length, 2);
+  // A character added in another tab: the roster is not rearranged until the
+  // answer is in, or its place in the script would be lost.
+  const moves = [], told = [];
+  const busy = new Function('window', 'renderSummary', 'pubStatus', 'esc', 'var bySlug = Object.create(null); function getScript() { return ["new"]; }' + code +
+    'return { waiting: waiting, add: addChars };')({ BotcData: { json: () => answer() } }, () => moves.push(1), (k, m) => told.push(m), String);
+  busy.add([null, {}, { slug: 'old' }]);
+  answer = () => Promise.reject(new Error('down'));
+  assert.equal(busy.waiting(), true);
+  await new Promise(r => setTimeout(r));
+  assert.equal(moves.length, 0); assert.match(told[0], /Could not load/);
+  answer = () => Promise.resolve([]);
+  assert.equal(busy.waiting(), true);
+  await new Promise(r => setTimeout(r));
+  assert.equal(moves.length, 1);
+  assert.equal(busy.waiting(), false);   // the wiki does not have it: as before
+  assert.match(html, /function moveChar\(i, dir\)\{\s*if \(waiting\(\)\) return;/);
+  assert.match(html, /\|\| waiting\(\)\) return;\s*setScript\(window\.sortRosterSAO/);
   // Both doors to a save or a form wait for it.
   assert.match(html, /var chain = rosterReady\(\)/);
   assert.match(html, /rosterReady\(res\.data\.characters \|\| \[\]\)/);

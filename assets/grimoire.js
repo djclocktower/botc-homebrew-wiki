@@ -89,7 +89,7 @@
     if (wikiBySlug) return Promise.resolve();
     return json('characters.json?fields=card&script=' + encodeURIComponent(slug)).then(function (rows) {
       var by = Object.create(null);
-      rows.forEach(function (c) { by[c.slug] = c; });
+      rows.forEach(function (c) { if (c && c.slug) by[c.slug] = c; });
       return function (s) { return by[s] ? makeRole(by[s]) : null; };
     }).catch(loadWiki);
   }
@@ -266,9 +266,12 @@
         var full = got[2] && (got[2].data || got[2].page || got[2]);
         if (!row && !(full && full.characters)) throw new Error('That script is not on the wiki.');
         row = row || full;
-        return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
+        // Somebody the small answer lacks: the whole feed settles it.
+        var short = got[0] && list(row.characters).some(function (s) { return !/^off-/.test(s) && !got[0](s); });
+        var open = function (find) { return rosterScript({ kind: 'wiki', slug: d.slug, name: row.name || d.slug, author: row.author || '',
           logo: (full && (full.logo || full.header)) || row.logo || row.header || '', hideTitle: !!(full && full.hideTitle), theme: (full && full.theme) || null, look: (full && full.grimoire) || null,
-          nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters, got[0]);
+          nightOrder: full && full.nightOrder || null, jinxEdits: full && full.jinxEdits || null }, row.characters, find); };
+        return short ? loadWiki().then(function () { return open(); }, function () { return open(got[0]); }) : open(got[0]);
       });
     }
     return Promise.resolve(editionScript(d.id || 'tb'));
