@@ -1232,7 +1232,7 @@
   }
 
   var edPrevTimer = null, edPrevSeq = 0;
-  function scheduleEditorPreview() { if (!editorSlug) return; clearTimeout(edPrevTimer); edPrevTimer = setTimeout(doEditorPreview, 260); }
+  function scheduleEditorPreview() { if (!editorSlug) return; clearTimeout(edPrevTimer); edPrevTimer = setTimeout(liveEditor, sliderWait(liveEditor, 260)); }
   function doEditorPreview() {
     checkStale();
     if (!editorSlug) return;
@@ -1396,19 +1396,29 @@
 
   // Live render while dragging: keep at most one render in flight plus one pending,
   // so we update as fast as the worker sustains without ever backing up a queue.
-  function coalesced(run) {
-    var busy = false, pend = false;
+  // Another character does not wait for the last one (its icon may still be downloading).
+  function coalesced(run, slug) {
+    var job = null;
     function tick() {
-      if (busy) { pend = true; return; }
-      busy = true;
-      (run() || Promise.resolve()).then(function () {
-        busy = false; if (pend) { pend = false; tick(); }
+      var sl = slug();
+      if (job && job.slug === sl) { job.again = true; return; }
+      var mine = job = { slug: sl, again: false }, t = performance.now();
+      new Promise(function (res) { res(run()); }).catch(function (e) { console.error(e); }).then(function () {
+        if (job !== mine) return;
+        job = null; tick.ms = performance.now() - t;
+        if (mine.again) tick();
       });
     }
+    tick.ms = Infinity;             // how long the last one took
     return tick;
   }
-  var liveMain = coalesced(doPreview);
-  var liveEditor = coalesced(doEditorPreview);
+  /* How long a slider waits before the token is drawn. Where a token is drawn
+     quickly it does not wait, and the token follows the slider; where it is
+     slow, drawing every step on the way would only hold up the last one. */
+  var LIVE_MS = 150;
+  function sliderWait(live, slow) { return live.ms < LIVE_MS ? 0 : slow; }
+  var liveMain = coalesced(doPreview, function () { return renderSlugs()[0]; });
+  var liveEditor = coalesced(doEditorPreview, function () { return editorSlug; });
 
   function globalCtx() {
     return {
@@ -2064,7 +2074,8 @@
     return img.decode ? img.decode().then(put, put) : put();
   }
   var previewTimer = null, previewSeq = 0;
-  function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(doPreview, 280); }
+  // Behind an open token editor the main preview waits, so the editor's own goes first.
+  function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(liveMain, editorSlug ? 280 : sliderWait(liveMain, 280)); }
   function doPreview() {
     checkStale();
     var box = $('preview');

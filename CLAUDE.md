@@ -1372,6 +1372,15 @@ tokens.html            Token Tool (Pyodide in a Web Worker; token-tool.js,
                        into localStorage botc_token_style_v1 and clears the
                        layers it absorbed, so nothing counts twice; every
                        reset steps back to the style, Reset Style to stock.
+                       **Previews are quick, what is kept is not**: only the two
+                       previews send `opts.quick`, which answers with an
+                       uncompressed PNG; a saved token and the sheets get a
+                       proper one. web_render.py keeps the last name,
+                       ability, background and icon (`_kept`): anything new a
+                       layer is drawn from goes in its key, or empties the
+                       lot. A slider draws at once where the last drawing took
+                       under 150 ms, and waits 280 ms where it took longer;
+                       one is drawn at a time and only the newest waits.
                        Its two character lists draw the 192px thumbnails
                        (thumbSrc() in token-tool.js); the tokens themselves
                        render from the originals (artAbs).
