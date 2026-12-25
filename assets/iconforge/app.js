@@ -388,7 +388,9 @@ function scheduleRender() {
   cancelAnimationFrame(rafId);
   clearTimeout(crispTimer);
   // Fast pass now so drags stay fluid, crisp pass once the input settles.
+  // Turning an icon that is already drawn crisp needs neither.
   rafId = requestAnimationFrame(() => {
+    if (renderer.finished(effectiveSource(), opts, textures, 591, 2)) return draw(2);
     draw(1);
     crispTimer = setTimeout(() => draw(2), 220);
   });

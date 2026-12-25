@@ -557,6 +557,58 @@ const T = {
     check('in the file\'s own night order', night.indexOf('Warden') > -1 && night.indexOf('Warden') < night.indexOf('Poisoner'), night);
     check('no errors', !p.errs.length, p.errs);
     await c.close();
+  },
+
+  /* The preview draws from stages it kept, the download draws from nothing.
+     Any difference is a control whose name is missing from a cache key, or a
+     kept canvas that something drew on. The same 200 steps every run. Last,
+     because it works the machine hard. */
+  async 'Icon Forge\'s preview is the icon it downloads'(check) {
+    const c = await context();
+    const p = await open(c, '/iconforge');
+    const r = await p.evaluate(async () => {
+      const E = await import('/assets/iconforge/engine.js'), X = await import('/assets/iconforge/textures.js');
+      let seed = 1;
+      const rnd = () => { let t = Math.imul((seed = (seed + 0x6d2b79f5) >>> 0) ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const pick = a => a[Math.floor(rnd() * a.length)];
+      const art = (w, h, draw) => { const n = document.createElement('canvas'); n.width = w; n.height = h; draw(n.getContext('2d')); return n; };
+      const line = x => { x.lineWidth = 25; x.strokeRect(80, 60, 160, 140); x.beginPath(); x.arc(160, 130, 25, 0, 7); x.stroke(); };
+      const arts = [
+        art(360, 280, line),
+        art(300, 300, x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#8a2b1c'; x.fillRect(50, 40, 100, 200); line(x); }),
+        art(400, 240, x => { x.fillStyle = '#0f0'; x.fillRect(0, 0, 400, 240); x.fillStyle = '#224'; x.fillRect(80, 40, 200, 160); x.fillStyle = '#db7'; x.fillRect(120, 80, 40, 80); })
+      ];
+      const tex = await Promise.all(['blue', 'traveller_split', 'white'].map(X.loadTexturesFor));
+      const start = () => ({ ...E.DEFAULT_OPTIONS, bucketFills: [] });
+      const busy = () => ({ ...start(), borderStyle: 'cream', whiteUnderlay: true, hatchIntensity: 0.5, bevel: 0.5 });
+      let o = start(), a = 0, t = 0;
+      const moves = {};
+      document.querySelectorAll('.if-row[data-opt] input[type=range]').forEach(i => {
+        const k = i.closest('[data-opt]').dataset.opt, lo = +i.min, st = +i.step || 1, n = Math.round((+i.max - lo) / st);
+        moves[k] = () => { o = { ...o, [k]: +(lo + Math.round(rnd() * n) * st).toFixed(4) }; };
+      });
+      ['invert', 'innerDetails', 'fillHoles', 'whiteUnderlay', 'texTile', 'flipH', 'trim'].forEach(k => { moves[k] = () => { o = { ...o, [k]: !o[k] }; }; });
+      Object.entries({ mode: ['auto', 'silhouette'], lineMode: ['dark', 'bright', 'both'], borderStyle: ['white', 'cream'] })
+        .forEach(([k, v]) => { moves[k] = () => { o = { ...o, [k]: pick(v) }; }; });
+      moves.background = () => { const m = pick(['keep', 'key', 'chroma']); o = { ...o, removeWhiteBg: m === 'key', chromaKey: m === 'chroma' ? [0, 255, 0] : null }; };
+      moves.bucket = () => { o = { ...o, bucketFills: o.bucketFills.concat([{ x: rnd(), y: rnd(), fill: pick(['white', 'color', 'hatch']) }]) }; };
+      moves.texture = () => { t = Math.floor(rnd() * tex.length); };
+      moves.artwork = () => { a = Math.floor(rnd() * arts.length); o = { ...o, bucketFills: [] }; };
+      moves.reset = () => { o = pick([start, busy])(); };
+      const names = Object.keys(moves), bad = [], kept = E.createIconRenderer();
+      const px = n => new Uint32Array(n.getContext('2d').getImageData(0, 0, n.width, n.height).data.buffer);
+      const same = why => [1, 2].forEach(ss => {
+        const x = px(kept.render(arts[a], o, tex[t], 80, ss)), y = px(E.renderIcon(arts[a], o, tex[t], 80, ss));
+        if (x.length !== y.length || x.some((v, i) => v !== y[i])) bad.push(why + ' @' + ss);
+      });
+      names.forEach(k => { o = busy(); a = t = 0; same('opening'); moves[k](); same(k); });
+      for (let i = 0; i < 200; i++) { const k = pick(names); moves[k](); same('step ' + i + ' ' + k); }
+      return { controls: names.length, bad: bad.slice(0, 5) };
+    });
+    check('every control was moved', r.controls > 50, r.controls);
+    check('the same pixels at every step', !r.bad.length, r.bad);
+    check('no errors', !p.errs.length, p.errs);
+    await c.close();
   }
 };
 
