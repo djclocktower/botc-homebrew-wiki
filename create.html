@@ -717,7 +717,7 @@
       };
     }
 
-    function addJinx(name, align, text, slug, id) {
+    function addJinx(name, align, text, slug, id, many) {
       var row = document.createElement('div');
       row.className = 'jinx-row';
       row.innerHTML =
@@ -747,12 +747,22 @@
       row.querySelectorAll('textarea').forEach(function(ta) {
         ta.style.overflowY = 'hidden';
         ta.addEventListener('input', function() { autoExpand(ta); });
-        autoExpand(ta);
+        if (!many) autoExpand(ta);
       });
       if (window.mountJinxPicker) window.mountJinxPicker(row.querySelector('.jx-name'));
       row.querySelectorAll('input,select').forEach(function (el) {
         el.addEventListener('input', function () { if (window.checkJinxConflicts) window.checkJinxConflicts(); });
       });
+      if (!many && window.checkJinxConflicts) window.checkJinxConflicts();
+    }
+    // A whole list at once: every row first, then one measuring and one check.
+    function addJinxes(list) {
+      if (!(list || []).length) { addJinx(); return; }
+      list.forEach(function (j) {
+        var n = normalizeJinx(j);
+        addJinx(n.name, n.align, n.text, n.slug, n.id, true);
+      });
+      autoExpandAll($('jinxes'));
       if (window.checkJinxConflicts) window.checkJinxConflicts();
     }
     $('addjinx').addEventListener('click', function () { addJinx(); });
@@ -1261,11 +1271,7 @@
       // Official-schema JSON carries {id, reason}. The id is a slug, not a
       // name. Putting it straight in the name field is what produced pages
       // reading "pithag". Keep it as the id and let the renderer name it.
-      (obj.jinxes || []).forEach(function (j) {
-        var n = normalizeJinx(j);
-        addJinx(n.name, n.align, n.text, n.slug, n.id);
-      });
-      if (!(obj.jinxes || []).length) addJinx();
+      addJinxes(obj.jinxes);
       var imgUrl = Array.isArray(obj.image) ? obj.image[0] : obj.image;
       var msg = $('importmsg');
       if (imgUrl) {
@@ -1657,11 +1663,15 @@
     function autoExpand(el) {
       BotcData.fitHeight(el, function () { return el.scrollHeight; });
     }
+    function autoExpandAll(scope) {
+      var list = scope.querySelectorAll('textarea');
+      list.forEach(function (ta) { ta.style.overflowY = 'hidden'; });
+      BotcData.fitAll(list, function (ta) { return ta.scrollHeight; });
+    }
     document.querySelectorAll('textarea').forEach(function(ta) {
-      ta.style.overflowY = 'hidden';
       ta.addEventListener('input', function() { autoExpand(ta); });
-      autoExpand(ta);
     });
+    autoExpandAll(document);
   </script>
 
   <script src="assets/tag-suggest.js"></script>
