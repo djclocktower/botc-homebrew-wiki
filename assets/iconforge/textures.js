@@ -7,7 +7,10 @@
 
    `label`/`sub` are what the Character type picker shows, so they use the
    wiki's team words. The Traveller II entry has no sheet of its own — it
-   loads blue + red and lets the engine split them down a divider. */
+   loads blue + red and lets the engine split them down a divider.
+
+   Gold, silver and bronze are the wiki's own: the same grain in metal
+   colours, made by migration/make-metal-textures.py. */
 
 const BASE = '/assets/iconforge/textures/';
 
@@ -24,7 +27,10 @@ export const COLOR_TEXTURES = [
   },
   { id: 'yellow_fibbin', label: 'Fabled', sub: 'Gold variant', file: BASE + 'yellow_fibbin.png' },
   { id: 'green_pope', label: 'Loric', sub: 'Green variant', file: BASE + 'green_pope.png' },
-  { id: 'white', label: 'Monochrome', sub: 'All white', file: BASE + 'white.png' }
+  { id: 'white', label: 'Monochrome', sub: 'All white', file: BASE + 'white.png' },
+  { id: 'gold', label: 'Gold', sub: 'Metal', file: BASE + 'gold.png' },
+  { id: 'silver', label: 'Silver', sub: 'Metal', file: BASE + 'silver.png' },
+  { id: 'bronze', label: 'Bronze', sub: 'Metal', file: BASE + 'bronze.png' }
 ];
 
 /** Character type that renders as a blue/red split with a divider line. */
