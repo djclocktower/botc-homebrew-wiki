@@ -70,17 +70,18 @@
   // Official is a Status chip, not a Source one, so it can be combined with
   // Curata ("Curata or Official"); sourceOf() still answers 'official'.
   var SOURCE_LABELS = [['collection', 'From Collection'], ['script', 'From Script']];
-  /* How the picked (included) ones of a group combine: the select in the
-     label of Tag, Status, Creator and Common Terms (and Author on /search).
-     combine() is the rule: `hits` of the `total` picked ones fit. */
+  /* How the picked (included) chips combine: ONE select, in the Tag label,
+     over everything picked in Tag, Status (favorite lists too), Creator and
+     Common Terms together. combine() is the rule: `hits` of the `total`
+     picked ones fit. */
   var MODES = [['all', 'all of'], ['any', 'any of'], ['one', 'only one of']];
   function combine(mode, hits, total) {
     return !total || (mode === 'any' ? hits > 0 : mode === 'one' ? hits === 1 : hits === total);
   }
-  function modeHTML(id, what, mode, hidden) {
-    return '<select class="filter-select filter-mode" id="' + id + '" aria-label="How picked ' + what + ' combine" ' +
-      'title="All of: every one picked. Any of: at least one. Only one of: exactly one."' + (hidden ? ' hidden' : '') + '>' +
-      MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === mode ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') +
+  function modeHTML() {
+    return ' <select class="filter-select filter-mode" id="fc-tagmode" aria-label="How picked filters combine" ' +
+      'title="Tags, status, creators and common terms. All of: every one picked. Any of: at least one. Only one of: exactly one.">' +
+      MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') +
       '</select>';
   }
   var NAME_SORTS = [['name', 'Name'], ['recent', 'Date added'], ['ability', 'Ability length']];
@@ -239,8 +240,8 @@
       creatorQuery: '', partial: 0, curata: 0, official: 0,
       // The reader's favorite lists, {listId: 1 | -1}, like the Status chips.
       fav: {},
-      // How the picked ones of each group combine (combine()).
-      tagMode: 'all', statusMode: 'any', creatorMode: 'any', termMode: 'all',
+      // How everything picked combines (combine()).
+      tagMode: 'all',
       sort: cfg.sort, dir: cfg.dir,
       // 'team': one section per team; 'none': every card in one grid, so
       // the sort runs across all of them at once; 'author': one section
@@ -294,8 +295,8 @@
     html += '</div></div>';
     // Tags
     if (model.tags.length) {
-      html += '<div class="filter-group"><span class="filter-group-label">Tag ' +
-        modeHTML('fc-tagmode', 'tags', 'all') + '</span><div class="filter-chips" id="fc-tags">';
+      html += '<div class="filter-group"><span class="filter-group-label">Tag' +
+        modeHTML() + '</span><div class="filter-chips" id="fc-tags">';
       model.tags.forEach(function (t) { html += '<button type="button" class="filter-chip" data-tag="' + esc(t) + '">' + esc(t) + '</button>'; });
       html += '</div></div>';
     }
@@ -311,10 +312,7 @@
     // is on a list.
     var wantFav = !!o.favHeart;
     if (nPartial || nCurata || nOfficial || wantFav) {
-      html += '<div class="filter-group" id="fc-status-group"' + (nPartial || nCurata || nOfficial ? '' : ' hidden') + '><span class="filter-group-label">Status ' +
-        // Nothing to combine with one chip; mount() counts the lists in.
-        modeHTML('fc-statusmode', 'statuses', 'any', [nPartial, nCurata, nOfficial].filter(Boolean).length < 2) +
-        '</span><div class="filter-chips" id="fc-status">';
+      html += '<div class="filter-group" id="fc-status-group"' + (nPartial || nCurata || nOfficial ? '' : ' hidden') + '><span class="filter-group-label">Status</span><div class="filter-chips" id="fc-status">';
       if (nPartial) {
         html += '<button type="button" class="filter-chip" id="fc-partial" title="Unfinished pages: missing tags or almanac text.">Partial (' + nPartial + ')</button>';
       }
@@ -334,8 +332,7 @@
     // is used: the creator list is hundreds long.
     var creators = model.creators;
     if (creators.length > 1) {
-      html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Creator ' +
-        modeHTML('fc-creatormode', 'creators', 'any') + '</span>' +
+      html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Creator</span>' +
         '<div class="filter-chip-selected-row" id="fc-creator-selected"></div>' +
         '<div class="cf-creator-combo"><input type="search" class="filter-search" id="fc-creator-search" ' +
           'placeholder="Search ' + creators.length + ' creators…" autocomplete="off" aria-label="Search creators" ' +
@@ -344,8 +341,9 @@
         '</div>';
     }
     // Common Terms: the same drop-down, and anything typed can be picked.
-    html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Common Terms ' +
-      modeHTML('fc-termmode', 'terms', 'all') + '</span>' +
+    html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Common Terms' +
+      // A list with no tags has no Tag label to hold the select.
+      (model.tags.length ? '' : modeHTML()) + '</span>' +
       '<div class="filter-chip-selected-row" id="fc-terms-selected"></div>' +
       '<div class="cf-creator-combo"><input type="search" class="filter-search" id="fc-terms-search" ' +
         'placeholder="Type or pick a term…" autocomplete="off" aria-label="Common Terms" ' +
@@ -407,45 +405,33 @@
     ctx = ctx || {};
     var sourceOf = ctx.sourceOf || function () { return null; };
     var out = input.slice();
-    // Status, the favorite lists with it: one row of chips, one rule. The
-    // struck ones leave theirs out. A list not loaded yet holds nothing.
+    /* Status, favorite lists, tags, creators and Common Terms: whatever is
+       picked goes in one pile, which the Tag select combines; whatever is
+       struck out leaves its characters out. A list not loaded yet holds
+       nothing. Each test gets the row and its tags and credits. */
     var on = [], off = [];
     function flag(v, test) { if (v > 0) on.push(test); else if (v < 0) off.push(test); }
+    function each(kind, test) {
+      st['include' + kind].forEach(function (v) { flag(1, test(v)); });
+      st['exclude' + kind].forEach(function (v) { flag(-1, test(v)); });
+    }
     STATUS.forEach(function (f) { flag(st[f[0]], f[1]); });
     Object.keys(st.fav || {}).forEach(function (id) {
       var set = ctx.favLists && ctx.favLists[id];
       flag(st.fav[id], function (c) { return !!set && set.has(c.slug); });
     });
+    each('Tags', function (t) { return function (c, tags) { return tags.indexOf(t) !== -1; }; });
+    each('Creators', function (n) { return function (c, tags, names) { return names.indexOf(n) !== -1; }; });
+    each('Terms', function (t) { return function (c) { return hasTerm(c.ability, t); }; });
     if (on.length || off.length) out = out.filter(function (c) {
-      function is(test) { return test(c); }
-      return combine(st.statusMode, on.filter(is).length, on.length) && !off.some(is);
+      var tags = splitTags(c).map(titleCase), names = splitCreators(c.creator);
+      function is(test) { return test(c, tags, names); }
+      return !off.some(is) && combine(st.tagMode, on.filter(is).length, on.length);
     });
     if (st.includeTeams.length) out = out.filter(function (c) { return st.includeTeams.indexOf(c.team) !== -1; });
     if (st.excludeTeams.length) out = out.filter(function (c) { return st.excludeTeams.indexOf(c.team) === -1; });
-    if (st.includeTags.length) out = out.filter(function (c) {
-      var ct = splitTags(c).map(titleCase);
-      var n = st.includeTags.filter(function (t) { return ct.indexOf(t) !== -1; }).length;
-      return combine(st.tagMode, n, st.includeTags.length);
-    });
-    if (st.excludeTags.length) out = out.filter(function (c) {
-      var ct = splitTags(c).map(titleCase);
-      return st.excludeTags.every(function (t) { return ct.indexOf(t) === -1; });
-    });
     if (st.includeSources.length) out = out.filter(function (c) { return st.includeSources.indexOf(sourceOf(c)) !== -1; });
     if (st.excludeSources.length) out = out.filter(function (c) { return st.excludeSources.indexOf(sourceOf(c)) === -1; });
-    // Creators: a page can credit several.
-    if (st.includeCreators.length) out = out.filter(function (c) {
-      var names = splitCreators(c.creator);
-      return combine(st.creatorMode, st.includeCreators.filter(function (n) { return names.indexOf(n) !== -1; }).length, st.includeCreators.length);
-    });
-    if (st.excludeCreators.length) out = out.filter(function (c) {
-      return !splitCreators(c.creator).some(function (n) { return st.excludeCreators.indexOf(n) !== -1; });
-    });
-    // Common Terms, and none of the left-out ones.
-    if (st.includeTerms.length || st.excludeTerms.length) out = out.filter(function (c) {
-      function has(t) { return hasTerm(c.ability, t); }
-      return combine(st.termMode, st.includeTerms.filter(has).length, st.includeTerms.length) && !st.excludeTerms.some(has);
-    });
     // sort ('relevance' keeps the order it was handed, best match first)
     var flip = st.dir === 'desc' ? -1 : 1;
     if (st.sort === 'name') out.sort(function (a, b) { return flip * cmpName(a, b); });
@@ -563,24 +549,16 @@
     var partialBtn = wireFlag('fc-partial', 'partial');
     var curataBtn = wireFlag('fc-curata', 'curata');
     var officialBtn = wireFlag('fc-official', 'official');
-    // ── How the picked ones combine ── [select, state key, how many are on]
-    var modes = [
-      ['fc-tagmode', 'tagMode', function (st) { return st.includeTags.length; }],
-      ['fc-statusmode', 'statusMode', function (st) {
-        return STATUS.filter(function (f) { return st[f[0]] > 0; }).length +
-          Object.keys(st.fav).filter(function (k) { return st.fav[k] > 0; }).length;
-      }],
-      ['fc-creatormode', 'creatorMode', function (st) { return st.includeCreators.length; }],
-      ['fc-termmode', 'termMode', function (st) { return st.includeTerms.length; }]
-    ].map(function (m) { return { el: byId(m[0]), key: m[1], on: m[2] }; }).filter(function (m) { return m.el; });
-    modes.forEach(function (m) {
-      m.el.addEventListener('change', function () {
-        ctrl.state[m.key] = m.el.value;
-        // Only moves the list when there is more than one to combine.
-        if (m.on(ctrl.state) > 1) changed();
-      });
+    var modeSel = byId('fc-tagmode');
+    if (modeSel) modeSel.addEventListener('change', function () {
+      var st = ctrl.state;
+      st.tagMode = modeSel.value;
+      // Only moves the list when there is more than one to combine.
+      var n = st.includeTags.length + st.includeCreators.length + st.includeTerms.length +
+        STATUS.filter(function (f) { return st[f[0]] > 0; }).length +
+        Object.keys(st.fav).filter(function (k) { return st.fav[k] > 0; }).length;
+      if (n > 1) changed();
     });
-    function paintModes() { modes.forEach(function (m) { m.el.value = ctrl.state[m.key]; }); }
     // ── Favorite-list chips ──
     // Counted against the current list, so a collection-scoped view (or a
     // search) says how many of its characters are on each. Re-counted after
@@ -616,7 +594,6 @@
         favChips.refresh(quiet).then(function (r) {
           var group = byId('fc-status-group');
           if (group && !partialBtn && !curataBtn && !officialBtn) group.hidden = !r.any;
-          byId('fc-statusmode').hidden = bar.querySelectorAll('#fc-partial, #fc-curata, #fc-official, [data-fav-list]').length < 2;
           if (r.any && !r.active && /[?&]favorites=1(&|$)/.test(location.search) && !favLoad.opened &&
               favBox.querySelector('[data-fav-list="0"]')) {
             favLoad.opened = true;
@@ -737,7 +714,7 @@
       bar.querySelectorAll('.filter-chip').forEach(function (b) { b.classList.remove('active', 'active-exclude'); });
       if (crSearch) crSearch.value = '';
       if (termSearch) termSearch.value = '';
-      paintModes();
+      if (modeSel) modeSel.value = 'all';
       renderCreatorChips();
       renderTermChips();
       sortSel.value = DEFAULT_SORT;
@@ -765,7 +742,7 @@
       if (partialBtn) paintFlag(partialBtn, st.partial);
       if (curataBtn) paintFlag(curataBtn, st.curata);
       if (officialBtn) paintFlag(officialBtn, st.official);
-      paintModes();
+      if (modeSel) modeSel.value = st.tagMode;
       if (favChips) favChips.paint();
       if (crSearch) crSearch.value = st.creatorQuery;
       renderCreatorChips();
@@ -1002,7 +979,7 @@
     init: init, config: config, blankState: blankState, applyState: applyState,
     barModel: barModel, barHTML: barHTML, creatorListHTML: creatorListHTML,
     batchedHTML: batchedHTML, layoutSig: layoutSig, singleGrid: singleGrid, loadMoreLabel: loadMoreLabel,
-    wireToggle: wireToggle, splitTags: splitTags, titleCase: titleCase, hasTerm: hasTerm, combine: combine, modeHTML: modeHTML, COMMON_TERMS: COMMON_TERMS
+    wireToggle: wireToggle, splitTags: splitTags, titleCase: titleCase, hasTerm: hasTerm, COMMON_TERMS: COMMON_TERMS
   };
   if (typeof window !== 'undefined') window.CharFilters = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
