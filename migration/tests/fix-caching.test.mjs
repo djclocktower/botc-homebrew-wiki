@@ -233,7 +233,25 @@ test('a script or collection banner hosted elsewhere is its og:image as given', 
   f.insert('scripts', 'local', { slug: 'local', name: 'Local', logo: 'scripts/local.png', characters: [] });
   const og = async path => (await (await f.request(path)).text()).match(/property="og:image" content="([^"]+)"/)[1];
   assert.equal(await og('/s/remote'), 'https://img.example/banner.png');
-  assert.equal(await og('/s/local'), 'https://botchomebrew.wiki/assets/scripts/local.png');
+  assert.match(await og('/s/local'), /^https:\/\/botchomebrew\.wiki\/assets\/scripts\/local\.png\?v=[a-z0-9]+$/);
+});
+
+test('a link preview picture gets a new address when its page is saved', async t => {
+  const f = await fixture(); t.after(() => f.finish());
+  f.insert('characters', 'fox', { slug: 'fox', name: 'Fox', team: 'minion', ability: 'A', art: 'art/fox.png', image: 'https://botchomebrew.wiki/assets/art/fox.png' });
+  f.insert('characters', 'far', { slug: 'far', name: 'Far', team: 'minion', ability: 'A', image: 'https://img.example/far.png' });
+  f.insert('scripts', 'bare', { slug: 'bare', name: 'Bare', characters: [] });
+  const og = async path => (await (await f.request(path)).text()).match(/property="og:image" content="([^"]+)"/)[1];
+  f.db.prepare("UPDATE characters SET updated_at='2026-01-01 00:00:00' WHERE slug='fox'").run();
+  const first = await og('/c/test-set/fox');
+  assert.match(first, /^https:\/\/botchomebrew\.wiki\/assets\/art\/fox\.png\?v=[a-z0-9]+$/);
+  assert.equal(await og('/c/test-set/far'), 'https://img.example/far.png');
+  assert.equal(await og('/s/bare'), 'https://botchomebrew.wiki/assets/logo/og.png');
+  const later = await fixture(); t.after(() => later.finish());
+  later.insert('characters', 'fox', { slug: 'fox', name: 'Fox', team: 'minion', ability: 'A', art: 'art/fox.png' });
+  later.db.prepare("UPDATE characters SET updated_at='2026-01-02 00:00:00' WHERE slug='fox'").run();
+  const second = (await (await later.request('/c/test-set/fox')).text()).match(/property="og:image" content="([^"]+)"/)[1];
+  assert.notEqual(second, first);
 });
 
 test('BUILD_ID rolls when the official data files change', async t => {
