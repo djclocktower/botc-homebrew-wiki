@@ -232,7 +232,7 @@
             <li><code>{{red|Imp}}</code> prints it in <span class="wiki-red">evil red</span></li>
             <li>Every team has its own mark: <code>{{townsfolk|&hellip;}}</code> <span class="wiki-townsfolk">blue</span>, <code>{{outsider|&hellip;}}</code> <span class="wiki-outsider">teal</span>, <code>{{minion|&hellip;}}</code> <span class="wiki-minion">rust</span>, <code>{{demon|&hellip;}}</code> <span class="wiki-demon">red</span>, <code>{{traveller|&hellip;}}</code> <span class="wiki-traveller">half and half</span>, <code>{{fabled|&hellip;}}</code> <span class="wiki-fabled">gold</span>, <code>{{loric|&hellip;}}</code> <span class="wiki-loric">green</span>, <code>{{other|&hellip;}}</code> <span class="wiki-other">purple</span></li>
             <li><code>[[Snake Charmer]]</code> links to that character (the official wiki, or its page here); any other name prints a <span class="tok">reminder token</span></li>
-            <li><code>[[Drunk]]</code> prints a <span class="tok">reminder token</span> when it is one of this character&rsquo;s own reminders, and a name in ALL CAPS (<code>[[UNDEAD]]</code>) is always a <span class="tok">token</span></li>
+            <li><code>[[Drunk]]</code> prints a <span class="tok">reminder token</span> when it is one of this character&rsquo;s own reminders, and a name in ALL CAPS (<code>[[UNDEAD]]</code>) is a <span class="tok">token</span> too, unless a character&rsquo;s name is written that way</li>
             <li><code>[the rules](https://example.com)</code> links anywhere you like</li>
             <li><code>{{drop|T}}</code> at the start of a paragraph makes that letter a drop cap</li>
             <li>They combine: <code>{{red|[[Imp]]}}</code> is a red link to the Imp, <code>{{i|{{red|Imp}}}}</code> a red italic name (either way round), and <code>{{red|{{drop|T}}}}</code> a red drop cap (only this way round)</li>
@@ -611,14 +611,14 @@
         if (window.WikiRender) {
           var links = Object.create(null);
           // The engine's own key (render-wiki.js), so both sides agree.
-          var normLink = window.WikiRender.linkKey;
+          var linkKeys = window.WikiRender.linkKeys;
           (list || []).forEach(function (c) {
             if (!c || !c.slug) return;
             var addr = c.page
               ? String(c.page).replace(/^\//, '').replace(/^c\//, '').replace(/\.html$/, '')
               : c.slug;
-            [normLink(c.slug), normLink(c.name)].forEach(function (k) {
-              if (k && !links[k]) links[k] = addr;
+            linkKeys(c.slug, c.name).forEach(function (k) {
+              if (!links[k]) links[k] = addr;
             });
           });
           window.WikiRender.setCharLinks(links);

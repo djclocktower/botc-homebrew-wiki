@@ -2460,6 +2460,10 @@ through `inlineLinks()` in render.js. A small set and no others:
   registry can only vouch for the page being rendered, so `[[UNDEAD]]` on any
   *other* page used to link to whatever homebrew character answered to
   "undead". `[[Undead]]` still means the character.
+  **The exception is a character whose own name is in capitals** (MEIKO, DNF):
+  `[[MEIKO]]` links to it, unless this page has a token of that name. Every
+  char-link map is filled through `WikiRender.linkKeys(slug, name)`, which adds
+  the `=meiko` key that says so.
 
   **The reminder-token step is why "Place the `[[Drunk]]` reminder token on
   them" is a token and not a link.** Official-first is right for a name a

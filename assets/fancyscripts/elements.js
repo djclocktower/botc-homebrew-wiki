@@ -205,7 +205,6 @@ export function renderTextElement(t, drag, selected) {
     whiteSpace: 'nowrap',
     textAlign: t.align || 'center',
     cursor: drag ? 'grab' : 'default',
-    touchAction: 'none',
     opacity: t.opacity == null ? '1' : String(clamp(Number(t.opacity), 0, 1)),
     mixBlendMode: t.blend === 'multiply' ? 'multiply' : 'normal',
     zIndex: layerZ(t, '3'),
@@ -267,7 +266,6 @@ export function renderImageElement(t, drag, selected) {
     opacity: t.opacity == null ? '1' : String(clamp(Number(t.opacity), 0, 1)),
     mixBlendMode: t.blend === 'multiply' ? 'multiply' : 'normal',
     cursor: drag ? 'grab' : 'default',
-    touchAction: 'none',
     lineHeight: '0',
     zIndex: layerZ(t, '2'),
   });

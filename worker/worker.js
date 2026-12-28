@@ -4247,12 +4247,10 @@ async function loadCharLinks(env) {
       await ensureUrlSlugColumn(env);
       res = await run();
     }
-    // The engine's own key, so [[Médium]] and a Han name find their page.
-    const norm = WikiRender.linkKey;
+    // The engine's own keys, so [[Médium]] and a Han name find their page.
     for (const r of res.results || []) {
       const addr = charAddress(r);
-      if (r.slug && norm(r.slug)) map[norm(r.slug)] = addr;
-      if (r.name && norm(r.name)) map[norm(r.name)] = addr;
+      for (const k of WikiRender.linkKeys(r.slug, r.name)) map[k] = addr;
     }
   } catch { return null; /* links just fall back to token pills */ }
   return map;
@@ -10218,16 +10216,13 @@ async function cachedCharLinkMap(env, ctx) {
   if (_charLinkCache && _charLinkCache.version === version) return _charLinkCache.map;
   try {
     const map = await shareRead(_charLinkPending, version, async () => {
-      // `k=2`: keyed by WikiRender.linkKey (accents folded, any script's
-      // letters kept), not the old ASCII-only key, so an entry stored before
-      // must not be read back.
-      const key = `https://feed.internal/char-links.json?v=${version}&f=${FEED_FORMAT_V}&k=2`;
+      // `k`: move it when WikiRender.linkKeys changes what a character is
+      // keyed under, so an entry stored before is not read back.
+      const key = `https://feed.internal/char-links.json?v=${version}&f=${FEED_FORMAT_V}&k=3`;
       const hit = await edgeCacheGet(key);
       if (hit !== null) {
         try { return JSON.parse(hit); } catch { /* rebuild below */ }
       }
-      // The engine's own key, so [[Médium]] and a Han name find their page.
-      const nkey = WikiRender.linkKey;
       let map = null;
       if (_cardCharsCache && _cardCharsCache.version === version) {
         map = {};
@@ -10236,8 +10231,7 @@ async function cachedCharLinkMap(env, ctx) {
           // The ADDRESS: render-wiki turns this into `c/{value}`.
           const addr = (typeof r.page === 'string' && r.page.indexOf('c/') === 0)
             ? r.page.slice(2) : String(r.slug);
-          if (nkey(r.slug)) map[nkey(r.slug)] = addr;
-          if (r.name && nkey(r.name)) map[nkey(r.name)] = addr;
+          for (const k of WikiRender.linkKeys(r.slug, r.name)) map[k] = addr;
         }
       } else {
         map = await loadCharLinks(env);

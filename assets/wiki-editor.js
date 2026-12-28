@@ -321,15 +321,14 @@
       .then(function (list) {
         var map = {};
         // The engine's own key (render-wiki.js), so both sides agree.
-        var norm = window.WikiRender.linkKey;
+        var keys = window.WikiRender.linkKeys;
         // render-wiki builds `c/{value}`, so the value is the character's
         // ADDRESS (page, minus its own c/ prefix) rather than its identity.
         var addr = function (c) {
           return c.page ? String(c.page).replace(/^\//, '').replace(/^c\//, '').replace(/\.html$/, '') : c.slug;
         };
         (list || []).forEach(function (c) {
-          if (norm(c.slug)) map[norm(c.slug)] = addr(c);
-          if (norm(c.name)) map[norm(c.name)] = addr(c);
+          keys(c.slug, c.name).forEach(function (k) { map[k] = addr(c); });
         });
         window.WikiRender.setCharLinks(map);
         return map;
