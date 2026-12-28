@@ -70,17 +70,16 @@
     <button type="button" id="filter-toggle" class="filter-toggle" hidden
       aria-expanded="false" aria-controls="filter-bar">Filters <span class="filter-toggle-arrow">&#9662;</span></button>
     <div class="filter-bar" id="filter-bar" hidden>
-      <div class="filter-group"><span class="filter-group-label">Status
-        <select class="filter-select filter-mode" id="fc-statusmode" hidden aria-label="How picked statuses combine" title="All of: every one picked. Any of: at least one. Only one of: exactly one.">
-          <option value="all">all of</option><option value="any" selected>any of</option><option value="one">only one of</option>
-        </select></span>
+      <div class="filter-group"><span class="filter-group-label">Status</span>
         <div class="filter-chips">
           <button type="button" class="filter-chip filter-chip-curata" id="fc-curata"
-            title="Curata: collections the wiki admins have picked out." hidden>Curata</button>
-          <!-- Your favorite lists (assets/favorites.js). Shown only once a
-               collection is on one; logged-out readers never see it. -->
-          <span class="fc-favs" id="fc-favs" hidden></span>
+            title="Curata: collections the wiki admins have picked out.">Curata only</button>
         </div>
+      </div>
+      <!-- Your favorite lists (assets/favorites.js). Shown only once a
+           collection is on one; logged-out readers never see it. -->
+      <div class="filter-group" hidden><span class="filter-group-label">Saved</span>
+        <div class="filter-chips"><span class="fc-favs" id="fc-favs" hidden></span></div>
       </div>
     </div>
   </div>
@@ -156,28 +155,20 @@
         return (a.coll.displayName||'').localeCompare(b.coll.displayName||'');
       });
 
-      var curata = 0, FAVST = {}, FAVDATA = null;   // 1 only these, -1 left out
-      var modeSel = document.getElementById('fc-statusmode');
-      function showMode(){
-        modeSel.hidden = document.querySelectorAll('#fc-curata:not([hidden]), #fc-favs [data-fav-list]').length < 2;
-      }
-      modeSel.addEventListener('change', function(){ draw(); });
-      // Curata and the favorite lists are one row, so one rule.
-      function passes(coll){
-        var at = FAVDATA ? collList(FAVDATA, coll) : -1, on = 0, hits = 0, out = false;
-        function flag(v, is){ if (v > 0) { on++; if (is) hits++; } else if (v < 0 && is) out = true; }
-        flag(curata, coll.curata);
-        if (FAVDATA) Object.keys(FAVST).forEach(function(id){ flag(FAVST[id], Number(id) === at); });
-        var m = modeSel.value;
-        return !out && (!on || (m === 'any' ? hits > 0 : m === 'one' ? hits === 1 : hits === on));
-      }
+      var curataOnly = false, FAVST = {}, FAVDATA = null;
       function draw(){
-        var rows = SHOWN.filter(function(x){ return passes(x.coll); });
+        var rows = SHOWN.filter(function(x){
+          if (curataOnly && !x.coll.curata) return false;
+          // Saved collections are keyed on the PK slug; a legacy row's kebab
+          // id can differ from it, so either matches.
+          if (FAVDATA && !window.Favorites.passes(FAVST, collList(FAVDATA, x.coll))) return false;
+          return true;
+        });
         grid.innerHTML = rows.map(function(x){
           var coll = x.coll;
           return collectionTileHTML(coll.displayName || coll.slug, coll.id || coll.slug,
             x.count, x.icons, coll.header||'', coll.tagline||'', coll);
-        }).join('') || ((curata || Object.keys(FAVST).length)
+        }).join('') || ((curataOnly || Object.keys(FAVST).length)
           ? '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No collections match those filters.</p>'
           : '<p style="grid-column:1/-1;text-align:center;color:var(--fg-ece1c8-a60);padding:24px">No collections yet. <a href="publish-collection" style="color:var(--fg-7fb2e6)">Create the first one →</a></p>');
       }
@@ -219,7 +210,7 @@
         var favOpened = false;
         var favLoad = function(){
           favChips.refresh().then(function(r){
-            showMode();
+            favBox.closest('.filter-group').hidden = !r.any;
             if (r.any) showBar();
             if (!favOpened && r.any && /[?&]favorites=1(&|$)/.test(location.search) && favBox.querySelector('[data-fav-list="0"]')) {
               favOpened = true; FAVST[0] = 1; favChips.paint(); r.active = true;
@@ -233,29 +224,26 @@
 
       // The chip only appears once something has actually been given the
       // status — an filter that can only ever return nothing is just noise.
+      // With none, its group is hidden too: the bar can still show for a
+      // saved favorite, and a chip with no handler there was a dead button.
       var nCurata = SHOWN.filter(function(x){ return x.coll.curata; }).length;
       var btn = document.getElementById('fc-curata');
-      function paintCurata(){
-        btn.classList.toggle('active', curata > 0);
-        btn.classList.toggle('active-exclude', curata < 0);
-      }
-      if (nCurata) {
-        btn.textContent = 'Curata (' + nCurata + ')';
-        btn.hidden = false;
+      if (!nCurata) btn.closest('.filter-group').hidden = true;
+      else {
+        btn.textContent = 'Curata only (' + nCurata + ')';
         showBar();
         btn.addEventListener('click', function(){
-          curata = curata === 0 ? 1 : curata > 0 ? -1 : 0;
-          paintCurata();
+          curataOnly = !curataOnly;
+          btn.classList.toggle('active', curataOnly);
           draw();
         });
       }
       // Back (or a reload) finds the chips as they were left.
       var kept = BotcData.keep('collections', function(){
-        return { c: curata, m: modeSel.value, fav: FAVST, open: bar.classList.contains('open') };
+        return { c: curataOnly, fav: FAVST, open: bar.classList.contains('open') };
       });
       if (kept) {
-        if (kept.c && nCurata) { curata = +kept.c; paintCurata(); }
-        if (kept.m) modeSel.value = kept.m;
+        if (kept.c && nCurata) { curataOnly = true; btn.classList.add('active'); }
         Object.keys(kept.fav || {}).forEach(function(id){ FAVST[id] = kept.fav[id]; });
         if (favChips) favChips.paint();
         if (kept.open && toggle && !bar.hidden) toggle.click();
