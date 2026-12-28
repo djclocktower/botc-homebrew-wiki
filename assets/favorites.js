@@ -43,7 +43,6 @@
      Favorites.flash(el, text)    -> the list's name, briefly, by the heart
      Favorites.listChips(box, o)  -> one filter chip per list (only / struck
                                      out / off); double click renames
-     Favorites.passes(state, id)  -> does a page on list `id` pass those chips
 
    The lists are one request per page for a logged-in reader and none at all
    for anyone else: login is read off the same sessionStorage entry site.js
@@ -629,23 +628,12 @@
     };
   }
 
-  // Does a page on list `at` (-1: not saved) pass the chips in `state`?
-  // For pages that sit on one list: scripts and collections.
-  function passes(state, at) {
-    var on = [], off = [];
-    Object.keys(state || {}).forEach(function (k) {
-      if (state[k] > 0) on.push(Number(k)); else if (state[k] < 0) off.push(Number(k));
-    });
-    if (on.length && on.indexOf(at) === -1) return false;
-    return off.indexOf(at) === -1;
-  }
-
   window.Favorites = {
     lists: lists, expanded: expanded, characterSlugs: characterSlugs,
     has: has, toggle: toggle, onChange: onChange,
     allLists: allLists, listOf: listOf, listName: listName, move: move, cycle: cycle,
     target: targetId, setTarget: setTarget, createList: createList, renameList: renameList, deleteList: deleteList,
-    onTap: onTap, flash: flash, listChips: listChips, listsIn: listsIn, passes: passes,
+    onTap: onTap, flash: flash, listChips: listChips, listsIn: listsIn,
     mountButton: mountButton, heartSVG: heartSVG, drop: dropCache, me: me
   };
 })();

@@ -346,7 +346,7 @@
   var tabState = {}, authorCache = {}, published = null, barType = null;
   function stateFor(type) {
     return tabState[type] || (tabState[type] = {
-      sort: 'relevance', on: {}, kinds: {}, inAuthors: [], exAuthors: [], authorQuery: ''
+      sort: 'relevance', on: {}, kinds: {}, inAuthors: [], exAuthors: [], authorMode: 'any', authorQuery: ''
     });
   }
   function publishedUsers() {
@@ -413,7 +413,8 @@
       if (kinds.length && kinds.indexOf(r.item.data.kind) === -1) return false;
       if (st.inAuthors.length || st.exAuthors.length) {
         var names = authorsOf(r.item);
-        if (st.inAuthors.length && !names.some(function (n) { return st.inAuthors.indexOf(n) !== -1; })) return false;
+        var hits = st.inAuthors.filter(function (n) { return names.indexOf(n) !== -1; }).length;
+        if (!CF.combine(st.authorMode, hits, st.inAuthors.length)) return false;
         if (names.some(function (n) { return st.exAuthors.indexOf(n) !== -1; })) return false;
       }
       return true;
@@ -452,7 +453,8 @@
     groups.forEach(function (g) { html += groupHTML(g, '<div class="filter-chips">' + byGroup[g].join('') + '</div>'); });
     var authors = cfg.author ? allAuthors(type) : [];
     if (authors.length > 1) {
-      html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Author</span>' +
+      html += '<div class="filter-group filter-group-creators"><span class="filter-group-label">Author ' +
+        CF.modeHTML('sp-au-mode', 'authors', st.authorMode) + '</span>' +
         '<div class="filter-chip-selected-row" id="sp-au-selected"></div>' +
         '<input type="search" class="filter-search" id="sp-au-search" value="' + esc(st.authorQuery) + '" ' +
           'placeholder="Search ' + authors.length + ' authors…" autocomplete="off" aria-label="Search authors">' +
@@ -522,8 +524,10 @@
     otherToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
   sortbar.addEventListener('change', function (e) {
-    if (e.target.id !== 'sp-sort' || !barType) return;
-    stateFor(barType).sort = e.target.value;
+    if (!barType) return;
+    if (e.target.id === 'sp-sort') stateFor(barType).sort = e.target.value;
+    else if (e.target.id === 'sp-au-mode') stateFor(barType).authorMode = e.target.value;
+    else return;
     drawBody();
   });
   sortbar.addEventListener('click', function (e) {

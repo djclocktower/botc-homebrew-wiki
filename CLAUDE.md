@@ -563,12 +563,18 @@ assets/
                        and both halves follow.
                        card-filters.js is the other filter box: it filters
                        cards already in the DOM (collection and creator pages).
-                       Tags combine by the "Tag [all of / any of / only
-                       one of]" select in the Tag label (`tagMode`, both
-                       filter boxes). **Official is a Status chip**, not a
+                       **How picked chips combine** is a select in the
+                       group's label, all of / any of / only one of
+                       (`combine()`, `modeHTML()`): Tag and Common Terms
+                       start on all of, Status and Creator on any of
+                       (`tagMode`, `termMode`, `statusMode`,
+                       `creatorMode`). Status counts the favorite lists in,
+                       and its select shows only with two chips or more.
+                       /scripts, /all-collections and /search's Author have
+                       the same select. **Official is a Status chip**, not a
                        Source one. The Status chips (Partial, Curata,
-                       Official) are 3-state like Team: once = only these
-                       (two on keep either), twice = struck out, three
+                       Official) are 3-state like Team: once = only these,
+                       twice = struck out, three
                        times = off (`partial`/`curata`/`official` 1/-1/0).
                        Sort also offers **SAO** wherever sao.js is loaded
                        (all-characters, /search; the Worker hands
@@ -578,8 +584,7 @@ assets/
                        drop-down, anything typed can be picked too.
                        hasTerm(): a listed term is a whole phrase ("Each
                        night" is not "Each night*", "(*)" takes either), a
-                       typed one matches from a word's start. Picked terms
-                       must all be in the ability. 3-state chips.
+                       typed one matches from a word's start. 3-state chips.
                        **There is one filter box.** card-filters.js is only
                        an adapter over this one (see its entry).
                        Sort is TWO boxes in both filter boxes: what (Name,
@@ -1988,12 +1993,12 @@ means somebody looked and chose none: Dashboard -> Maintenance -> **Script
 tags** fills only scripts with no `tags` at all. A tag links to
 `/scripts?tag=`.
 
-**The filter card** (`assets/script-filters.js`): search, tags (all of / any
-of), size (Teensyville is 15 or fewer), homebrew/mixed/official, Curata,
+**The filter card** (`assets/script-filters.js`): search, tags, size (Teensyville is 15 or fewer), homebrew/mixed/official, Curata,
 favorite lists, "includes this character", author, and four sorts. Chips go
 on, struck out, off, as on All Characters. A chip nothing matches is not
 drawn. "Images" shows the tiles as script images. Kept for Back
-(`BotcData.keep('scripts2')`).
+(`BotcData.keep('scripts2')`). Tag, Status and Author have the all of / any of
+/ only one of select (`tagMode`, `statusMode`, `authorMode`).
 
 ## Night order (script pages)
 
@@ -3611,8 +3616,8 @@ saved characters PLUS those rosters, resolved server-side.
   all-characters.html, scripts.html and all-collections.html carry their own,
   matching their own filter code. There is **one chip per list**, drawn by
   `Favorites.listChips()` (3-state like the Status chips: only these, struck
-  out, off; state `fav: {listId: 1|-1}` in char-filters.js, checked with
-  `Favorites.passes()` on /scripts and /all-collections). A small heart
+  out, off; state `fav: {listId: 1|-1}` in char-filters.js); they combine with the other Status chips by that row's
+  select. A small heart
   button after the chips (`menu()` in `listChips`) opens a row under them:
   "Hearts save to", every list with its count (the empty ones too) and a box
   that makes a new list. The list picked there is where a heart's first tap
