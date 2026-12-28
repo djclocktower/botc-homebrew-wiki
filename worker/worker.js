@@ -7687,6 +7687,16 @@ function rowVersion(updatedAt) {
   const t = rowSeconds(updatedAt);
   return t ? t.toString(36) : '';
 }
+/* The picture a link preview shows. Discord and the rest keep their own copy
+   of it under its address, so a replaced icon kept its old picture there
+   until the address moved: ours carries the row's version, like every card.
+   A picture hosted elsewhere is passed as given, the shared logo has no row,
+   and a script image (sheets/) already gets a new address when redrawn. */
+function previewImage(src, v, origin) {
+  const own = [origin, CANONICAL_ORIGIN].some(o => src.startsWith(o + '/assets/'));
+  if (!v || !own || src.includes('?') || /\/assets\/(?:logo|sheets)\//.test(src)) return src;
+  return src + '?v=' + encodeURIComponent(v);
+}
 // A D1 timestamp ('2026-09-09 12:00:00', UTC) as unix seconds, 0 when absent.
 function rowSeconds(ts) {
   if (!ts) return 0;
@@ -9810,7 +9820,7 @@ function renderCharacterPage(d, origin, isDraft, showPartialNotice, setHref) {
     : '') + (showPartialNotice ? partialNoticeHTML(d, root) : '');
   return pageShell({
     title: name, ogTitle: charTitle(d, name), desc,
-    canonicalUrl: pageUrl, ogImage: img, ogCard: 'summary',
+    canonicalUrl: pageUrl, ogImage: previewImage(img, d.v, origin), ogCard: 'summary',
     // The bar down the side of a Discord unfurl, in the team's own colour.
     themeColor: Render.TEAM_COLOR[String(d.team || '').toLowerCase()] || '',
     body, draftBanner, root,
@@ -10855,7 +10865,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
 
   const html = pageShell({
     title: (isDraft ? 'Draft: ' : '') + name, desc, canonicalUrl: canonical,
-    ogImage: img, ogCard: d.header || (sheet && !d.logo) ? 'summary_large_image' : 'summary',
+    ogImage: previewImage(img, d.v, url.origin), ogCard: d.header || (sheet && !d.logo) ? 'summary_large_image' : 'summary',
     body, draftBanner,
     ...ta,
     bootstrap: `window.SSR = true; window.LINK_ROOT = '../'; window.PAGE_TYPE = ${jsStr(type)}; window.PAGE_SLUG = ${jsStr(isScript ? d.slug : (d.id || d.slug))};` +
@@ -11831,7 +11841,7 @@ const app = {
         const html = pageShell({
           title: (isDraft ? 'Draft: ' : '') + (a.title || 'News'),
           desc, canonicalUrl: url.origin + '/news/' + encodeURIComponent(a.slug),
-          ogImage: img, ogCard: a.image ? 'summary_large_image' : 'summary',
+          ogImage: previewImage(img, rowVersion(row.updated_at), url.origin), ogCard: a.image ? 'summary_large_image' : 'summary',
           ...newsThemeAttrs,
           body: '<p class="news-back"><a href="../news">← All news</a></p>' +
             NewsRender.renderArticle(a, { linkRoot: '../', isDraft }),
@@ -12070,7 +12080,7 @@ const app = {
         const html = pageShell({
           title: (isDraft ? 'Draft: ' : '') + (row.title || 'Page'),
           desc, canonicalUrl: url.origin + '/p/' + encodeURIComponent(pageAddress),
-          ogImage: bannerImg || (url.origin + '/assets/logo/og.png'),
+          ogImage: previewImage(bannerImg, rowVersion(row.updated_at), url.origin) || (url.origin + '/assets/logo/og.png'),
           ogCard: bannerImg ? 'summary_large_image' : 'summary',
           // A set's pages are intentionally unlisted: no search engines and no
           // sitemap entry. A standalone article is listed (/articles), so it

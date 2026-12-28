@@ -2694,7 +2694,10 @@ Things worth knowing:
   own and no team).
 - Changing any of this means **bumping `SSR_RENDER_V`** — see "Caching".
 - Discord caches an unfurl per URL, so a link already posted keeps its old
-  card. Post it with a query string appended to see a change.
+  card. Post it with a query string appended to see a change. It caches the
+  PICTURE separately, by the picture's address, so `og:image` carries the
+  row's `?v=` on every page type (`previewImage()`); without it a replaced
+  icon kept its old picture there.
 
 ## A character's three icons (and traveller good/evil art)
 
