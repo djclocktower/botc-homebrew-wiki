@@ -53,7 +53,7 @@
   }
 
   function blank() {
-    return { q: '', tags: {}, tagMode: 'all', sizes: {}, mixes: {}, curata: 0, fav: {}, authors: {}, chars: {}, sort: 'added', dir: 'desc', view: 'cards' };
+    return { q: '', tags: {}, tagMode: 'all', sizes: {}, mixes: {}, curata: 0, fav: {}, statusMode: 'any', authors: {}, authorMode: 'any', chars: {}, sort: 'added', dir: 'desc', view: 'cards' };
   }
   function split(map) {
     var on = [], off = [];
@@ -66,20 +66,35 @@
     function is(k) { var t = table.filter(function (x) { return x[0] === k; })[0]; return !!t && t[3](r); }
     return (!s.on.length || s.on.some(is)) && !s.off.some(is);
   }
-  // Several per script: all of what is on, unless `any`.
-  function manyOf(map, list, any) {
+  // How the picked ones combine: the select in a group's label, the same
+  // rule as CharFilters.combine().
+  var MODES = [['all', 'all of'], ['any', 'any of'], ['one', 'only one of']];
+  function combine(mode, hits, total) {
+    return !total || (mode === 'any' ? hits > 0 : mode === 'one' ? hits === 1 : hits === total);
+  }
+  // Several per script.
+  function manyOf(map, list, mode) {
     var s = split(map);
     function has(k) { return list.indexOf(k) !== -1; }
-    return (!s.on.length || (any ? s.on.some(has) : s.on.every(has))) && !s.off.some(has);
+    return combine(mode, s.on.filter(has).length, s.on.length) && !s.off.some(has);
+  }
+  // Status: Curata and the favorite lists are one row, so one rule.
+  function statusOf(r, st, ctx) {
+    var map = {}, has = [];
+    if (st.curata) map.curata = st.curata;
+    if (r.curata) has.push('curata');
+    if (ctx && ctx.listOf) {
+      Object.keys(st.fav).forEach(function (k) { map['fav' + k] = st.fav[k]; });
+      has.push('fav' + ctx.listOf(r.slug));
+    }
+    return manyOf(map, has, st.statusMode);
   }
   function passes(r, st, ctx) {
     var words = fold(st.q).split(/\s+/).filter(Boolean);
     if (!words.every(function (w) { return r.text.indexOf(w) !== -1; })) return false;
     if (!oneOf(st.sizes, SIZES, r) || !oneOf(st.mixes, MIXES, r)) return false;
-    if (st.curata > 0 && !r.curata || st.curata < 0 && r.curata) return false;
-    if (!manyOf(st.tags, r.tags, st.tagMode === 'any')) return false;
-    if (!manyOf(st.authors, r.authors, true) || !manyOf(st.chars, r.chars, false)) return false;
-    return !(ctx && ctx.fav) || ctx.fav(st.fav, r.slug);
+    return statusOf(r, st, ctx) && manyOf(st.tags, r.tags, st.tagMode) &&
+      manyOf(st.authors, r.authors, st.authorMode) && manyOf(st.chars, r.chars, 'all');
   }
   function apply(list, st, ctx) {
     var flip = st.dir === 'asc' ? 1 : -1;
@@ -133,6 +148,10 @@
       var on = table.map(function (t) { var c = n(t[3]); return c ? chip(kind, t[0], t[1], t[2], c) : ''; }).filter(Boolean);
       return on.length > 1 ? '<div class="filter-chips">' + on.join('') + '</div>' : '';
     }
+    function mode(key, what) {
+      return ' <select class="filter-select filter-mode" data-mode="' + key + '" aria-label="How picked ' + what + ' combine" title="All of: every one picked. Any of: at least one. Only one of: exactly one.">' +
+        MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select>';
+    }
     function combo(id, ph) {
       return '<div class="filter-chip-selected-row" id="sf-' + id + '-on"></div><div class="cf-creator-combo"><input type="search" class="filter-search" id="sf-' + id + '" placeholder="' + ph + '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sf-' + id + '-list" aria-label="' + ph + '"><div class="cf-creator-drop" id="sf-' + id + '-list" role="listbox" hidden></div></div>';
     }
@@ -145,15 +164,18 @@
       group('Search', '<input type="search" class="filter-search" id="sf-q" placeholder="Name, author or words" autocomplete="off" aria-label="Search scripts">', ' style="flex:1 1 190px"') +
       group('Sort', '<select class="filter-select" id="sf-sort">' + SORTS.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>') +
       group('Order', '<select class="filter-select" id="sf-dir" aria-label="Sort direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select>') +
-      (tagGroups ? '<div class="filter-group sf-wide"><span class="filter-group-label">Tag <select class="filter-select filter-tagmode" id="sf-mode" aria-label="How picked tags combine"><option value="all">all of</option><option value="any">any of</option></select></span><div class="filter-chips">' + tagGroups + '</div></div>' : '') +
+      (tagGroups ? '<div class="filter-group sf-wide"><span class="filter-group-label">Tag' + mode('tagMode', 'tags') + '</span><div class="filter-chips">' + tagGroups + '</div></div>' : '') +
       (sizes ? group('Size', sizes) : '') + (mixes ? group('Characters', mixes) : '') +
-      group('Status', '<div class="filter-chips">' + (nCur ? chip('curata', '1', 'Curata', 'Scripts the wiki admins have picked out.', nCur) : '') + '<span class="fc-favs" id="sf-favs" hidden></span></div>', nCur ? ' id="sf-status"' : ' id="sf-status" hidden') +
-      group('Includes', combo('chars', 'Character')) + group('Author', combo('authors', 'Author'));
+      group('Status' + mode('statusMode', 'statuses'), '<div class="filter-chips">' + (nCur ? chip('curata', '1', 'Curata', 'Scripts the wiki admins have picked out.', nCur) : '') + '<span class="fc-favs" id="sf-favs" hidden></span></div>', nCur ? ' id="sf-status"' : ' id="sf-status" hidden') +
+      group('Includes', combo('chars', 'Character')) + group('Author' + mode('authorMode', 'authors'), combo('authors', 'Author'));
     bar.hidden = false;
+    // Nothing to combine with one chip.
+    function statusMode() { bar.querySelector('[data-mode="statusMode"]').hidden = bar.querySelectorAll('[data-sf="curata"], [data-fav-list]').length < 2; }
+    statusMode();
     function id(x) { return bar.querySelector('#sf-' + x); }
 
     function draw() {
-      var out = apply(all, st, { fav: favData && F ? function (f, slug) { return F.passes(f, F.listOf(favData, 'script', slug)); } : null });
+      var out = apply(all, st, { listOf: favData && F ? function (slug) { return F.listOf(favData, 'script', slug); } : null });
       grid.className = 'sc-grid' + (st.view === 'sheets' ? ' sc-sheets' : '');
       grid.innerHTML = out.map(card).join('') || '<p class="sc-none">No scripts match.</p>';
       opts.count.textContent = (out.length === all.length ? '' : out.length + ' of ') + all.length + ' scripts';
@@ -169,7 +191,7 @@
       });
       opts.views.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === st.view)); });
       id('sort').value = st.sort; id('dir').value = st.dir;
-      if (id('mode')) id('mode').value = st.tagMode;
+      bar.querySelectorAll('[data-mode]').forEach(function (s) { s.value = st[s.getAttribute('data-mode')]; });
       if (id('q').value !== st.q) id('q').value = st.q;
       combos.forEach(function (c) { c.picked(); });
     }
@@ -250,7 +272,7 @@
     id('q').addEventListener('input', function () { st.q = id('q').value; cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); });
     id('sort').addEventListener('change', function (e) { st.sort = e.target.value; st.dir = sortDir(st.sort); changed(); });
     id('dir').addEventListener('change', function (e) { st.dir = e.target.value; changed(); });
-    if (id('mode')) id('mode').addEventListener('change', function (e) { st.tagMode = e.target.value; changed(); });
+    bar.querySelectorAll('[data-mode]').forEach(function (s) { s.addEventListener('change', function () { st[s.getAttribute('data-mode')] = s.value; changed(); }); });
     opts.reset.addEventListener('click', function () { var v = st.view; st = blank(); st.view = v; changed(); if (favChips) favChips.paint(); });
     opts.views.addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b) { st.view = b.getAttribute('data-view'); changed(); } });
     grid.addEventListener('click', function (e) {
@@ -284,6 +306,7 @@
       var favLoad = function () {
         favChips.refresh().then(function (r) {
           id('status').hidden = !nCur && !r.any;
+          statusMode();
           if (wantFav && r.any && id('favs').querySelector('[data-fav-list="0"]')) { wantFav = false; st.fav[0] = 1; favChips.paint(); r.active = true; }
           if (r.was || r.active) draw();
         });

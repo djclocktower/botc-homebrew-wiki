@@ -323,6 +323,40 @@ test('favorite-list chips: on keeps any of theirs, struck leaves theirs out', as
   assert.equal(names(st), 'a');
   st.fav = { 0: 1, 7: 1 };
   assert.equal(names(st), 'a,b,c');
+  st.statusMode = 'all';
+  assert.equal(names(st), 'b');
+  st.statusMode = 'one';
+  assert.equal(names(st), 'a,c');
   // Before the lists arrive, a list switched on holds nothing.
   assert.equal(CF.applyState(list, { ...st, fav: { 0: 1 } }, {}).length, 0);
+});
+
+test('all of / any of / only one of: status, creators and terms', async () => {
+  const context = vm.createContext({ window: { isPartial: c => !!c.p, isCurata: c => !!c.k } });
+  vm.runInContext(await read('assets/creators.js'), context);
+  vm.runInContext(await read('assets/char-filters.js'), context);
+  const CF = context.window.CharFilters;
+  const list = [
+    { slug: 'a', creator: 'Ann, Bo', ability: 'Each night, if you die, learn.', k: 1, official: true },
+    { slug: 'b', creator: 'Bo', ability: 'Each night, learn.', k: 1 },
+    { slug: 'c', creator: 'Cy', ability: 'If you die, win.', p: 1 },
+    { slug: 'd', creator: '', ability: '' }
+  ];
+  const got = more => CF.applyState(list, { ...CF.blankState(), ...more }, { favLists: { 0: new Set(['b', 'c']) } }).map(c => c.slug).join('');
+  const status = { curata: 1, official: 1 };
+  assert.equal(got(status), 'ab', 'status starts on any of');
+  assert.equal(got({ ...status, statusMode: 'all' }), 'a');
+  assert.equal(got({ ...status, statusMode: 'one' }), 'b');
+  assert.equal(got({ curata: 1, fav: { 0: 1 } }), 'abc');
+  assert.equal(got({ curata: 1, fav: { 0: 1 }, statusMode: 'all' }), 'b');
+  assert.equal(got({ curata: 1, partial: -1, fav: { 0: 1 }, statusMode: 'one' }), 'a');
+  const creators = { includeCreators: ['Ann', 'Bo'] };
+  assert.equal(got(creators), 'ab', 'creators start on any of');
+  assert.equal(got({ ...creators, creatorMode: 'all' }), 'a');
+  assert.equal(got({ ...creators, creatorMode: 'one' }), 'b');
+  const terms = { includeTerms: ['Each night', 'If you die'] };
+  assert.equal(got(terms), 'a', 'terms start on all of');
+  assert.equal(got({ ...terms, termMode: 'any' }), 'abc');
+  assert.equal(got({ ...terms, termMode: 'one' }), 'bc');
+  for (const m of ['tagMode', 'statusMode', 'creatorMode', 'termMode']) assert.equal(got({ [m]: 'one' }), 'abcd', 'nothing picked');
 });

@@ -130,7 +130,7 @@ html.sbx-page .nav-dropdown { z-index: 80; }
 }
 .sbx-side-scroll .filter-bar.open { display: flex; }
 .sbx-side-scroll .filter-chip { font-size: .72rem; padding: 3px 8px; }
-.sbx-side-scroll .filter-select { font-size: .8rem; padding: 4px 7px; width: 100%; }
+.sbx-side-scroll .filter-select:not(.filter-mode) { font-size: .8rem; padding: 4px 7px; width: 100%; }
 
 /* ── the character rows ── */
 .sbx-add-group { margin-bottom: 10px; }
