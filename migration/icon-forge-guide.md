@@ -189,10 +189,13 @@ border             ← mask key + borderWidth/Edge
 rawColor/rawWhite/rawColor2 (textureField) ← texture identity + W + tex placement opts
 colorField/whiteField (adjustField + split) ← raw key + grading opts
 hatch pattern      ← W + angle + intensity
+finished icon      ← everything but flipH/rotate, which are applied to it
 composite          ← always runs (cheap-ish, mostly drawImage)
 ```
 
 So dragging a texture/hatch/shadow slider is ~45ms (composite only); mask-affecting sliders rebuild masks at 1× (~150–250ms) and upgrade after.
+
+There is one such set per size (the quick pass and the crisp pass), two at most. The artwork's ink box is measured once for both.
 
 **Rules when adding options:**
 1. If your new option is read by `prepSource`/`buildMasks`/`buildLighting`/`buildBevel`, add its name to `MASK_OPTS` (and the prep key list if `prepSource` reads it). **Forgetting this means stale masks — the slider will appear to do nothing intermittently.**
