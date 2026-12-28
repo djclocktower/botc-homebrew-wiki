@@ -273,13 +273,35 @@ const tests = {
     }
     const o = await t.opts();
     assert.deepEqual([o.el, o.chars], [before.el, before.chars]);
-    // one finger still drags
-    const r = await at('el:title');
-    const x = Math.min(200, r.x + r.width / 2), y = r.y + r.height / 2;
-    await touch('touchStart', [[x, y]]);
-    for (let i = 1; i <= 5; i++) await touch('touchMove', [[x, y + 6 * i]]);
-    await touch('touchEnd', []);
-    await t.until(async () => ((await t.opts()).el.title || {}).dy > 0, 'a one-finger drag');
+    return t;
+  },
+
+  async 'a finger drags only what it has tapped'() {
+    const t = await open({ phone: true });
+    const cdp = await t.ctx.newCDPSession(t.page);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const middle = (q, n) => t.page.evaluate(([s, i]) => { const b = document.querySelectorAll(`#fs-sheet-wrap [data-fs-drag^="${s}"]`)[i].getBoundingClientRect(); return [Math.min(200, b.x + b.width / 2), b.y + b.height / 2]; }, [q, n]);
+    const before = await t.opts();
+    const swipe = async (q, n, dy) => {
+      const [x, y] = await middle(q, n);
+      await touch('touchStart', [[x, y]]);
+      for (let i = 1; i <= 6; i++) { await touch('touchMove', [[x, y + dy * i / 6]]); await t.page.waitForTimeout(16); }
+      await touch('touchEnd', []);
+      await t.page.waitForTimeout(150);
+    };
+    const selected = () => t.page.locator('#fs-sheet-wrap [data-fs-selected]').count();
+    // scrolling with a finger that starts on an icon or the title
+    await swipe('char:', 3, -40);
+    await swipe('char:', 3, 40);
+    await swipe('el:title', 0, 40);
+    let o = await t.opts();
+    assert.deepEqual([o.el, o.chars, await selected()], [before.el, before.chars, 0]);
+    // a tap, then the same swipe
+    await t.page.touchscreen.tap(...await middle('el:title', 0));
+    assert.equal(await selected(), 1);
+    await swipe('el:title', 0, 30);
+    o = await t.opts();
+    assert.ok(o.el.title.dy > 0, 'a tapped title drags');
     return t;
   },
 

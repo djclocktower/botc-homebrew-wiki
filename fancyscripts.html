@@ -230,11 +230,14 @@ textarea.fs-field { resize: vertical; min-height: 2.4em; font-size: .86rem; }
 #fs-preview { min-width: 0; }
 #fs-scale-box { margin: 0 auto; box-shadow: 0 12px 34px rgba(0,0,0,.5); position: relative; }
 #fs-sheet-wrap { transform-origin: top left; will-change: transform; }
-#fs-sheet-wrap [data-fs-drag] { cursor: grab; touch-action: none; }
+/* a finger scrolls the sheet until it has tapped something: only what is
+   selected can be dragged by touch (drag.js) */
+#fs-sheet-wrap [data-fs-drag] { cursor: grab; touch-action: pan-x pan-y; }
+#fs-sheet-wrap [data-fs-drag][data-fs-selected] { touch-action: none; }
 #fs-sheet-wrap [data-fs-drag]:active { cursor: grabbing; }
-/* a finger on a character row scrolls the page (the rows fill the sheet);
-   rows are reordered by mouse, or by the Characters card on a phone */
-#fs-sheet-wrap [data-fs-drag^="crow:"], #fs-sheet-wrap [data-fs-drag^="nrow:"] { touch-action: pan-y; }
+/* a selected row still scrolls (the rows fill the sheet); rows are
+   reordered by mouse, or by the Characters card on a phone */
+#fs-sheet-wrap [data-fs-drag^="crow:"][data-fs-selected], #fs-sheet-wrap [data-fs-drag^="nrow:"][data-fs-selected] { touch-action: pan-y; }
 #fs-sel-info { font-size: .8rem; color: var(--fg-ece1c8-a85); text-align: center; margin: 8px 0 0; min-height: 1.1em; }
 #fs-progress { font-size: .84rem; color: var(--fg-f3e9d2); text-align: center; margin: 6px auto 0; max-width: 520px; background: var(--bg-5b1f21-a75); padding: 5px 8px; }
 #fs-toast {

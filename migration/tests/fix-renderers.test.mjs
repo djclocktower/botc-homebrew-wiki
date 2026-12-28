@@ -83,6 +83,26 @@ test('table cells keep the pipes inside marks', () => {
   assert.equal((plain.match(/<td>/g) || []).length, 2);
 });
 
+test('[[NAME]] in capitals links only to a character named in capitals', () => {
+  const links = {};
+  for (const [slug, name] of [['meiko', 'MEIKO'], ['undead', 'Undead'], ['shout', 'Shout']]) {
+    for (const k of WikiRender.linkKeys(slug, name)) links[k] = 'set/' + slug;
+  }
+  WikiRender.setOfficialNames({});
+  WikiRender.setCharLinks(links);
+  const f = s => WikiRender.inlineFormat(s, { marks: 'links' });
+  assert.match(f('{{townsfolk|[[MEIKO]]}}'), /href="c\/set\/meiko">MEIKO</);
+  assert.match(f('[[Meiko]]'), /href="c\/set\/meiko"/);
+  assert.equal(f('[[UNDEAD]]'), '<span class="tok">UNDEAD</span>');
+  assert.match(f('[[Undead]]'), /href="c\/set\/undead"/);
+  assert.equal(f('[[GROUND]]'), '<span class="tok">GROUND</span>');
+  // The page's own reminder token still comes first.
+  WikiRender.setReminderTokens(['MEIKO']);
+  assert.equal(f('[[MEIKO]]'), '<span class="tok">MEIKO</span>');
+  WikiRender.setReminderTokens(null);
+  WikiRender.setCharLinks({});
+});
+
 test('[[Name]] registries: prototype names, escaped text, accents and other scripts', () => {
   const key = WikiRender.linkKey;
   WikiRender.setOfficialNames({});

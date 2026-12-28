@@ -37,11 +37,13 @@
                                    page for it; otherwise a reminder token
                                    pill — the [[TOKEN]] convention character
                                    pages already used. An ALL-CAPS name
-                                   ([[UNDEAD]]) is ALWAYS the pill, never a
-                                   link: that is how the official almanacs
-                                   write reminder text, and a wiki page that
-                                   happens to share the name must not steal
-                                   it. Type [[Undead]] to mean the character.
+                                   ([[UNDEAD]]) is the pill: that is how the
+                                   official almanacs write reminder text, and
+                                   a wiki page that happens to share the name
+                                   must not steal it. Type [[Undead]] to mean
+                                   the character. The one exception is a
+                                   character whose own name is in capitals
+                                   ([[MEIKO]]), which links.
      [[Character Name|as written]] same, with your own label.
      {{blue|Undertaker}}           the name in the good team's blue
      {{red|Imp}}                   the name in the evil team's red
@@ -98,6 +100,17 @@
   function normName(s) {
     return String(s || '').toLowerCase().normalize('NFKD')
       .replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+  /* A name written wholly in capitals: at least one A-Z and no a-z, so a
+     caseless script (a wholly Han or kana name) is not one. */
+  function isCaps(s) { return /[A-Z]/.test(s) && !/[a-z]/.test(s); }
+  /* Every key one character goes into the setCharLinks() map under. A page
+     whose name is itself in capitals (MEIKO, DNF) gets one more, "=meiko",
+     which is how an ALL-CAPS [[MEIKO]] is told from a reminder token. '=' is
+     never in a linkKey, so the extra key cannot answer for anything else. */
+  function linkKeys(slug, name) {
+    var n = normName(name);
+    return [normName(slug), n, n && isCaps(String(name)) ? '=' + n : ''].filter(Boolean);
   }
   /* The registries are plain maps keyed by what writers type, and a page can
      genuinely be called Constructor: a bare `map[key]` would answer with
@@ -511,10 +524,10 @@
       // how the official almanacs write reminder text, and the per-character
       // registry below can only vouch for the page being rendered, so
       // [[UNDEAD]] on any other page used to fall through and link to
-      // whatever homebrew character answered to "undead". At least one A-Z
-      // and no a-z, so caseless scripts (a wholly Han or kana name) keep
-      // linking as before. [[Undead]] still means the character.
-      var allCaps = /[A-Z]/.test(target) && !/[a-z]/.test(target);
+      // whatever homebrew character answered to "undead". [[Undead]] still
+      // means the character, and so does [[MEIKO]] when a page here is
+      // called MEIKO, in capitals (see linkKeys).
+      var allCaps = isCaps(target) && !own(charLinks, '=' + key);
       // No letters at all ([[1]], [[2]]) is a number token, never a name: the
       // Deliverer's identity is "-2", which keys as "2", so every [[2]] on the
       // wiki linked to it.
@@ -1054,7 +1067,7 @@
 
   var API = {
     setCharLinks: setCharLinks, setOfficialNames: setOfficialNames,
-    setReminderTokens: setReminderTokens, linkKey: normName,
+    setReminderTokens: setReminderTokens, linkKey: normName, linkKeys: linkKeys,
     esc: esc, kebab: kebab, safeHref: safeHref, safeImg: safeImg,
     inlineFormat: inlineFormat, plainText: plainText,
     renderBody: renderBody, tocHTML: tocHTML, tableHTML: tableHTML,

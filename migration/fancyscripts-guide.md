@@ -85,7 +85,11 @@ classic printed sheet and the app view.
   node gets a CSS `translate`, the model is patched live (so the panel's
   sliders follow), and the full re-render happens on release. A click with
   no movement selects and commits nothing. Arrow keys nudge the selection,
-  Delete removes a sticker, Escape deselects. Three drag kinds are not
+  Delete removes a sticker, Escape deselects. **A finger has to tap a
+  thing before it can drag it**: anything not selected is
+  `touch-action: pan-x pan-y`, so a drag starting there scrolls. Readers
+  used to move icons by scrolling a phone, and autosave kept them there.
+  Three drag kinds are not
   moves: a character's ICON (`char:`) nudges that character's icon
   (`chars[id].iconDX/iconDY`); a script-sheet ROW (`crow:`) dropped
   elsewhere in its team reorders the team (`reorderFront()` renumbers

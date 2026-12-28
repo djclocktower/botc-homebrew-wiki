@@ -20,17 +20,22 @@
  * onMove may return a snapped delta ({dx, dy, guideX, guideY}) — the
  * node follows the snapped value and the guides are drawn as thin lines
  * across the sheet for as long as the snap holds. Pointer events only, so
- * mouse and touch are one path; touch-action: none on the draggables
- * keeps the page from scrolling under a finger. A second finger is a pinch:
+ * mouse and touch are one path. A FINGER HAS TO TAP A THING BEFORE IT CAN
+ * DRAG IT: the sheet fills a phone's screen, so a drag that starts on
+ * something not selected is a scroll, and moving it there left icons out of
+ * place that nobody had meant to touch. The selected thing alone has
+ * touch-action: none (fancyscripts.html). A second finger is a pinch:
  * it puts the drag back and starts none of its own. Browser-only.
  */
 
 import { SHEET_W, SHEET_H } from './script.js';
 
 const CLICK_SLOP = 3; // px of movement below which a press is a click
+const TAP_SLOP = 10; // the same for a finger, which never lands quite still
 
 export function mountDrag(root, h) {
   let drag = null;
+  let tap = null; // a finger down on something not selected yet
   let guideV = null, guideH = null;
 
   const showGuide = (axis, pct) => {
@@ -57,7 +62,7 @@ export function mountDrag(root, h) {
 
   root.addEventListener('pointerdown', (ev) => {
     if (ev.button != null && ev.button !== 0) return;
-    if (ev.isPrimary === false) { cancel(); return; }
+    if (ev.isPrimary === false) { tap = null; cancel(); return; }
     const handle = ev.target.closest && ev.target.closest('[data-fs-handle]');
     const node = handle
       ? root.querySelector(`[data-fs-drag="${CSS.escape(handle.dataset.fsHandle)}"]`)
@@ -67,6 +72,10 @@ export function mountDrag(root, h) {
       return;
     }
     const id = node.dataset.fsDrag;
+    if (ev.pointerType !== 'mouse' && !handle && !node.dataset.fsSelected) {
+      tap = { id, node, pointerId: ev.pointerId, sx: ev.clientX, sy: ev.clientY };
+      return;
+    }
     if (h.onSelect) h.onSelect(id, node);
     const r = node.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -137,12 +146,20 @@ export function mountDrag(root, h) {
     if (d.resize) { if (h.onResize) h.onResize(d.id, d.last, true); return; }
     if (h.onCommit) h.onCommit(d.id, d.last);
   };
+  // a finger that lifted where it landed was a tap; the browser sends
+  // pointercancel instead when it took the gesture for a scroll
+  root.addEventListener('pointerup', (ev) => {
+    const t = tap;
+    tap = null;
+    if (t && ev.pointerId === t.pointerId && Math.hypot(ev.clientX - t.sx, ev.clientY - t.sy) < TAP_SLOP && h.onSelect) h.onSelect(t.id, t.node);
+  });
+  root.addEventListener('pointercancel', () => { tap = null; });
   root.addEventListener('pointerup', end);
   root.addEventListener('pointercancel', end);
   root.addEventListener('lostpointercapture', (ev) => { if (drag && ev.pointerId === drag.pointerId) end(ev); });
 
   return {
-    cancel,
+    cancel() { tap = null; cancel(); },
     dragging() { return !!drag; },
   };
 }
