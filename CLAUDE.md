@@ -3969,9 +3969,10 @@ create.html and edit.html) asks **`POST /api/suggest-tags`**, which hands
 owner's call: the lede and summary bullets went too, after Scout's rules
 note "sober & healthy when their ability triggers" was read as the Sober &
 Healthy tag; the scorer only ever measured the ability alone anyway). It builds a
-prompt from tags.js's list and descriptions plus the 8 tagged characters
-whose abilities share the most rare words with this one: published wiki
-pages (read off the cached grid feed, no query) and, for up to 3 of the 8,
+prompt from tags.js's list and descriptions plus the 12 tagged characters
+whose abilities are most like this one (`pickExamples()`, on the word stems
+and pairs of ability-match.js's `read()`): published wiki
+pages (read off the cached grid feed, no query) and, for up to 3 of the 12,
 official characters (`worker/official-tags.js`, tagged from the official
 Chinese wiki's ability categories, which the owner ranks as the most reliable
 source). The 44 Chinese-edition characters this wiki has pages for (Temple
@@ -3998,6 +3999,18 @@ as the examples (and the answer key) change. Everything ticks at once when the a
 keyword tags used to tick first, with the model's following). `quick: true`
 (the sure cues alone: no model, no feed read, no rate limit) is asked only
 when the full answer fails, so a writer still gets the surest tags.
+
+**A tag about a word needs the word** (`NEEDS` / `heldUp()`): the model's answer
+loses any tag whose ruling turns on wording the ability does not have (Once
+Per Game with no "once", Information with nobody learning anything). It holds
+the model only, never the cues, and skips abilities not in English. Tags that
+writers put on invented wording (a "Hangover" as Drunkenness) have no row.
+
+**Tuning it from `tag_feedback`** (2026-12, 767 pages): a removed tag is strong
+evidence, a kept one weak, since writers leave wrong ticks standing. Replayed
+over those saves, the changes above took the removed tags from 439 to 373. The
+instructions in the prompt were not changed: they can only be scored live, on the
+dashboard.
 
 **Wording cues** (`CUES` in autotag.js) are the other half: phrases that
 mean a tag because of how the game is written (`[+1 Outsider]` is Outsider
@@ -4151,6 +4164,8 @@ editors, where it was a button.
   once the ability box has something in it and built in slices
   (`buildAsync()`), because somebody is typing. The feed is published pages
   only, so no draft is revealed. The page's `run()` refreshes the panel.
+- **The tag suggester finds its examples with `read()`** (worker/autotag.js),
+  so a change here reaches it too.
 - **After changing `SAME`, `STOP` or a number**, run
   `migration/tests/ability-match.test.mjs`: reworded official abilities have to
   find the original. Add a rewording there when a miss is reported.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './worker-fixture.mjs';
-import { parseTags, pickExamples, cueTags, exampleTags, buildMessages, applyChecks } from '../../worker/autotag.js';
+import { parseTags, pickExamples, cueTags, exampleTags, buildMessages, applyChecks, heldUp } from '../../worker/autotag.js';
 
 const post = (id, body) => ({
   method: 'POST',
@@ -345,4 +345,59 @@ test('autotag: the model is shown the ability and nothing of the almanac', () =>
   const m = buildMessages({ name: 'Scout', team: 'townsfolk', ability: 'Each day, you may publicly choose a player.',
     lede: 'A lede', summaryBullets: ['If the Scout is drunk or poisoned but is sober & healthy later...'] }, []);
   assert.ok(!/sober|A lede|About it/i.test(m[1].content));
+});
+
+test('autotag: the model cannot give a tag about a word the ability never says', () => {
+  const kept = (ability, tags) => heldUp({ ability }, tags);
+  // Real answers writers had to untick.
+  assert.deepEqual(kept('Once per day, at the end of a vote, you may add or remove 1 vote.', ['Votes', 'Once Per Game']), ['Votes']);
+  assert.deepEqual(kept('Twice per game, at night, choose a player: they die.', ['Once Per Game', 'Single-Kill']), ['Single-Kill']);
+  assert.deepEqual(kept('Each night, choose a player: until dusk, if they are nominated, they are drunk.', ['Information', 'Death', 'Drunkenness']), ['Drunkenness']);
+  assert.deepEqual(kept('On the final day, all evil characters secretly become good.', ['Timer', 'Win/Loss Condition', 'Alignment Change']), ['Alignment Change']);
+  // Said another way still counts, and so does a tag that needs no word.
+  assert.deepEqual(kept('On your 1st day, make a vow to the Storyteller.', ['Once Per Game', 'Consult']), ['Once Per Game', 'Consult']);
+  assert.deepEqual(kept('Each night, choose a player: they have a Hangover.', ['Drunkenness']), ['Drunkenness']);
+  // Another language is not held to English words.
+  assert.deepEqual(kept('Mỗi đêm*, chọn 1 người: họ chết.', ['Death', 'Single-Kill']), ['Death', 'Single-Kill']);
+});
+
+test('autotag: the held-up tags never reach the editor, the wording rules still do', async t => {
+  const f = await fixture();
+  t.after(() => f.finish());
+  f.db.prepare("INSERT INTO users(id,username,password_hash) VALUES(1,'user-1','')").run();
+  f.state.sessions.set('sess:user-1', { userId: 1, username: 'user-1' });
+  f.env.AI = { async run() { return { response: '{"tags":["Once Per Game","Quiet","Death"]}' }; } };
+  const r = await f.request('/api/suggest-tags', post(1, { name: 'X', team: 'minion', ability: 'Each night, choose a player: they are poisoned.' }));
+  assert.deepEqual((await r.json()).tags, ['Poison', 'Quiet']);
+});
+
+test('autotag: wording fixes from what writers removed and added', () => {
+  const sure = (a, t) => cueTags({ ability: a }).sure.includes(t);
+  const hint = (a, t) => cueTags({ ability: a }).hint.some(h => h.tag === t);
+  // Once per day is not once per game, and a quoted ability is not this one's.
+  assert.ok(sure('You may publicly guess a player (once).', 'Once Per Game'));
+  assert.ok(sure('"Once per game, choose a player."', 'Once Per Game'));
+  assert.ok(!sure('Publicly ask, and you might receive (once per day).', 'Once Per Game'));
+  assert.ok(!sure('Players may make a public statement (once each per day).', 'Once Per Game'));
+  assert.ok(!sure('At least once per game, players might learn advice.', 'Once Per Game'));
+  assert.ok(!sure('Townsfolk abilities that start with "Once per game" are sober.', 'Once Per Game'));
+  // Losing something that is not the game.
+  for (const a of ['If they choose you with their ability, they lose it until dawn.', 'If dead, they lose all their vote tokens.',
+    'You lose your current ability.', 'A good player loses their powers.', 'They only die if they lose roshambo.']) assert.ok(!sure(a, 'Win/Loss Condition'), a);
+  for (const a of ['Your team loses.', 'You join the losing team.', 'If executed, evil wins.', 'Their team might lose tonight.']) assert.ok(sure(a, 'Win/Loss Condition'), a);
+  // An evil player added in the brackets, but not one swapped in for a Minion.
+  assert.ok(sure('Choose a player: they die. [+1 evil Warlock]', 'Extra Evil'));
+  assert.ok(!sure('You start knowing them. [-1 Minion, +1 Evil Townsfolk]', 'Extra Evil'));
+  assert.ok(hint("If your neighbor is evil, you can't die.", 'Execution Survival'));
+  assert.ok(!hint("You can't die at night.", 'Execution Survival'));
+  assert.ok(hint("The 1st time the Demon dies, they don't.", 'Safety Net'));
+});
+
+test('autotag: a long ability does not outrank a close one, and "is killed" finds "dies"', () => {
+  const close = { slug: 'close', name: 'Close', team: 'minion', tags: 'Death', ability: 'If a neighbor is killed at night, the Harbinger moves a lantern.' };
+  const long = { slug: 'long', name: 'Long', team: 'minion', tags: 'Death', ability: 'Each night, choose a lantern, a banner, a drum & a neighbor. ' +
+    'Whoever the Harbinger visits at night moves seats, gains a new character, forgets their old one, and may trade tokens, votes, whispers, bluffs and stories with the town until the next dusk.' };
+  const ex = pickExamples({ name: 'Me', team: 'minion', ability: 'If a neighbour dies at night, the Harbinger moves a lantern.' }, [long, close]);
+  assert.deepEqual(ex.filter(r => !r.official).map(r => r.slug), ['close', 'long']);
+  assert.ok(ex.length <= 12);
 });

@@ -5,7 +5,8 @@
    characters whose abilities share the most words with this one, and the
    character itself,
    and asked which tags apply. The answer is filtered back down to the tag
-   list, so nothing the model invents can ever become a tag.
+   list, so nothing the model invents can ever become a tag, and a tag that
+   is about a word is dropped when the ability never says it (NEEDS).
 
    Nothing here writes. /api/suggest-tags hands the answer to the editor,
    where a person ticks or unticks it before saving, and
@@ -16,6 +17,7 @@
    They come from the grid feed the Worker already caches, so finding them
    costs no query. */
 import Tags from '../assets/tags.js';
+import AbilityMatch from '../assets/ability-match.js';
 import { OFFICIAL_TAGGED, OFFICIAL_WIKI_TAGS } from './official-tags.js';
 
 // Cheapest capable model on Workers AI that the free plan also allows
@@ -90,7 +92,7 @@ const RULINGS = {
 };
 const ruling = t => (Object.hasOwn(RULINGS, t) && RULINGS[t]) || Tags.describeTag(t);
 
-const EXAMPLES = 8;
+const EXAMPLES = 12;
 // Of those, up to this many are official characters (worker/official-tags.js,
 // from the official Chinese wiki's categories): the owner's highest-priority
 // source, and most homebrew is written as a variation on one of them.
@@ -112,6 +114,7 @@ export const CUES = [
   ['Ability Gain', SURE, /\b(re)?gains?\b[^.]{0,40}\babilit/i],
   ['Ability Gain', HINT, /\bha(s|ve) (the|their|that|its|an?|another|every)\b[^.]{0,30}\babilit|\bas if (you|they) (were|are)\b|\buses? (their|that|its|this) abilit/i],
   ['Alignment Change', SURE, /\b(becomes?|turns?|is now|are now|switch(es)? to|changes? to) (an? )?(good|evil)\b|\bbecomes? the alignment\b|\b(chang|swap|switch|flip)\w*[^.]{0,20}\balignments?\b|\balignments?[^.]{0,15}\b(chang|swap|flip|switch)/i],
+  ['Alignment Change', HINT, /\b(becomes?|is|are) (an?|the) evil (?!player)\w/i],
   ['Binary Info', SURE, /\blearns? (their|its|his|her|that player'?s|a player'?s|the player'?s) alignments?\b/i],
   ['Binary Info', HINT, /\b(learns?|told|nods?|shakes?)\b[^.]{0,25}\b(if|whether)\b|\byes or no\b|\byes\/no\b|\btrue or false\b/i],
   ['Character Change', SURE, /\bswap\w*[^.]{0,20}\bcharacters?\b|\bchange\w* (their|your|a player'?s?|that player'?s?) character\b/i],
@@ -142,9 +145,11 @@ export const CUES = [
   ['Execution Failure', SURE, /\bexecutions? fails?\b/i],
   ['Execution Failure', HINT, /\bexecutions? (fails?|is cancelled)|\b(nobody|no one) is executed|\bno execution|\b(can'?t|cannot|can not) be executed/i],
   ['Execution Survival', SURE, /\b(do(es)? ?n[o']t|would(n'?t| not)|cannot|can'?t|won'?t|might not) die\b[^.]{0,40}\bexecut|\bexecut\w*[^.]{0,40}\b(do(es)? ?n[o']t|not|n't|might not) die\b|\bsurviv\w*[^.]{0,20}execution/i],
-  ['Execution Survival', HINT, /\b(do(es)? ?n[o']t|would(n'?t| not)|cannot|can'?t|won'?t|might not) die\b[^.]{0,40}\bexecut|\bexecut\w*[^.]{0,40}\b(do(es)? ?n[o']t|not|n't|might not) die\b|\bsurviv\w*[^.]{0,20}execution|\bexecut\w*[^.]{0,30}\b(you|they) live\b/i],
+  ['Execution Survival', HINT, /\b(do(es)? ?n[o']t|would(n'?t| not)|cannot|can'?t|won'?t|might not) die\b[^.]{0,40}\bexecut|\bexecut\w*[^.]{0,40}\b(do(es)? ?n[o']t|not|n't|might not) die\b|\bsurviv\w*[^.]{0,20}execution|\bexecut\w*[^.]{0,30}\b(you|they) live\b|\b(can'?t|can\s?not) die\b(?! (at night|tonight|by the demon|from the demon))/i],
   ['Extra Evil', SURE, /\[[^\]]*[+]\s*\d+\s*(evil )?(minion|demon)s?\b/i],
-  ['Extra Evil', HINT, /\b(an? )?(extra|additional|another) (evil|minion|demon)\b|\b(becomes?|turns?|made) evil\b|\bevil (townsfolk|outsider|traveller)\b/i],
+  // "[+1 evil Warlock]", but not a swap: "[-1 Minion, +1 evil Townsfolk]".
+  ['Extra Evil', SURE, /\[(?![^\]]*[-\u2212]\s*\d)[^\]]*\+\s*\d+ (extra )?evil\b/i],
+  ['Extra Evil', HINT, /\b(an? )?(extra|additional|another) (evil|minion|demon)\b|\b(becomes?|turns?|made) evil\b|\bevil (townsfolk|outsider|traveller)\b|\b(becomes?|is|are) (an?|the) evil (?!player)\w/i],
   ['False Info', SURE, /\bfalse\b|\bmisinformation\b/i],
   ['False Info', HINT, /\bmight be (wrong|incorrect)|\bincorrect\b|\bwrong (info|information|answer)\b|\breversed info/i],
   ['Grim Peeker', SURE, /\bgrimoire\b|\bthe grim\b/i],
@@ -163,15 +168,17 @@ export const CUES = [
   ['Misregistration', SURE, /\bregister(s|ed|ing)?\b|\bregistration\b/i],
   ['Misregistration', HINT, /\b(might )?(show|appear)s? as\b|\bappears? to be\b/i],
   ['Multi-Kill', SURE, /\bchoose (2|3|two|three|up to (\d|two|three)) (living |alive )?players:? they (all |both )?die\b|\b(2|3|two|three) players die\b|\b(both|all) (of them )?die\b/i],
-  ['Multi-Kill', HINT, /\bchoose (2|3|two|three|up to (\d|two|three)|any number of|\d+) (living |alive )?players?\b[^.]{0,30}\b(die|dies|kill)|\b(they both|they all|both|all of them) die\b|\bkills? (2|3|two|three|\d+) players\b|\banother player (also )?dies\b|\b(choose|kill) (an )?additional\b/i],
+  ['Multi-Kill', HINT, /\bchoose (2|3|two|three|up to (\d|two|three)|any number of|\d+) (living |alive )?players?\b[^.]{0,30}\b(die|dies|kill)|\b(they both|they all|both|all of them) die\b|\bkills? (2|3|two|three|\d+) players\b|\bkills? (2|3|two|three|all)\b|\banother player (also )?dies\b|\b(choose|kill) (an )?additional\b/i],
   ['Neighbor', SURE, /\bneighbou?r/i],
   ['Neighbor', HINT, /\bnext to\b|\bsat beside\b|\badjacent\b|\b(anti-?|counter-?)?clockwise\b|\bto your (left|right)\b|\bseated\b/i],
   ['Nominations', SURE, /\bnominat/i],
   ['Nonconformist', SURE, /\bunlisted\b|\b(break|breaks|breaking|broke) the rules?\b|\b(new|extra) rules?\b/i],
-  ['Nonconformist', HINT, /\bthe rules?\b|\banything goes\b|\bnot on the sheet\b|\bno demon\b|\bmore than one demon|\bgame (continues|does not end|doesn'?t end)\b|\bstoryteller (dies|is executed|can be executed|may break)\b/i],
+  ['Nonconformist', HINT, /\bthe rules?\b|\banything goes\b|\bnot on the sheet\b|\bno demon\b|\bmore than one demon|\bgame (continues|does not end|doesn'?t end)\b|\bstoryteller (dies|is executed|can be executed|may break)\b|\bnot a player\b|\brerack\b|\bopen (your|their) eyes\b|\boff-script\b/i],
   ['On Death', SURE, /\b(learns?|learned|that) you died\b|\bif you died (today|tonight|yesterday)\b|(?<!even )\b(if|when|after|once) you die\b|(?<!even )\b(if|when) you are (executed|killed)\b|\bupon (your )?death\b|\b(if|when) (the|a) demon kills you\b/i],
   ['On Death', HINT, /\b(if|when|after|once|each time) (a|an|the|any|your|another|that|their|every) [^.]{0,30}\b(dies|die|died|is executed|is killed)\b/i],
-  ['Once Per Game', SURE, /\bonce,? per game\b|\bonly once\b|\bonce during the game\b|\(once\b/i],
+  // Its own once: not "(once per day)", "at least once per game", or the words
+  // quoted as another ability's ("abilities that start with "Once per game"").
+  ['Once Per Game', SURE, /(?<!at least )\bonce,? per game\b(?!["\u201d])|\bonly once\b(?! (per|each|a|every) (day|night))|\bonce during the game\b|\(once\b(?! (each )?(per|each|a|every) (day|night))/i],
   ['Outsider Modification', SURE, /\[[^\]]*\d[^\]]*\boutsiders?\b|\[[^\]]*\b(no|extra|fewer|more|all) outsiders?\b/i],
   // Nothing to choose, wake for, guess, visit or learn: always on.
   ['Passive', SURE, t => !/\b(choos\w*|chosen|pick\w*|guess\w*|may|visit\w*|ask|nominat\w*|public\w*|claim\w*|wakes?|each (night|day)|once|learn\w*|start knowing)\b/i.test(t)],
@@ -190,13 +197,13 @@ export const CUES = [
   ['Reverse', HINT, /\bopposite\b|\binvert|\bundo(es|ne)?\b/i],
   ['Safe', SURE, /\bsafe\b/i],
   ['Safety Net', SURE, /\b(a|another|the|an evil|one) minion becomes the (new )?demon\b|\bif (the|a) demon (dies|would die)\b/i],
-  ['Safety Net', HINT, /\b(5|five) or more (players|non-travellers|alive)\b|\bif (the|a) demon (dies|would die|is executed)\b|\bif (there is no|no) demon\b|\b(evil|good) would (win|lose)\b|\bgame would end\b|\bbecomes? the (new )?demon\b/i],
+  ['Safety Net', HINT, /\b(1st|first) time (the|a) demon (dies|would die)\b|\b(5|five) or more (players|non-travellers|alive)\b|\bif (the|a) demon (dies|would die|is executed)\b|\bif (there is no|no) demon\b|\b(evil|good) would (win|lose)\b|\bgame would end\b|\bbecomes? the (new )?demon\b/i],
   ['Setup', SURE, /\[[^\]]+\]|\bset-?up\b/i],
   ['Single-Kill', SURE, /\bchoose a (living |alive |dead |good |evil )?player[:,]? they die\b/i],
   ['Single-Kill', HINT, /\b(kills?|kill) (a|one) player\b|\bchoose a player[^.]{0,30}\bthey die\b/i],
   ['Sober & Healthy', SURE, /\bsober\b|\bhealthy\b/i],
   ['Social', SURE, /\b(speak\w*|spoke|talk\w*|whisper\w*|silen\w*|eye contact|hand signals?|wink\w*|clap\w*|sing|sings|singing|sang|songs?|hug|hugs|hugged|hugging|point(s|ing)? at)\b/i],
-  ['Social', HINT, /\b(talk|speak|whisper|silen|mute|conversation|wink|clap|sing|hug|hand signal|eye contact|point at|discuss|agree|gender)\w*/i],
+  ['Social', HINT, /\bprivate chats?\b|\b(talk|speak|whisper|silen|mute|conversation|wink|clap|sing|hug|hand signal|eye contact|point at|discuss|agree|gender)\w*/i],
   ['Subjective Info', SURE, /\badvice\b|\bclues?\b|\bhints?\b|\blearn something\b|\bstoryteller('s)? (thinks|believes|think|believe)\b/i],
   ['Subjective Info', HINT, /\bstoryteller('s)? (choice|discretion|decides|judge|thinks|opinion)|\b(most|least|best) (beneficial|helpful|interesting|important|suspicious|likely|responsible)\b|\bhelped (your team )?the most\b|\bhints?\b|\bclues?\b|\badvice\b|\briddle|\brelated to\b/i],
   // "thinks" on its own too, but "the Storyteller thinks" is Subjective Info.
@@ -208,8 +215,9 @@ export const CUES = [
   ['True Info', HINT, /\btrue\b|\bcorrect\b|\baccurate/i],
   ['Votes', SURE, /\bvot(e|es|ed|ing|er|ers)\b|\bmajority\b/i],
   // A keyword (the owner's ruling): any win or lose wording, except losing
-  // an ability, a vote or a token, which is not about the game's outcome.
-  ['Win/Loss Condition', SURE, /\b(wins?|winning|winners?|loses?|losing|losers?|victory)\b(?! (their|its|your|an?|the|this|that|his|her|all) (abilit|vote|token|ghost))|\bgame ends\b|\bend(s|ing)? the game\b/i],
+  // an ability, a vote, a token, "it" or a round of roshambo, which is not
+  // about the game's outcome.
+  ['Win/Loss Condition', SURE, /\b(wins?|winning|winners?|loses?|losing|losers?|victory)\b(?! ((their|its|your|an?|the|this|that|his|her|all|any) )?(\w+ )?(abilit|power|vote|token|ghost))(?<!\blos(e|es|ing)(?= (it|them|roshambo)\b))|\bgame ends\b|\bend(s|ing)? the game\b/i],
   ['You Start Knowing', SURE, /\bstarts? (the game )?knowing\b/i],
 ];
 
@@ -231,26 +239,95 @@ export function cueTags(char) {
   return { sure: [...sure], hint: [...hint].map(([tag, words]) => ({ tag, words })) };
 }
 
-export const splitTags = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
-const words = s => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ')
-  .split(/\s+/).filter(w => w.length > 2));
+/* What an ability has to say before the MODEL may give it a tag. These are
+   the rulings that turn on a word ("Mentions death at all", "can only be used
+   once"), and the model hands them out without it: over the first 1,071 saves
+   it gave Once Per Game to "Once per day" and Information to abilities nobody
+   learns anything from. Wide on purpose: they stop only what cannot be right.
+   A tag that writers put on invented wording (a "Hangover" for Drunkenness)
+   has no row. Nothing here touches the cues. */
+const NEEDS = {
+  'Binary Info': /\b(learn|know|told|tell|see|sees|show|info|nod|answer|ask|yes|confirm|guess|if\b|whether)/i,
+  'Day Deaths': /\b(die|dying|dead|death|kill|murder|sla(y|in)|sacrific|flames)/i,
+  'Death': /\b(die|dying|dead|death|kill|murder|sla(y|in)|sacrific|resurrect|reviv|surviv|liv(e|es|ed|ing)\b|alive|execut|flames)/i,
+  'Even If Dead': /\b(die|dying|dead|death|kill|execut|alive|liv(e|es|ed|ing)\b|ghost)/i,
+  'Execution': /\b(execut|exil|(on|off) the block)/i,
+  'Execution Failure': /\b(execut|exil)/i,
+  'Information': /\b(learn|know|told|tell|see|sees|seeing|show|info|discover|find|detect|hear|answer|ask|reveal|advice|hint|clue|grimoire|bluffs?\b|(your|their) eyes|wakes? (with|together))/i,
+  'Madness': /\b(mad|madness|must|claim|convinc|pretend|act as)\b/i,
+  'Misregistration': /\b(regist|appear|seem|show|count|treat|consider|detect|as if|as though)|\bis the demon"/i,
+  'Multi-Kill': /\b(die|dying|dead|death|kill|murder|sla(y|in)|sacrific)/i,
+  'Nominations': /\b(nomin|exil|(on|off) the block)/i,
+  'On Death': /\b(die|dying|dead|death|kill|murder|sla(y|in)|sacrific|execut)/i,
+  'Once Per Game': /\bonce\b(?! (each )?(per|each|a|every) (day|night))|\b(1st|first|one|single)[- ](time|use|day|night)\b|\b(on|after|until|by) (day|night) (\d|one|two|three)/i,
+  'Outsider Modification': /\boutsider|\[[^\]]*[+\u00b1\u2212-]/i,
+  'Safe': /\bsafe/i,
+  'Single-Kill': /\b(die|dying|dead|death|kill|murder|sla(y|in)|sacrific)/i,
+  'Sober & Healthy': /\b(sober|health|drunk|poison)/i,
+  'Timer': /\b(wins?|winning|loses?|losing|victory|game (ends|is over))\b/i,
+  'True Info': /\b(true|truth|correct|accura|info|statement|honest)/i,
+  'Votes': /\b(vot(e|es|ed|er|ers|ing)\b|majority|ballot|(on|off) the block)/i,
+  'Win/Loss Condition': /\b(wins?|won|winning|winners?|loses?|losing|lost|losers?|victory|victorious)\b|\bgame (ends|is over)\b|\bend(s|ing)? the game\b/i,
+  'You Start Knowing': /\bstart|\byou know\b|\b(1st|first) (day|night)\b/i
+};
+// The words above are English: an ability in another language is not held to them.
+const ENGLISH = /\b(the|you|your|you're|players?|each|they|evil|good)\b/i;
+export function heldUp(char, tags) {
+  const text = String(char.ability || '');
+  if (!ENGLISH.test(text)) return tags;
+  return tags.filter(t => !Object.hasOwn(NEEDS, t) || NEEDS[t].test(text));
+}
 
-/* The tagged rows whose ability shares the most (rare) words with this one.
-   ponytail: a linear scan of ~2,000 rows per call, a few ms; move to
-   embeddings + Vectorize if it ever shows up in a profile. */
+export const splitTags = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+
+/* The tagged rows whose abilities are most like this one, compared the way
+   Grimoire Forge's Similar Characters compares them (ability-match.js: word
+   stems and pairs of neighbours, "dies" and "is killed" the same). Dividing by
+   the square root of an ability's size keeps long ones, which share a word or
+   two with everything, from filling the list; dividing by all of it finds
+   closer matches but only ever the same few tags. Measured on 767 pages saved
+   after the button was used: 80% of the tags that take judgement now appear in
+   the examples (71% on shared words alone, eight of them).
+   The index is kept per list of rows, and each row's words per row, so only
+   the first press on a new feed pays for reading 3,700 abilities. */
+const _bags = new WeakMap(), _indexes = new WeakMap();
+const bagOf = r => { let b = _bags.get(r); if (!b) _bags.set(r, b = AbilityMatch.read(r.ability, r.name).bag); return b; };
+function exampleIndex(rows) {
+  let ix = _indexes.get(rows);
+  if (ix) return ix;
+  const docs = [];
+  for (const r of rows) {
+    const o = officialPage(r);
+    if (o.ability && splitTags(o.tags).length) docs.push({ row: o, bag: bagOf(r) });
+  }
+  for (const r of OFFICIAL_ROWS) docs.push({ row: r, bag: bagOf(r) });
+  const found = new Map(); // word -> [[doc, weight in that doc], ...]
+  docs.forEach((d, i) => d.bag.forEach((w, k) => { const l = found.get(k); if (l) l.push([i, w]); else found.set(k, [[i, w]]); }));
+  const size = new Float64Array(docs.length);
+  found.forEach(l => { const rare = Math.log(1 + docs.length / (1 + l.length)); for (const [i, w] of l) size[i] += w * w * rare; });
+  _indexes.set(rows, ix = { docs, found, size });
+  return ix;
+}
 export function pickExamples(char, rows, k = EXAMPLES) {
-  const same = r => (char.slug && r.slug === char.slug) || (char.name && String(r.name || '').toLowerCase() === String(char.name).toLowerCase());
-  const tagged = rows.map(officialPage).filter(r => r.ability && splitTags(r.tags).length && !same(r))
-    .concat(OFFICIAL_ROWS.filter(r => !same(r)));
-  const df = new Map();
-  const sets = tagged.map(r => { const s = words(r.ability); s.forEach(w => df.set(w, (df.get(w) || 0) + 1)); return s; });
-  const mine = words(char.ability);
-  const ranked = tagged.map((r, i) => {
-    let score = 0;
-    mine.forEach(w => { if (sets[i].has(w)) score += Math.log(1 + tagged.length / df.get(w)); });
-    // A page an admin checked by hand is the surest example of all.
-    return [r.checked ? score * 1.5 : score, r];
-  }).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]);
+  const { docs, found, size } = exampleIndex(rows);
+  const name = String(char.name || '').toLowerCase(), team = String(char.team || '').toLowerCase();
+  const same = r => (char.slug && r.slug === char.slug) || (name && String(r.name || '').toLowerCase() === name);
+  const score = new Float64Array(docs.length);
+  AbilityMatch.read(char.ability, char.name).bag.forEach((w, key) => {
+    const l = found.get(key);
+    if (!l) return;
+    const rare = Math.log(1 + docs.length / (1 + l.length));
+    for (const [i, v] of l) score[i] += w * v * rare;
+  });
+  const ranked = [];
+  docs.forEach((d, i) => {
+    if (!score[i] || same(d.row)) return;
+    // size is the squared length, so its fourth root is the length's square root.
+    ranked.push([score[i] / Math.pow(size[i], 0.25) * (d.row.team === team ? 1.15 : 1) *
+      // A page an admin checked by hand is the surest example of all.
+      (d.row.checked ? 1.5 : 1), d.row]);
+  });
+  ranked.sort((a, b) => b[0] - a[0]);
   const off = ranked.filter(x => x[1].official).slice(0, Math.min(OFFICIAL_EXAMPLES, k));
   const rest = ranked.filter(x => !x[1].official).slice(0, k - off.length);
   return [...off, ...rest].sort((a, b) => b[0] - a[0]).map(x => x[1]);
@@ -351,7 +428,7 @@ export async function suggestTags(env, char, rows, model = AUTOTAG_MODEL, meter)
       }
       const text = typeof out === 'string' ? out
         : out && (out.response ?? (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
-      picked = parseTags(typeof text === 'string' ? text : JSON.stringify(text || ''));
+      picked = heldUp(char, parseTags(typeof text === 'string' ? text : JSON.stringify(text || '')));
     } catch (e) {
       if (!sure.length) throw e;
     }
@@ -361,8 +438,14 @@ export async function suggestTags(env, char, rows, model = AUTOTAG_MODEL, meter)
 
 /* The admins' answer key (the dashboard's "Check tags"): slug -> the tags a
    person confirmed. Those rows take the checked tags in place of their own,
-   which makes them the examples the model is shown first. */
+   which makes them the examples the model is shown first. The same rows and
+   checks give the same list back, so the example index made for it is reused. */
+const _applied = new WeakMap();
 export function applyChecks(rows, checks) {
   if (!checks || !checks.size) return rows;
-  return rows.map(r => checks.has(r.slug) ? { ...r, tags: checks.get(r.slug).join(', '), checked: true } : r);
+  const had = _applied.get(rows);
+  if (had && had.checks === checks) return had.out;
+  const out = rows.map(r => checks.has(r.slug) ? { ...r, tags: checks.get(r.slug).join(', '), checked: true } : r);
+  _applied.set(rows, { checks, out });
+  return out;
 }
