@@ -1492,8 +1492,9 @@
     // restored exactly like curRoot, so nothing leaks between renders.
     curHost = d;
     setReminderTokens(d);
+    setLinkHost(d);
     try { return characterBody(d, artSrc, root, opts); }
-    finally { curRoot = prevRoot; curHost = prevHost; setReminderTokens(null); }
+    finally { curRoot = prevRoot; curHost = prevHost; setReminderTokens(null); setLinkHost(null); }
   }
 
   /* This character's own reminder tokens, handed to the text engine for the
@@ -1513,6 +1514,13 @@
       Array.isArray(d.remindersGlobal) ? d.remindersGlobal : []
     );
     W.setReminderTokens(list);
+  }
+
+  /* And the page itself, so a [[Name]] two characters share means the one from
+     this page's own set (render-wiki.js linkMap). */
+  function setLinkHost(d) {
+    var W = engine();
+    if (W && W.setLinkHost) W.setLinkHost(d);
   }
 
   /* The Alternate Almanac (`almanacAlt`), the way the official wiki

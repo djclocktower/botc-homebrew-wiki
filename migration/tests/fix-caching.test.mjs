@@ -170,7 +170,7 @@ test('an SSR page rendered without its registries is served but not cached, and 
   f.insert('characters', 'sidekick', { name: 'Sidekick', ability: 'x' });
   // The /c/ route's own row read still works; the narrow read behind the
   // [[Name]] link map does not.
-  failOn(f, /SELECT slug, url_slug, name FROM characters WHERE status='published'/);
+  failOn(f, /SELECT slug, url_slug, name, creator FROM characters WHERE status='published'/);
   const bad = await f.request('/c/test-set/hero');
   assert.equal(bad.status, 200);
   assert.equal(bad.headers.get('X-Botc-Degraded'), null, 'the internal marker never leaves the Worker');
