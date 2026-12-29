@@ -319,17 +319,7 @@
     var chars = fetch('characters.json?fields=card')
       .then(function (r) { return r.json(); })
       .then(function (list) {
-        var map = {};
-        // The engine's own key (render-wiki.js), so both sides agree.
-        var keys = window.WikiRender.linkKeys;
-        // render-wiki builds `c/{value}`, so the value is the character's
-        // ADDRESS (page, minus its own c/ prefix) rather than its identity.
-        var addr = function (c) {
-          return c.page ? String(c.page).replace(/^\//, '').replace(/^c\//, '').replace(/\.html$/, '') : c.slug;
-        };
-        (list || []).forEach(function (c) {
-          keys(c.slug, c.name).forEach(function (k) { map[k] = addr(c); });
-        });
+        var map = window.WikiRender.linkMap(list);
         window.WikiRender.setCharLinks(map);
         return map;
       })

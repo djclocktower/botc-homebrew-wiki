@@ -90,7 +90,9 @@
      The Worker fills it per render from D1; the editors fill it from
      characters.json. Unknown names fall back to a reminder-token pill. */
   var charLinks = {};
-  function setCharLinks(map) { charLinks = map || {}; }
+  /* `host` is the page being rendered (see setLinkHost). Always set with the
+     map, so one page's host can never answer for the next. */
+  function setCharLinks(map, host) { charLinks = map || {}; setLinkHost(host); }
   /* The one key every [[Name]] registry is built and searched with — the
      producers (the Worker's char-link map, the editors) key their maps with
      WikiRender.linkKey so both sides cannot drift. Accents fold away and any
@@ -111,6 +113,74 @@
   function linkKeys(slug, name) {
     var n = normName(name);
     return [normName(slug), n, n && isCaps(String(name)) ? '=' + n : ''].filter(Boolean);
+  }
+  /* The whole setCharLinks() map, from {slug, name, creator, page} rows, where
+     `page` is the address with or without its c/. The Worker and the editors
+     both build theirs here, or a preview links somewhere its page does not.
+
+     A name can belong to several pages (there are two Hierophants), so a
+     shared one is also filed as "name@set" and "name@creator", which a page
+     looks up first (setLinkHost). The bare name goes to the page whose
+     identity it is, then to the shortest identity, whatever order the rows
+     come in. An identity that is somebody else's NAME gives way to it. */
+  function linkMap(rows) {
+    var map = Object.create(null), groups = Object.create(null), list = [];
+    (rows || []).forEach(function (r) {
+      if (!r || !r.slug) return;
+      var addr = r.page
+        ? String(r.page).replace(/^\//, '').replace(/^c\//, '').replace(/\.html$/, '')
+        : String(r.slug);
+      var p = { slug: String(r.slug), keys: linkKeys(r.slug, r.name), name: normName(r.name),
+                addr: addr, creator: r.creator };
+      list.push(p);
+      if (p.name) (groups[p.name] = groups[p.name] || []).push(p);
+    });
+    function put(k, addr) { if (!own(map, k)) map[k] = addr; }
+    Object.keys(groups).forEach(function (n) {
+      var g = groups[n];
+      if (g.length > 1) {
+        g.sort(function (a, b) {
+          return (normName(b.slug) === n) - (normName(a.slug) === n) ||
+            a.slug.length - b.slug.length || (a.slug < b.slug ? -1 : 1);
+        });
+        g.forEach(function (p) {
+          var seg = p.addr.split('/');
+          if (seg.length > 1) put(n + '@' + normName(seg[0]), p.addr);
+        });
+        g.forEach(function (p) {
+          creditKeys(p.creator).forEach(function (c) { put(n + '@' + c, p.addr); });
+        });
+      }
+      map[n] = g[0].addr;
+    });
+    list.sort(function (a, b) { return a.slug < b.slug ? -1 : 1; });
+    list.forEach(function (p) { p.keys.forEach(function (k) { put(k, p.addr); }); });
+    return map;
+  }
+  function creditKeys(credit) {
+    return String(credit || '').split(',').map(normName).filter(Boolean);
+  }
+  /* The page whose text is being rendered: a character, or any object with the
+     same page / appearsIn / creator fields. [[Hierophant]] on one of Luis's
+     pages means the Hierophant of that set, then the one by that creator. */
+  var linkHosts = [];
+  function setLinkHost(d) {
+    linkHosts = [];
+    if (!d) return;
+    var seg = String(d.page || '').replace(/^\//, '').split('/');
+    var sets = seg.length > 2 ? [seg[1]] : [];
+    sets = sets.concat(d.appearsIn || []);
+    (Array.isArray(d.appearsInFrom) ? d.appearsInFrom : []).forEach(function (a) {
+      if (a) sets.push(a.id, a.name);
+    });
+    linkHosts = sets.map(normName).filter(Boolean).concat(creditKeys(d.creator));
+  }
+  function linkAddr(key) {
+    for (var i = 0; i < linkHosts.length; i++) {
+      var k = key + '@' + linkHosts[i];
+      if (own(charLinks, k)) return charLinks[k];
+    }
+    return own(charLinks, key) ? charLinks[key] : '';
   }
   /* The registries are plain maps keyed by what writers type, and a page can
      genuinely be called Constructor: a bare `map[key]` would answer with
@@ -537,7 +607,7 @@
         return wrap('<a class="wiki-charlink wiki-charlink-off" href="' +
           esc(officialWikiHref(official)) + '" target="_blank" rel="noopener noreferrer">', shown, '</a>');
       }
-      var slug = own(charLinks, key) ? charLinks[key] : '';
+      var slug = linkAddr(key);
       if (!slug || typeof slug !== 'string') return wrap('<span class="tok">', shown, '</span>');
       return wrap('<a class="wiki-charlink" href="' + esc(root + 'c/' + slug) + '">', shown, '</a>');
     });
@@ -1067,7 +1137,8 @@
 
   var API = {
     setCharLinks: setCharLinks, setOfficialNames: setOfficialNames,
-    setReminderTokens: setReminderTokens, linkKey: normName, linkKeys: linkKeys,
+    setReminderTokens: setReminderTokens, setLinkHost: setLinkHost,
+    linkKey: normName, linkMap: linkMap,
     esc: esc, kebab: kebab, safeHref: safeHref, safeImg: safeImg,
     inlineFormat: inlineFormat, plainText: plainText,
     renderBody: renderBody, tocHTML: tocHTML, tableHTML: tableHTML,

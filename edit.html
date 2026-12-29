@@ -609,19 +609,7 @@
         // character's ADDRESS with its own c/ prefix taken off, not its
         // identity.
         if (window.WikiRender) {
-          var links = Object.create(null);
-          // The engine's own key (render-wiki.js), so both sides agree.
-          var linkKeys = window.WikiRender.linkKeys;
-          (list || []).forEach(function (c) {
-            if (!c || !c.slug) return;
-            var addr = c.page
-              ? String(c.page).replace(/^\//, '').replace(/^c\//, '').replace(/\.html$/, '')
-              : c.slug;
-            linkKeys(c.slug, c.name).forEach(function (k) {
-              if (!links[k]) links[k] = addr;
-            });
-          });
-          window.WikiRender.setCharLinks(links);
+          window.WikiRender.setCharLinks(window.WikiRender.linkMap(list));
         }
         // Who already declares a jinx with the character being edited. A jinx
         // is stored on one side only, so without this you can write a second,

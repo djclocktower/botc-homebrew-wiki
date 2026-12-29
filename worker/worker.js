@@ -4235,9 +4235,8 @@ function articleCreditStands(r, account, admins) {
 // Reached through cachedCharLinkMap(), which stores the answer at the edge;
 // null when the read failed, so a failure is never stored as "no links".
 async function loadCharLinks(env) {
-  const map = {};
   const run = () => env.DB.prepare(
-    "SELECT slug, url_slug, name FROM characters WHERE status='published'"
+    "SELECT slug, url_slug, name, creator FROM characters WHERE status='published'"
   ).all();
   try {
     let res;
@@ -4247,13 +4246,9 @@ async function loadCharLinks(env) {
       await ensureUrlSlugColumn(env);
       res = await run();
     }
-    // The engine's own keys, so [[Médium]] and a Han name find their page.
-    for (const r of res.results || []) {
-      const addr = charAddress(r);
-      for (const k of WikiRender.linkKeys(r.slug, r.name)) map[k] = addr;
-    }
+    return WikiRender.linkMap((res.results || []).map(r => (
+      { slug: r.slug, name: r.name, creator: r.creator, page: 'c/' + charAddress(r) })));
   } catch { return null; /* links just fall back to token pills */ }
-  return map;
 }
 
 // Custom side boxes — the {title, content} widget shared by character,
@@ -10216,23 +10211,16 @@ async function cachedCharLinkMap(env, ctx) {
   if (_charLinkCache && _charLinkCache.version === version) return _charLinkCache.map;
   try {
     const map = await shareRead(_charLinkPending, version, async () => {
-      // `k`: move it when WikiRender.linkKeys changes what a character is
+      // `k`: move it when WikiRender.linkMap changes what a character is
       // keyed under, so an entry stored before is not read back.
-      const key = `https://feed.internal/char-links.json?v=${version}&f=${FEED_FORMAT_V}&k=3`;
+      const key = `https://feed.internal/char-links.json?v=${version}&f=${FEED_FORMAT_V}&k=4`;
       const hit = await edgeCacheGet(key);
       if (hit !== null) {
         try { return JSON.parse(hit); } catch { /* rebuild below */ }
       }
       let map = null;
       if (_cardCharsCache && _cardCharsCache.version === version) {
-        map = {};
-        for (const r of _cardCharsCache.rows) {
-          if (!r || !r.slug) continue;
-          // The ADDRESS: render-wiki turns this into `c/{value}`.
-          const addr = (typeof r.page === 'string' && r.page.indexOf('c/') === 0)
-            ? r.page.slice(2) : String(r.slug);
-          for (const k of WikiRender.linkKeys(r.slug, r.name)) map[k] = addr;
-        }
+        map = WikiRender.linkMap(_cardCharsCache.rows);
       } else {
         map = await loadCharLinks(env);
       }
@@ -10806,7 +10794,7 @@ async function renderContentPage(env, ctx, request, url, type, slug, loadRow) {
   const pagesHTML = WikiRender.renderPageLinks(wikiPages, { linkRoot: '../' });
   // The two registries [[Name]] resolves through, set together and with no
   // suspension before the render (see setWikiTextRegistries).
-  WikiRender.setCharLinks(links || {});
+  WikiRender.setCharLinks(links || {}, { appearsIn: [d.id, d.slug, name], creator: d.author });
   WikiRender.setOfficialNames(officialNames);
   // render.js's copy too: a jinx naming an official character is recognised
   // as one by the page's JSON box, and an official id is the one id an export
@@ -12045,7 +12033,8 @@ const app = {
         // Both registries set with no suspension before the render. A registry
         // that failed to load keeps the page out of the shared cache.
         const registriesOk = !!pageLinks && Object.keys(pageOfficial).length > 0;
-        WikiRender.setCharLinks(pageLinks || {});
+        // A name two pages share means the one from this page's own set.
+        WikiRender.setCharLinks(pageLinks || {}, { appearsIn: parent ? [parent.key, parent.name] : [], creator: row.author || d.author });
         WikiRender.setOfficialNames(pageOfficial);
         const page = {
           ...d, slug: row.slug, title: row.title,

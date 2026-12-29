@@ -91,7 +91,7 @@ test('a page without [[links]] never builds the link map; a cache hit carries no
   const res = await f.request('/s/plain');
   assert.equal(res.status, 200);
   await Promise.all(f.background);
-  assert.equal(f.calls.filter(c => /SELECT slug, url_slug, name FROM characters/.test(c.sql)).length, 0);
+  assert.equal(f.calls.filter(c => /SELECT slug, url_slug, name, creator FROM characters/.test(c.sql)).length, 0);
   assert.ok(![...f.cache.keys()].some(k => k.includes('char-links')));
   // The stored SSR copy has no Server-Timing; the hit gets its own.
   const stored = [...f.cache.entries()].find(([k]) => k.startsWith('https://ssr.internal/s/plain'));

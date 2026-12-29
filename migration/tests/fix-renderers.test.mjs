@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { fixture } from './worker-fixture.mjs';
 
 /* The shared renderers (render-wiki.js, render.js, render-page.js,
@@ -84,10 +85,8 @@ test('table cells keep the pipes inside marks', () => {
 });
 
 test('[[NAME]] in capitals links only to a character named in capitals', () => {
-  const links = {};
-  for (const [slug, name] of [['meiko', 'MEIKO'], ['undead', 'Undead'], ['shout', 'Shout']]) {
-    for (const k of WikiRender.linkKeys(slug, name)) links[k] = 'set/' + slug;
-  }
+  const links = WikiRender.linkMap([['meiko', 'MEIKO'], ['undead', 'Undead'], ['shout', 'Shout']]
+    .map(([slug, name]) => ({ slug, name, page: 'c/set/' + slug })));
   WikiRender.setOfficialNames({});
   WikiRender.setCharLinks(links);
   const f = s => WikiRender.inlineFormat(s, { marks: 'links' });
@@ -101,6 +100,52 @@ test('[[NAME]] in capitals links only to a character named in capitals', () => {
   assert.equal(f('[[MEIKO]]'), '<span class="tok">MEIKO</span>');
   WikiRender.setReminderTokens(null);
   WikiRender.setCharLinks({});
+});
+
+test('a [[Name]] two pages share goes to the one from the same set', () => {
+  const rows = [
+    { slug: 'hierophant', name: 'Hierophant', creator: 'Luis S', page: 'c/homebrews-by-luis/hierophant' },
+    { slug: 'hierophant-spear-parts', name: 'Hierophant', creator: 'Spear_', page: 'c/spear-parts/hierophant' },
+    { slug: 'imp-two', name: 'Imp', creator: 'Spear_', page: 'c/spear-parts/imp' }
+  ];
+  const href = (host, text = '[[Hierophant]]') => {
+    const html = Render.renderCharacter({ name: 'X', team: 'minion', ability: 'a', examples: [text], ...host }, '', '');
+    return (html.match(/wiki-charlink[^>]*href="([^"]+)"/) || [])[1];
+  };
+  WikiRender.setOfficialNames({ imp: 'Imp' });
+  for (const list of [rows, [...rows].reverse()]) {
+    WikiRender.setCharLinks(WikiRender.linkMap(list));
+    assert.equal(href({ page: 'c/homebrews-by-luis/dreadnaught' }), 'c/homebrews-by-luis/hierophant');
+    assert.equal(href({ page: 'c/spear-parts/robot' }), 'c/spear-parts/hierophant');
+    // An unsaved page has no address yet, only what is typed.
+    assert.equal(href({ appearsIn: 'Spear Parts' }), 'c/spear-parts/hierophant');
+    assert.equal(href({ page: 'c/other/thing', creator: 'Somebody, Spear_' }), 'c/spear-parts/hierophant');
+    // Nobody's set or creator: the page whose identity is the name.
+    assert.equal(href({ page: 'c/other/thing' }), 'c/homebrews-by-luis/hierophant');
+    assert.match(href({ page: 'c/spear-parts/robot' }, '[[Imp]]'), /wiki\.bloodontheclocktower/);
+    // The last page rendered leaves nothing behind.
+    assert.match(WikiRender.inlineFormat('[[Hierophant]]'), /homebrews-by-luis/);
+  }
+  WikiRender.setCharLinks({});
+  WikiRender.setOfficialNames({});
+});
+
+test('+ Character links the page that was picked', () => {
+  const window = { WikiRender };
+  new Function('window', readFileSync(new URL('../../assets/jinx-picker.js', import.meta.url), 'utf8'))(window);
+  const items = [
+    { official: true, id: 'imp', name: 'Imp' },
+    { slug: 'hierophant', name: 'Hierophant' },
+    { slug: 'hierophant-spear-parts', name: 'Hierophant' },
+    { slug: 'imp-two', name: 'Imp' }, { slug: 'robot', name: 'Robot' }
+  ];
+  const f = c => window.charMark(c, items);
+  assert.equal(f(items[0]), '[[Imp]]');
+  assert.equal(f(items[2]), '[Hierophant](/c/hierophant-spear-parts)');
+  assert.equal(f(items[3]), '[Imp](/c/imp-two)');
+  assert.equal(f(items[4]), '[[Robot]]');
+  const html = WikiRender.inlineFormat('{{blue|' + f(items[1]) + '}}', { marks: 'links' });
+  assert.equal(html, '<span class="wiki-blue"><a href="/c/hierophant">Hierophant</a></span>');
 });
 
 test('[[Name]] registries: prototype names, escaped text, accents and other scripts', () => {
@@ -386,4 +431,20 @@ test('export ids fit the official schema, stay put, and follow the owner\'s sett
       assert.deepEqual(moved.slice(1).map(c => c.id || c).reverse(), ids, 'moving a character changes no id');
     }
   } finally { PageRender.setNightMeta(null); }
+});
+
+test('the Worker links a shared [[Name]] inside the page\'s own set', async t => {
+  const f = await fixture(); t.after(() => f.finish());
+  const text = 'Kills the {{blue|[[Hierophant]]}}.';
+  for (const [slug, name, addr] of [['hierophant', 'Hierophant', 'luis/hierophant'],
+    ['hierophant-spear', 'Hierophant', 'spear/hierophant'],
+    ['robot', 'Robot', 'spear/robot'], ['dread', 'Dread', 'luis/dread']]) {
+    f.insert('characters', slug, { name, ability: 'x', lede: text });
+    f.db.prepare('UPDATE characters SET url_slug=? WHERE slug=?').run(addr, slug);
+  }
+  f.insert('collections', 'spear', { slug: 'spear', id: 'spear', displayName: 'Spear', customBoxes: [{ title: 'Note', content: text }] });
+  for (const [path, want] of [['/c/luis/dread', 'luis'], ['/c/spear/robot', 'spear'], ['/collection/spear', 'spear']]) {
+    const html = await (await f.request(path)).text();
+    assert.match(html, new RegExp('wiki-blue"><a class="wiki-charlink" href="[./]*c/' + want + '/hierophant"'), path);
+  }
 });

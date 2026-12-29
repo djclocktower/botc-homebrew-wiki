@@ -229,6 +229,20 @@
     field.removeAttribute('data-jxsetting');
   }
 
+  /* What to write for a picked character. [[Name]] where that can only mean
+     this one; a link to its identity (which never changes) where another
+     page, or an official character, answers to the same name. */
+  function charMark(c, items) {
+    var key = window.WikiRender && window.WikiRender.linkKey;
+    if (c.official || !key) return '[[' + c.name + ']]';
+    var k = key(c.name);
+    var shared = (items || []).some(function (o) {
+      return (o.official || o.slug !== c.slug) && key(o.name) === k;
+    });
+    if (!shared) return '[[' + c.name + ']]';
+    return '[' + c.name.replace(/[\[\]]/g, '') + '](/c/' + encodeURIComponent(c.slug) + ')';
+  }
+
   /* "+ Character" under the editors' Formatting help: pick a character and
      its name goes into `target` at the cursor, already marked up the way
      the almanac writes it — {{blue|[[Name]]}} for good, {{red|[[Name]]}} for
@@ -237,10 +251,14 @@
   function mountCharInsert(field, target) {
     if (!field || !target) return;
     mountJinxPicker(field);
+    var items = [];
+    load().then(function (d) { items = d; });
     field.addEventListener('change', function () {
       if (!field.dataset.slug && !field.dataset.id) return;
       var team = field.dataset.team || '';
-      var text = '{{' + (MARK[team] || TEAM_LABEL[team] && team || 'other') + '|[[' + field.value + ']]}}';
+      var text = '{{' + (MARK[team] || TEAM_LABEL[team] && team || 'other') + '|' + charMark({
+        official: !field.dataset.slug, slug: field.dataset.slug, name: field.value
+      }, items) + '}}';
       // Cleared first: focusing the box blurs this field, which fires its
       // own change event, and that one must find nothing to insert.
       setJinxField(field, '');
@@ -258,6 +276,7 @@
 
   if (typeof window !== 'undefined') {
     window.mountCharInsert = mountCharInsert;
+    window.charMark = charMark;
     window.mountJinxPicker = mountJinxPicker;
     window.setJinxField = setJinxField;
     window.loadJinxRoster = load;

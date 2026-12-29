@@ -2462,8 +2462,14 @@ through `inlineLinks()` in render.js. A small set and no others:
   "undead". `[[Undead]]` still means the character.
   **The exception is a character whose own name is in capitals** (MEIKO, DNF):
   `[[MEIKO]]` links to it, unless this page has a token of that name. Every
-  char-link map is filled through `WikiRender.linkKeys(slug, name)`, which adds
-  the `=meiko` key that says so.
+  char-link map is built by `WikiRender.linkMap(rows)`, which adds the `=meiko`
+  key that says so.
+  **A name two pages share is settled by the set, then the creator**, of the
+  page being rendered (`setLinkHost()`: a character's own fields, a script or
+  collection itself, a wiki page's parent), then by whose identity it is.
+  `linkMap()` files a shared name as `name@set` and `name@creator` too. The
+  editors' "+ Character" box writes `[Name](/c/{identity})` for a shared name
+  (`charMark()` in jinx-picker.js), so it links the one that was picked.
 
   **The reminder-token step is why "Place the `[[Drunk]]` reminder token on
   them" is a token and not a link.** Official-first is right for a name a
