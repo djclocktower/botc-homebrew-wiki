@@ -42,7 +42,7 @@ const RULINGS = {
   'Confirmation': 'Can confirm itself or others.',
   'Consult': 'The player has to visit or talk with the Storyteller to use the ability.',
   'Day Deaths': 'Causes a player to die during the day by something other than an execution.',
-  'Death': 'Mentions death at all: kills players, or cares about players dying or being dead.',
+  'Death': 'Mentions death at all: kills players, or cares about players dying or being dead. Working “even if dead” is Even If Dead, not Death on its own.',
   'Death Modification': 'Bends how death works: deaths that are delayed, moved to another player, ignored, or registered differently.',
   'Demonsbane': 'Its team benefits when this player is killed at night or by the Demon. Never a downside.',
   'Drunkenness': 'Causes drunkenness, or interacts with drunk players.',
@@ -109,6 +109,11 @@ const OFFICIAL_ROWS = OFFICIAL_TAGGED.map(r => ({ ...r, official: true }));
    (Joke) is judgement only. [tag, level, test, teams?]; test is a RegExp or
    (ability, char) => bool; teams limits a cue to those teams. */
 const SURE = 'sure', HINT = 'hint', EVIL = ['demon', 'minion'];
+// "Even if you're dead" is about the ability lasting, not about a death.
+const LASTS = /\beven (if|when|while|though) (you'?re |you are |you'?ve |you have |you |they )?((drunk|poisoned)(,| or| and|\/) ?)*(dead|die|died)\b/gi;
+// A phone types a curly apostrophe; the phrases below are written with a straight one.
+const straight = s => String(s || '').replace(/[\u2018\u2019\u02bc]/g, "'");
+const offLasts = t => String(t).replace(LASTS, ' ');
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const CUES = [
   ['Ability Gain', SURE, /\b(re)?gains?\b[^.]{0,40}\babilit/i],
@@ -116,6 +121,7 @@ export const CUES = [
   ['Alignment Change', SURE, /\b(becomes?|turns?|is now|are now|switch(es)? to|changes? to) (an? )?(good|evil)\b|\bbecomes? the alignment\b|\b(chang|swap|switch|flip)\w*[^.]{0,20}\balignments?\b|\balignments?[^.]{0,15}\b(chang|swap|flip|switch)/i],
   ['Alignment Change', HINT, /\b(becomes?|is|are) (an?|the) evil (?!player)\w/i],
   ['Binary Info', SURE, /\blearns? (their|its|his|her|that player'?s|a player'?s|the player'?s) alignments?\b/i],
+  ['Binary Info', SURE, /\blearns? (if|whether)\b/i],
   ['Binary Info', HINT, /\b(learns?|told|nods?|shakes?)\b[^.]{0,25}\b(if|whether)\b|\byes or no\b|\byes\/no\b|\btrue or false\b/i],
   ['Character Change', SURE, /\bswap\w*[^.]{0,20}\bcharacters?\b|\bchange\w* (their|your|a player'?s?|that player'?s?) character\b/i],
   // "You become the Imp", not "you become the alignment of a neighbour".
@@ -127,23 +133,23 @@ export const CUES = [
   ['Confirmation', HINT, /\bconfirm|\bprov(e|es|en)\b|\b(knows?|learns?) (that )?you are (the|good|not)\b|\ball (players )?know (who )?you\b|\beveryone knows\b|\bpublicly\b[^.]{0,40}\b(is|are) (good|evil)\b/i],
   ['Consult', SURE, /\b(visit|ask|tell|inform|consult|speak (to|with)|talk (to|with)) the storyteller\b|\bprivately (ask|visit|tell|speak|talk)/i],
   ['Day Deaths', SURE, /(?<!(can'?t|cannot|not|never|won'?t|don'?t) )\b(dies?|die) (immediately|at dusk)\b|\bimmediately (dies?|die)\b/i],
-  ['Day Deaths', HINT, /\b(during the day|by day|today|at dusk|immediately)\b[^.]{0,40}\b(dies?|die|killed)\b|\b(dies?|die|killed)\b[^.]{0,30}\b(during the day|today|immediately|at dusk|at any time)\b|\bmay choose to die\b/i],
-  ['Death', SURE, /\bdies?\b|\bdied\b|\bdying\b|\bdead\b|\bdeaths?\b|\bkill/i],
+  ['Day Deaths', HINT, /\b(during the day|by day|at dusk|immediately)\b[^.]{0,40}\b(dies?|die|killed)\b|\b(dies?|die|killed)\b[^.]{0,30}\b(during the day|immediately|at dusk|at any time)\b|\bmay choose to die\b/i],
+  ['Death', SURE, t => /\bdies?\b|\bdied\b|\bdying\b|\bdead\b|\bdeaths?\b|\bkill/i.test(offLasts(t))],
   ['Death Modification', SURE, /\bregisters? as (alive|dead)\b/i],
-  ['Death Modification', HINT, /\b(do(es)? ?n[o']t|can ?no?t|can't|cannot|won'?t|never|might not) die\b|\b(dies?|die) instead\b|\binstead\b[^.]{0,20}\b(dies?|die)\b|\bsurviv|\bregisters? as (alive|dead)\b|\b(you|they) live\b|\btargeted instead\b|\bwould (die|be killed)\b/i],
+  ['Death Modification', HINT, /\b(do(es)? ?n[o']t|can ?no?t|can't|cannot|won'?t|never|might not) die\b|\b(dies?|die) instead\b|\binstead\b[^.]{0,20}\b(dies?|die)\b|\bsurviv|\bregisters? as (alive|dead)\b|\b(you|they) live\b|\btargeted instead\b|\bdeaths are\b|\bonly die\b|\bwould (die|be killed)\b/i],
   // The owner's ruling: being killed by the Demon or at night.
   ['Demonsbane', SURE, /\b(if|when) (the|a) demon (kills|attacks|chooses) you\b|(?<!even )\b(if|when|once) you (would |might )?(die|are killed|get killed) (at night|in the night|by night|during the night)\b|\byou (would |might )?(die|are killed|were killed|died|get killed) (at night|in the night|by night|during the night)\b(?<!even if you (die|are killed|get killed) \w+ night)/i],
   ['Demonsbane', HINT, /\bif (the|a) demon (kills|attacks|chooses|targets) you|\bif you (die|are killed) (at night|by the demon|tonight)|\bkilled by (the|a) demon\b/i],
   ['Drunkenness', SURE, /\bdrunk/i],
   ['Duplication', SURE, /\[[^\]]*\+0 to \+\d+ (?!(outsiders?|minions?|townsfolk|demons?|travell?ers?|evil|good|players?|fabled|lorics?)\b)\w|\bsame character\b/i],
   // Copies of itself: "[+0 to +2 Legionary]" on the Legionary, "other Hydras".
-  ['Duplication', HINT, (t, c) => (String(c.name || '').length > 2 &&
-    new RegExp('\\[[^\\]]*[+±][^\\]]*\\b' + reEsc(c.name) + '|\\b(other|another|all|every) ' + reEsc(c.name) + 's?\\b', 'i').test(t)) ||
-    /\bcop(y|ies) of (you|yourself|itself|this character)\b|\bmore than one of you\b/i.test(t)],
+  ['Duplication', SURE, (t, c) => String(c.name || '').length > 2 &&
+    new RegExp('\\[[^\\]]*[+±][^\\]]*(?<![-\u2212\u2013] ?\\d* ?)\\b' + reEsc(straight(c.name)) + '|\\b(other|another|all|every) ' + reEsc(straight(c.name)) + 's?\\b', 'i').test(t)],
+  ['Duplication', HINT, /\bcop(y|ies) of (you|yourself|itself|this character)\b|\bmore than one of you\b/i],
   ['Even If Dead', SURE, /\beven (if|when|while|though) (you'?re |you are |you'?ve |you have |you |they )?(dead|die|died)\b|\b(while|if|once|when) (you are |you'?re )?dead\b/i],
   ['Execution', SURE, /\bexecut/i],
   ['Execution Failure', SURE, /\bexecutions? fails?\b/i],
-  ['Execution Failure', HINT, /\bexecutions? (fails?|is cancelled)|\b(nobody|no one) is executed|\bno execution|\b(can'?t|cannot|can not) be executed/i],
+  ['Execution Failure', HINT, /\bexecutions? (fails?|is cancelled)|\b(nobody|no one) (is|can be) executed|\b(can'?t|cannot|can not) be executed/i],
   ['Execution Survival', SURE, /\b(do(es)? ?n[o']t|would(n'?t| not)|cannot|can'?t|won'?t|might not) die\b[^.]{0,40}\bexecut|\bexecut\w*[^.]{0,40}\b(do(es)? ?n[o']t|not|n't|might not) die\b|\bsurviv\w*[^.]{0,20}execution/i],
   ['Execution Survival', HINT, /\b(do(es)? ?n[o']t|would(n'?t| not)|cannot|can'?t|won'?t|might not) die\b[^.]{0,40}\bexecut|\bexecut\w*[^.]{0,40}\b(do(es)? ?n[o']t|not|n't|might not) die\b|\bsurviv\w*[^.]{0,20}execution|\bexecut\w*[^.]{0,30}\b(you|they) live\b|\b(can'?t|can\s?not) die\b(?! (at night|tonight|by the demon|from the demon))/i],
   ['Extra Evil', SURE, /\[[^\]]*[+]\s*\d+\s*(evil )?(minion|demon)s?\b/i],
@@ -173,28 +179,28 @@ export const CUES = [
   ['Neighbor', HINT, /\bnext to\b|\bsat beside\b|\badjacent\b|\b(anti-?|counter-?)?clockwise\b|\bto your (left|right)\b|\bseated\b/i],
   ['Nominations', SURE, /\bnominat/i],
   ['Nonconformist', SURE, /\bunlisted\b|\b(break|breaks|breaking|broke) the rules?\b|\b(new|extra) rules?\b/i],
-  ['Nonconformist', HINT, /\bthe rules?\b|\banything goes\b|\bnot on the sheet\b|\bno demon\b|\bmore than one demon|\bgame (continues|does not end|doesn'?t end)\b|\bstoryteller (dies|is executed|can be executed|may break)\b|\bnot a player\b|\brerack\b|\bopen (your|their) eyes\b|\boff-script\b/i],
+  ['Nonconformist', HINT, /\bthe rules?\b|\banything goes\b|\bnot on the sheet\b|\bno demon\b|\bmore than one demon|\bgame (continues|does not end|doesn'?t end)\b|\bstoryteller (dies|is executed|can be executed|may break)\b|\bnot a player\b|\brerack\b|\bwhoever (wins|loses),? (wins|loses)\b|\b(non-?|not |un)listed\b|\[[^\]]*\b(no evil|hidden|blank|tokens?|not in the bag|arbitrary|duplicates?|the demon is good|always in play)\b|\bopen (your|their) eyes\b|\boff-script\b/i],
   ['On Death', SURE, /\b(learns?|learned|that) you died\b|\bif you died (today|tonight|yesterday)\b|(?<!even )\b(if|when|after|once) you die\b|(?<!even )\b(if|when) you are (executed|killed)\b|\bupon (your )?death\b|\b(if|when) (the|a) demon kills you\b/i],
-  ['On Death', HINT, /\b(if|when|after|once|each time) (a|an|the|any|your|another|that|their|every) [^.]{0,30}\b(dies|die|died|is executed|is killed)\b/i],
+  ['On Death', HINT, /\b(if|when|after|once|each time) (a|an|the|any|your|another|that|their|every) [^.]{0,30}\b(?<!about to )(dies|die|died|is killed)\b/i],
   // Its own once: not "(once per day)", "at least once per game", or the words
   // quoted as another ability's ("abilities that start with "Once per game"").
   ['Once Per Game', SURE, /(?<!at least )\bonce,? per game\b(?!["\u201d])|\bonly once\b(?! (per|each|a|every) (day|night))|\bonce during the game\b|\(once\b(?! (each )?(per|each|a|every) (day|night))/i],
   ['Outsider Modification', SURE, /\[[^\]]*\d[^\]]*\boutsiders?\b|\[[^\]]*\b(no|extra|fewer|more|all) outsiders?\b/i],
   // Nothing to choose, wake for, guess, visit or learn: always on.
-  ['Passive', SURE, t => !/\b(choos\w*|chosen|pick\w*|guess\w*|may|visit\w*|ask|nominat\w*|public\w*|claim\w*|wakes?|each (night|day)|once|learn\w*|start knowing)\b/i.test(t)],
+  ['Passive', SURE, t => !/\b(choos\w*|chosen|pick\w*|guess\w*|may|visit\w*|ask|nominat\w*|public\w*|claim\w*|declar\w*|of your choice|wakes?|each (night|day)|once|learn\w*|start knowing)\b/i.test(t)],
   // Someone else privately learns of it. "All players learn" is Loud instead.
   ['Ping', SURE, /\b(a|the|that|each|any|\d+|one|two) (good|evil) players? (also )?(learns?|knows?|is told|are told)\b|\b(the |all |each |any |\d+ )?(minions?|demons?|evil players|good players|evil team|townsfolk|outsiders) (also |each )?(learns?|knows?|is told|are told)\b/i],
   ['Ping', HINT, /(?<!public\w* [^.]{0,30})\b(they|a (good |evil )?player|that player|the demon|minions?|evil players?|good players?|townsfolk|outsiders?) (also |each )?(learns?|knows?|is told|are told|start knowing)\b|\bknow each other\b|\bknows? you are\b/i],
   ['Poison', SURE, /\bpoison/i],
   ['Protection', SURE, /\bprotect/i],
-  ['Protection', HINT, /\bprotect|\bsafe from (death|dying|the demon)|\b(can ?no?t|can't|won'?t|do(es)? ?n[o']t) die\b/i],
+  ['Protection', HINT, /\bprotect|\b(is|are|you'?re) safe\b|\bsafe from\b|\b(can ?no?t|can't|won'?t|do(es)? ?n[o']t) die\b/i],
   ['Public', SURE, /\bpublic(ly)?\b|\bin front of everyone\b|\bout loud\b|\baloud\b/i],
   ['Quiet', HINT, /\bsecret|\bcovert|\bno one (else )?(learns|knows)|\bnobody (learns|knows)|\bunaware|\bwithout (anyone|them|the player) (knowing|learning)|\bpoison|\bdrunk/i, EVIL],
   // "raised" only as a body is raised, never a hand.
   ['Resurrection', SURE, /\bresurrect|\b(rise|rises|risen|rising)\b|\breborn\b|\bregurgitat|\b(is|are|be|was|were|gets?|get) raised\b(?! (their|a|the|your) hand)|\braised from\b|\bback to life|\breviv(e|es|ed)\b|\b(becomes?|is|are) alive again\b|\bno longer dead\b|\breturns? to life/i],
   // The owner's ruling: the word itself is the tag.
   ['Reverse', SURE, /\brevers/i],
-  ['Reverse', HINT, /\bopposite\b|\binvert|\bundo(es|ne)?\b/i],
+  ['Reverse', HINT, /\binvert|\bundo(es|ne)?\b/i],
   ['Safe', SURE, /\bsafe\b/i],
   ['Safety Net', SURE, /\b(a|another|the|an evil|one) minion becomes the (new )?demon\b|\bif (the|a) demon (dies|would die)\b/i],
   ['Safety Net', HINT, /\b(1st|first) time (the|a) demon (dies|would die)\b|\b(5|five) or more (players|non-travellers|alive)\b|\bif (the|a) demon (dies|would die|is executed)\b|\bif (there is no|no) demon\b|\b(evil|good) would (win|lose)\b|\bgame would end\b|\bbecomes? the (new )?demon\b/i],
@@ -205,14 +211,14 @@ export const CUES = [
   ['Social', SURE, /\b(speak\w*|spoke|talk\w*|whisper\w*|silen\w*|eye contact|hand signals?|wink\w*|clap\w*|sing|sings|singing|sang|songs?|hug|hugs|hugged|hugging|point(s|ing)? at)\b/i],
   ['Social', HINT, /\bprivate chats?\b|\b(talk|speak|whisper|silen|mute|conversation|wink|clap|sing|hug|hand signal|eye contact|point at|discuss|agree|gender)\w*/i],
   ['Subjective Info', SURE, /\badvice\b|\bclues?\b|\bhints?\b|\blearn something\b|\bstoryteller('s)? (thinks|believes|think|believe)\b/i],
-  ['Subjective Info', HINT, /\bstoryteller('s)? (choice|discretion|decides|judge|thinks|opinion)|\b(most|least|best) (beneficial|helpful|interesting|important|suspicious|likely|responsible)\b|\bhelped (your team )?the most\b|\bhints?\b|\bclues?\b|\badvice\b|\briddle|\brelated to\b/i],
+  ['Subjective Info', HINT, /\bstoryteller('s)? (choice|discretion|decides|judge|thinks|opinion)|\b(most|least|best) (beneficial|helpful|interesting|important|suspicious|likely|responsible)\b|\bhelped (your team )?the most\b|\bhints?\b|\bclues?\b|\badvice\b|\briddle|\brelated to\b|\bhow (help|use)ful\b/i],
   // "thinks" on its own too, but "the Storyteller thinks" is Subjective Info.
   ['Think', SURE, /\b(you|they|he|she) (think|thinks|believe|believes) (you|they|he|she|it) (are|is|were)\b|\bthinks? (they are|it is|you are|he is|she is|you're|they're|it's)\b|\bmight think\b|(?<!storyteller )\bthinks\b/i],
   ['Think', HINT, /\bthinks?\b|\bbelieves?\b/i],
   ['Timer', SURE, t => String(t).split(/[.!?]\s/).some(x => /\b(wins?|loses?)\b/i.test(x) &&
     /\b(after|on|by|before|until|at) (the end of )?(day|night|dusk|dawn) (\d+|two|three|four|five|six|x)\b|\b(after|by|on|in) (\d+|two|three|four|five|six|x) (days|nights)\b|\b(\d+(st|nd|rd|th)|third|fourth|fifth|sixth|final) (day|night)\b/i.test(x))],
   ['True Info', SURE, /\btrue info|\btrue information\b/i],
-  ['True Info', HINT, /\btrue\b|\bcorrect\b|\baccurate/i],
+  ['True Info', HINT, /\btrue\b|\baccurate info/i],
   ['Votes', SURE, /\bvot(e|es|ed|ing|er|ers)\b|\bmajority\b/i],
   // A keyword (the owner's ruling): any win or lose wording, except losing
   // an ability, a vote, a token, "it" or a round of roshambo, which is not
@@ -225,7 +231,7 @@ export const CUES = [
    A sure tag is never also a hint, and a kill that escalates or doubles is
    Multi-Kill, so it does not also count as a sure Single-Kill. */
 export function cueTags(char) {
-  const text = String(char.ability || ''), team = String(char.team || '').toLowerCase();
+  const text = straight(char.ability), team = String(char.team || '').toLowerCase();
   const sure = new Set(), hint = new Map();
   for (const [tag, level, test, teams] of CUES) {
     if (teams && !teams.includes(team)) continue;
@@ -273,9 +279,23 @@ const NEEDS = {
 // The words above are English: an ability in another language is not held to them.
 const ENGLISH = /\b(the|you|your|you're|players?|each|they|evil|good)\b/i;
 export function heldUp(char, tags) {
-  const text = String(char.ability || '');
+  const text = straight(char.ability);
   if (!ENGLISH.test(text)) return tags;
-  return tags.filter(t => !Object.hasOwn(NEEDS, t) || NEEDS[t].test(text));
+  return tags.filter(t => !Object.hasOwn(NEEDS, t) || NEEDS[t].test(DYING.has(t) ? offLasts(text) : text));
+}
+// "Even if you're dead" is not the death these need.
+const DYING = new Set(['Death', 'Day Deaths', 'Multi-Kill', 'On Death', 'Single-Kill']);
+
+/* The tags the model hands out most freely when nothing points to them.
+   With no wording hint, and fewer than two of the examples it was shown
+   carrying the tag, writers who edited their tags took these off 28 times
+   and kept them 6. Every other tag stays the model's to give. */
+const BACKED = new Set(['Binary Info', 'Extra Evil', 'Subjective Info']);
+export function backedUp(char, tags, examples) {
+  // Too few examples to say anything by their silence.
+  if (examples.length < EXAMPLES) return tags;
+  const hinted = new Set(cueTags(char).hint.map(h => h.tag)), shown = examples.map(exampleTags);
+  return tags.filter(t => !BACKED.has(t) || hinted.has(t) || shown.filter(x => x.includes(t)).length > 1);
 }
 
 export const splitTags = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -415,7 +435,8 @@ export async function suggestTags(env, char, rows, model = AUTOTAG_MODEL, meter)
       const think = /:think$/.test(model), name = model.replace(/:think$/, '');
       // temperature 0: the same character gets the same answer every press,
       // so a change in the dashboard's scores is a real change, not chance.
-      const opts = { messages: buildMessages(char, pickExamples(char, rows)), max_tokens: aiMaxTokens(model), temperature: 0 };
+      const examples = pickExamples(char, rows);
+      const opts = { messages: buildMessages(char, examples), max_tokens: aiMaxTokens(model), temperature: 0 };
       if (/gemma-4/.test(name)) opts.chat_template_kwargs = { enable_thinking: think };
       let out;
       try { out = await env.AI.run(name, opts); }
@@ -428,7 +449,7 @@ export async function suggestTags(env, char, rows, model = AUTOTAG_MODEL, meter)
       }
       const text = typeof out === 'string' ? out
         : out && (out.response ?? (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
-      picked = heldUp(char, parseTags(typeof text === 'string' ? text : JSON.stringify(text || '')));
+      picked = backedUp(char, heldUp(char, parseTags(typeof text === 'string' ? text : JSON.stringify(text || ''))), examples);
     } catch (e) {
       if (!sure.length) throw e;
     }

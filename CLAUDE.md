@@ -4006,9 +4006,15 @@ Per Game with no "once", Information with nobody learning anything). It holds
 the model only, never the cues, and skips abilities not in English. Tags that
 writers put on invented wording (a "Hangover" as Drunkenness) have no row.
 
+**Three tags need backing** (`BACKED` / `backedUp()`): Binary Info, Extra Evil
+and Subjective Info from the model are dropped unless a hint cue fired or two
+of the examples it was shown carry the tag. Without either, writers who edited
+their tags removed them 28 times and kept them 6. The same test on every tag
+threw out too many right ones.
+
 **Tuning it from `tag_feedback`** (2026-12, 767 pages): a removed tag is strong
 evidence, a kept one weak, since writers leave wrong ticks standing. Replayed
-over those saves, the changes above took the removed tags from 439 to 373. The
+over those saves, the changes above took the removed tags from 439 to 340. The
 instructions in the prompt were not changed: they can only be scored live, on the
 dashboard.
 
@@ -4020,9 +4026,13 @@ model says, and are the whole answer when the model is off or fails, so the
 button still works without the binding. `hint` cues go into the prompt with
 the words they matched, for the model to keep or drop. Single-Kill stops
 being sure when a Multi-Kill phrase is present, and "even if you die" is Even
-If Dead, never On Death. On the tagged pages most sure-cue hits that
+If Dead, never On Death, nor Death when that clause is the only mention
+(`offLasts()`). On the tagged pages most sure-cue hits that
 disagree with the stored tags are tags the taggers missed; 1,194 of the 1,475
 untagged pages get at least one tag from the sure cues alone.
+
+Cues are written with a straight apostrophe; `straight()` turns a phone's curly
+one into it before anything is matched.
 
 **The tag definitions are the owner's** (settled 2026-10, tag by tag): they
 are `RULINGS` in autotag.js, which is what the model is told each tag means,

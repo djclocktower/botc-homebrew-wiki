@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './worker-fixture.mjs';
-import { parseTags, pickExamples, cueTags, exampleTags, buildMessages, applyChecks, heldUp } from '../../worker/autotag.js';
+import { parseTags, pickExamples, cueTags, exampleTags, buildMessages, applyChecks, heldUp, backedUp } from '../../worker/autotag.js';
 
 const post = (id, body) => ({
   method: 'POST',
@@ -400,4 +400,47 @@ test('autotag: a long ability does not outrank a close one, and "is killed" find
   const ex = pickExamples({ name: 'Me', team: 'minion', ability: 'If a neighbour dies at night, the Harbinger moves a lantern.' }, [long, close]);
   assert.deepEqual(ex.filter(r => !r.official).map(r => r.slug), ['close', 'long']);
   assert.ok(ex.length <= 12);
+});
+
+test('autotag: "even if dead" alone is Even If Dead, not Death', () => {
+  const sure = a => cueTags({ ability: a }).sure;
+  for (const a of ["Your team loses at dusk, even if you're dead.", 'Your team loses at dusk, even if you\u2019re dead.', 'They lose it until dawn, even if dead.',
+    'You register as a Demon, even if drunk, poisoned or dead.']) {
+    assert.ok(!sure(a).includes('Death'), a);
+    assert.ok(sure(a).includes('Even If Dead') || /drunk/.test(a), a);
+    assert.deepEqual(heldUp({ ability: a }, ['Death', 'On Death', 'Social']), ['Social'], a);
+  }
+  assert.ok(sure("If a Minion dies, evil wins, even if you're dead.").includes('Death'));
+  assert.ok(sure('Dead players may vote twice.').includes('Death'));
+  // A curly apostrophe reads the same as a straight one in every rule.
+  assert.deepEqual(cueTags({ ability: 'You think you\u2019re the Imp. You can\u2019t die.' }), { sure: cueTags({ ability: "You think you're the Imp. You can't die." }).sure, hint: cueTags({ ability: "You think you're the Imp. You can't die." }).hint });
+});
+
+test('autotag: a few tags need a hint or two examples behind them', () => {
+  const row = (i, tags) => ({ slug: 'r' + i, name: 'R' + i, team: 'townsfolk', ability: 'Lantern.', tags, checked: true });
+  const ex = n => Array.from({ length: 12 }, (_, i) => row(i, i < n ? 'Binary Info' : 'Social'));
+  const c = { name: 'X', ability: 'Each night, choose a player: you learn who.' };
+  assert.deepEqual(backedUp(c, ['Binary Info', 'Magic'], ex(1)), ['Magic']);
+  assert.deepEqual(backedUp(c, ['Binary Info', 'Magic'], ex(2)), ['Binary Info', 'Magic']);
+  assert.deepEqual(backedUp({ name: 'X', ability: 'You are told yes or no.' }, ['Binary Info'], ex(0)), ['Binary Info']);
+  // Too few examples to mean anything.
+  assert.deepEqual(backedUp(c, ['Binary Info'], ex(0).slice(0, 5)), ['Binary Info']);
+});
+
+test('autotag: hints that were nearly always right are sure, ones that misled are gone', () => {
+  const sure = (a, t, name) => cueTags({ name, ability: a }).sure.includes(t);
+  const hint = (a, t) => cueTags({ ability: a }).hint.some(h => h.tag === t);
+  assert.ok(sure('Each night, learn if either neighbour is evil.', 'Binary Info'));
+  assert.ok(sure('Choose a player: they die. [+1 Mizacor]', 'Duplication', 'Mizacor'));
+  assert.ok(sure('When all other Wolfboys are dead, you wake.', 'Duplication', 'Wolfboy'));
+  assert.ok(!sure('2 Outsiders are evil. [+1 or +2 Outsiders, -1 Folie]', 'Duplication', 'Folie'));
+  assert.ok(!hint('Guess their character: if correct, they are drunk.', 'True Info'));
+  assert.ok(hint('Each day, learn a true statement.', 'True Info'));
+  assert.ok(!hint('They register as the opposite alignment.', 'Reverse'));
+  assert.ok(!hint('If an evil player was nominated today, they die.', 'Day Deaths'));
+  assert.ok(hint('That many players die during the day.', 'Day Deaths'));
+  assert.ok(!hint('If a player is about to die, visit the Storyteller.', 'On Death'));
+  assert.ok(hint('Whoever wins, loses & whoever loses, wins.', 'Nonconformist'));
+  assert.ok(!hint('Play roshambo: whoever loses dies.', 'Nonconformist'));
+  assert.ok(!sure('Declare a character: your team wins if only they live.', 'Passive'));
 });
