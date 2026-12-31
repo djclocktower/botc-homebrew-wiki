@@ -196,7 +196,8 @@
  *                                (Workers AI, worker/autotag.js); writes nothing
  *   POST /api/admin/autotag-eval -> admin: score those suggestions against
  *                                pages people already tagged, or against the
- *                                pages an admin checked (checked:true)
+ *                                pages an admin checked (checked:true) or the
+ *                                official characters (official:true)
  *   POST /api/admin/tag-check -> admin: next character to check by hand, or
  *                                save/undo one answer (the tag answer key)
  *   GET  /api/admin/jinx-health -> admin: jinxes pointing at nothing, and
@@ -441,7 +442,7 @@ import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge,
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
 import { LIST_PAGES, serveListPage } from './list-pages.js';
-import { AUTOTAG_MODEL, SUGGESTABLE, splitTags, suggestTags, cueTags, applyChecks, aiPrice, aiMaxTokens } from './autotag.js';
+import { AUTOTAG_MODEL, OFFICIAL_ROWS, SUGGESTABLE, splitTags, suggestTags, cueTags, applyChecks, aiPrice, aiMaxTokens } from './autotag.js';
 import Tags from '../assets/tags.js';
 import ScriptTags from '../assets/script-tags.js';
 import ASSET_MANIFEST, { BUILD_ID, RUNTIME_ASSETS } from './asset-manifest.js';
@@ -19872,9 +19873,12 @@ const app = {
         const rows = applyChecks(JSON.parse(await cachedFeedBody(env, ctx, 'characters', 'grid')), checks);
         // checked: the pages an admin checked by hand, scored against those
         // answers rather than against the tags the page happened to carry.
-        const pool = b.checked ? rows.filter(r => r.ability && r.checked)
+        // official: the official characters, whose tags were settled by hand
+        // (assets/official-tags.js). Each is left out of its own examples.
+        const pool = b.official ? OFFICIAL_ROWS.slice()
+          : b.checked ? rows.filter(r => r.ability && r.checked)
           : rows.filter(r => r.ability && !!splitTags(r.tags).length === !b.untagged);
-        if (b.checked && !pool.length) return jsonResponse({ error: 'No pages checked yet. Use Check tags first.' }, { status: 400 });
+        if (b.checked && !b.official && !pool.length) return jsonResponse({ error: 'No pages checked yet. Use Check tags first.' }, { status: 400 });
         for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
         const sample = pool.slice(0, n);
         // A run that would not fit in what is left of today's AI ceiling is
@@ -19931,7 +19935,7 @@ const app = {
         const run = await score(model);
         // How the tags the pages carried did against the same answers.
         let oldTags = null;
-        if (b.checked) {
+        if (b.checked && !b.official) {
           let tp = 0, fp = 0, fn = 0;
           for (const c of checks.rows) {
             if (!sample.some(r => r.slug === c.slug)) continue;
@@ -19941,7 +19945,7 @@ const app = {
           oldTags = { precision: pct(tp / (tp + fp)), recall: pct(tp / (tp + fn)) };
         }
         return jsonResponse({
-          ok: true, model, n: run.n, untagged: !!b.untagged, checked: !!b.checked, oldTags,
+          ok: true, model, n: run.n, untagged: !!b.untagged, checked: !!b.checked, official: !!b.official, oldTags,
           precision: run.precision, recall: run.recall, seconds: run.seconds,
           perTag: run.perTag, results: run.results
         });

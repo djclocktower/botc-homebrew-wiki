@@ -1,45 +1,47 @@
 #!/usr/bin/env node
-/* Writes worker/official-tags.js: the official characters with tags, for the
-   tag suggester's examples (worker/autotag.js).
+/* Writes worker/official-tags.js, two lists for the tag suggester's examples
+   (worker/autotag.js):
 
-   The tags come from the Chinese official wiki's ability categories
-   (角色能力类别总览 on clocktower-wiki.gstonegames.com): each category page
-   lists the official characters in it, and CATEGORY_TAGS below says which
-   wiki tag a category is. They do not map one to one, so a category with no
-   clear wiki tag is left out rather than guessed at, and a character keeps
-   only the tags its categories give it. The English ability and team come
-   from assets/roles.json; a category page names characters in Chinese, and
-   each character's own page starts with its icon file, named by its id
-   (monk.png), which is how the two are matched. Characters only in the
-   Chinese edition match nothing in roles.json; the ones this wiki has a
-   page for (Temple Fair and The Storm Is Coming, filed under Festival of
-   Lanterns) are matched by hand in WIKI_PAGES instead, and their tags are
-   added to those pages' own when the suggester shows them as examples.
+   OFFICIAL_ROSTER: every official character's name, team and ability, from
+   assets/roles.json. Their TAGS are not here: those were settled by hand and
+   live in assets/official-tags.js, which the suggester reads directly.
+
+   OFFICIAL_WIKI_TAGS: the characters only the Chinese edition has, which this
+   wiki has pages for (Temple Fair and The Storm Is Coming, filed under
+   Festival of Lanterns). Nobody has tagged those by hand, so they take the
+   Chinese official wiki's ability categories (角色能力类别总览 on
+   clocktower-wiki.gstonegames.com), matched by name in WIKI_PAGES and added
+   to those pages' own tags when the suggester shows them.
 
    Re-run when either side changes:
      NODE_USE_ENV_PROXY=1 node migration/make-official-tags.mjs
-   (the proxy flag is only needed where outbound traffic goes through one). */
+   (the proxy flag is only needed where outbound traffic goes through one), or
+     node migration/make-official-tags.mjs --roster
+   for the roster alone, offline, when only roles.json changed. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WIKI = 'https://clocktower-wiki.gstonegames.com/index.php?action=raw&title=';
 const INDEX = '角色能力类别总览';
 
-// Category -> wiki tag(s). Left out, because no wiki tag is the same idea:
-// 回溯型能力 (learns about the past), 影响, 持续检测型能力 (ongoing checks),
-// 更换选择目标 (changes a choice), 能力效果干扰 (interferes with abilities),
-// 进场能力 (acts on entering play).
+// Category -> wiki tag(s). Only the categories that mean here what they mean
+// there: each was compared with the tags the official characters were given by
+// hand. Left out for agreeing under 80% of the time: 免死 (Death Modification,
+// 6 of 17), 暴露角色 (Ping, 14 of 28), 获取信息 (Information, 45 of 69), 认知覆盖
+// (Think, 4 of 6), 获得能力 (Ability Gain, 9 of 12), 设置调整 (Setup, 20 of 26).
+// Left out because no wiki tag is the same idea: 回溯型能力 (learns about the
+// past), 影响, 持续检测型能力 (ongoing checks), 更换选择目标 (changes a choice),
+// 能力效果干扰 (interferes with abilities), 进场能力 (acts on entering play).
 const CATEGORY_TAGS = {
   '中毒': ['Poison'], '互动干扰': ['Misregistration'], '保护': ['Protection'],
-  '免死': ['Death Modification'], '公开触发能力': ['Public'], '处决': ['Execution'],
-  '复活': ['Resurrection'], '投票': ['Votes'], '拜访说书人': ['Consult'],
-  '提名': ['Nominations'], '暴露角色': ['Ping'], '死亡触发能力': ['On Death'],
-  '死后能力保留': ['Even If Dead'], '特殊胜利失败条件': ['Win/Loss Condition'],
-  '疯狂': ['Madness'], '获取信息': ['Information'], '获得能力': ['Ability Gain'],
-  '角色变化': ['Character Change'], '认知覆盖': ['Think'], '设置调整': ['Setup'],
-  '邻近': ['Neighbor'], '醉酒': ['Drunkenness'], '阵营转变': ['Alignment Change'],
+  '公开触发能力': ['Public'], '处决': ['Execution'], '复活': ['Resurrection'],
+  '投票': ['Votes'], '拜访说书人': ['Consult'], '提名': ['Nominations'],
+  '死亡触发能力': ['On Death'], '死后能力保留': ['Even If Dead'],
+  '特殊胜利失败条件': ['Win/Loss Condition'], '疯狂': ['Madness'],
+  '角色变化': ['Character Change'], '邻近': ['Neighbor'], '醉酒': ['Drunkenness'],
+  '阵营转变': ['Alignment Change'],
   // "Limited uses": twice per game is in it too, which is not Once Per Game.
   '限次能力': ['Once Per Game'],
   // Extra deaths beyond the Demon's. Death on this wiki is any death in the
@@ -78,53 +80,35 @@ async function raw(title) {
 }
 const links = s => [...s.matchAll(/\[\[([^\]|]+)/g)].map(m => m[1].trim());
 
+const FILE = path.join(ROOT, 'worker/official-tags.js');
 const roles = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/roles.json'), 'utf8'));
-const byId = new Map(roles.map(r => [r.id, r]));
+const TEAMS = ['townsfolk', 'outsider', 'minion', 'demon', 'traveller', 'fabled', 'loric'];
+const roster = roles.filter(r => TEAMS.includes(r.team) && r.ability).sort((a, b) => a.id < b.id ? -1 : 1)
+  .map(r => ({ id: r.id, name: r.name, team: r.team, ability: r.ability }));
 
-const members = {};
-for (const cat of links(await raw(INDEX))) {
-  if (!CATEGORY_TAGS[cat]) continue;
-  const page = await raw(cat);
-  const at = page.indexOf('相关角色');          // the "related characters" list
-  members[cat] = at < 0 ? [] : links(page.slice(at)).filter(n => n !== INDEX);
-}
-
-const names = [...new Set(Object.values(members).flat())];
-const idOf = new Map();
-for (let i = 0; i < names.length; i += 6) {      // a few at a time, to be polite
-  await Promise.all(names.slice(i, i + 6).map(async n => {
-    const f = (await raw(n)).match(/\[\[(?:File|文件):([^|\]]+)/);
-    const id = f && f[1].trim().toLowerCase().replace(/\.(png|jpe?g|webp)$/, '').replace(/[\s_-]/g, '');
-    if (id && byId.has(id)) idOf.set(n, id);
-  }));
-}
-
-const tags = new Map(), wikiTags = new Map();
-for (const [cat, list] of Object.entries(members)) {
-  for (const n of list) {
-    // The wiki page's ability is not to hand here, so "limited uses" is kept
-    // and the suggester drops Once Per Game where the ability says no "once".
-    const slug = !idOf.has(n) && WIKI_PAGES[n];
-    if (slug) { CATEGORY_TAGS[cat].forEach(t => (wikiTags.get(slug) || wikiTags.set(slug, new Set()).get(slug)).add(t)); continue; }
-    const id = idOf.get(n); if (!id) continue;
-    for (const t of CATEGORY_TAGS[cat]) {
-      if (t === 'Once Per Game' && !/\bonce\b/i.test(byId.get(id).ability)) continue;
-      (tags.get(id) || tags.set(id, new Set()).get(id)).add(t);
+let wikiTags;
+if (process.argv.includes('--roster')) {
+  ({ OFFICIAL_WIKI_TAGS: wikiTags } = await import(pathToFileURL(FILE)));
+} else {
+  const found = new Map();
+  for (const cat of links(await raw(INDEX))) {
+    if (!CATEGORY_TAGS[cat]) continue;
+    const page = await raw(cat);
+    const at = page.indexOf('相关角色');          // the "related characters" list
+    for (const n of at < 0 ? [] : links(page.slice(at))) {
+      const slug = WIKI_PAGES[n];
+      // Which of these say "once" is not known here, so "limited uses" is kept
+      // and the suggester drops Once Per Game where the ability has no "once".
+      if (slug) CATEGORY_TAGS[cat].forEach(t => (found.get(slug) || found.set(slug, new Set()).get(slug)).add(t));
     }
   }
+  wikiTags = Object.fromEntries([...found].sort().map(([slug, set]) => [slug, [...set].join(', ')]));
 }
 
-const rows = [...tags].sort((a, b) => a[0].localeCompare(b[0])).map(([id, set]) => {
-  const r = byId.get(id);
-  return { id, name: r.name, team: r.team, ability: r.ability, tags: [...set].join(', ') };
-});
-const out = '/* Generated by migration/make-official-tags.mjs from the Chinese official\n' +
-  '   wiki\'s ability categories and assets/roles.json. Do not edit by hand. */\n' +
-  'export const OFFICIAL_TAGGED = ' + JSON.stringify(rows, null, 1) + ';\n\n' +
+fs.writeFileSync(FILE, '/* Generated by migration/make-official-tags.mjs from assets/roles.json and the\n' +
+  '   Chinese official wiki\'s ability categories. Do not edit by hand. The official\n' +
+  '   characters\' tags are in assets/official-tags.js. */\n' +
+  'export const OFFICIAL_ROSTER = ' + JSON.stringify(roster, null, 1) + ';\n\n' +
   '// Chinese-edition characters this wiki has a page for: identity -> official tags.\n' +
-  'export const OFFICIAL_WIKI_TAGS = ' + JSON.stringify(Object.fromEntries([...wikiTags].sort()
-    .map(([s, set]) => [s, [...set].join(', ')])), null, 1) + ';\n';
-fs.writeFileSync(path.join(ROOT, 'worker/official-tags.js'), out);
-console.log(rows.length + ' official characters tagged, from ' + Object.keys(members).length +
-  ' categories, and ' + wikiTags.size + ' wiki pages of the Chinese edition; ' +
-  (names.length - idOf.size - wikiTags.size) + ' names matched neither.');
+  'export const OFFICIAL_WIKI_TAGS = ' + JSON.stringify(wikiTags, null, 1) + ';\n');
+console.log(roster.length + ' official characters, and ' + Object.keys(wikiTags).length + ' wiki pages of the Chinese edition.');
