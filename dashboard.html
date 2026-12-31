@@ -1153,7 +1153,7 @@
       <section class="panel">
         <h3>Tag suggestions <span class="count-pill" id="atg-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          How good is the editors' "Suggest tags" button? <strong>Score</strong> runs it on random pages people already tagged and compares; <strong>Try untagged</strong> shows what it would say about pages with no tags. Nothing is saved either way. The existing tags are not complete, so an "extra" tag is sometimes the suggestion being right.
+          How good is the editors' "Suggest tags" button? <strong>Score</strong> runs it on random characters that already have tags and compares; the official ones were all tagged by hand, so they are the fairest test. <strong>Try untagged</strong> shows what it would say about pages with no tags. Nothing is saved either way.
         </p>
         <div class="act-filters">
           <input type="number" id="atg-n" value="20" min="1" max="50" style="width:5em" aria-label="How many pages">
@@ -1162,14 +1162,14 @@
           <button type="button" class="small-btn alt" id="atg-untagged">Try untagged</button>
           <button type="button" class="small-btn alt" id="atg-compare">Compare</button>
           <button type="button" class="small-btn alt" id="atg-feedback">What writers did</button>
-          <label class="note" style="display:flex;align-items:center;gap:.35em"><input type="checkbox" id="atg-checked"> Test on the pages checked by hand</label>
+          <label class="note" style="display:flex;align-items:center;gap:.35em">Test on <select id="atg-on"><option value="official">official characters</option><option value="checked">pages checked by hand</option><option value="">any tagged page</option></select></label>
         </div>
         <div id="atg-list"></div>
       </section>
       <section class="panel">
         <h3>Check tags <span class="count-pill" id="tck-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
-          One character at a time: the tags the AI suggests and the tags on the page are ticked. Untick the wrong ones, tick any it missed, then <strong>Save</strong>. The page itself is not changed. What you save becomes the answer key: the test "Test on the pages checked by hand" runs on, and the examples the AI is shown first.
+          One character at a time: the tags the AI suggests and the tags on the page are ticked. Untick the wrong ones, tick any it missed, then <strong>Save</strong>. The page itself is not changed. What you save becomes the answer key: the test "pages checked by hand" runs on, and the examples the AI is shown first.
         </p>
         <div class="act-filters">
           <button type="button" class="small-btn" id="tck-next">Next character</button>
@@ -2326,18 +2326,23 @@
     });
 
     /* ---- tag suggestions: scored against existing tags ---- */
+    // An official character has no page here to open.
+    function atgName(r) {
+      var n = '<strong>' + esc(r.name) + '</strong>';
+      return /^off-/.test(r.slug) ? n : '<a href="/edit?c=' + encodeURIComponent(r.slug) + '" target="_blank">' + n + '</a>';
+    }
     function runAutotag(untagged) {
       var btns = [$('atg-score'), $('atg-untagged')];
       btns.forEach(function(b){ b.disabled = true; });
       $('atg-list').innerHTML = '<p class="note">Asking the model about each page… this takes a little while.</p>';
       fetch('/api/admin/autotag-eval', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, untagged: untagged, checked: $('atg-checked').checked || undefined }) })
+        body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, untagged: untagged, official: !untagged && $('atg-on').value === 'official' || undefined, checked: !untagged && $('atg-on').value === 'checked' || undefined }) })
         .then(function(r){ return r.json(); })
         .then(function(d){
           if (d.error) { $('atg-list').innerHTML = '<p class="note">' + esc(d.error) + '</p>'; return; }
           $('atg-count').textContent = untagged ? d.n + ' tried' : d.precision + '% right, ' + d.recall + '% found';
           var html = '<p class="note">' + esc(d.model) + (untagged ? '' : ': of the tags it suggested, <strong>' + d.precision +
-            '%</strong> were on the page; of the tags on the pages, it found <strong>' + d.recall + '%</strong>.') + '</p>';
+            '%</strong> were right; of the tags it should have given, it found <strong>' + d.recall + '%</strong>.') + '</p>';
           if (!untagged) {
             var worst = Object.keys(d.perTag).map(function(t){ var x = d.perTag[t]; return [t, x.fp + x.fn, x]; })
               .sort(function(a, b){ return b[1] - a[1]; }).slice(0, 8);
@@ -2348,8 +2353,7 @@
           }
           d.results.forEach(function(r){
             var chip = function(list, cls){ return list.map(function(t){ return '<span class="' + cls + '">' + esc(t) + '</span>'; }).join(', '); };
-            html += '<div class="row"><div><a href="/edit?c=' + encodeURIComponent(r.slug) + '" target="_blank"><strong>' + esc(r.name) +
-              '</strong></a> <span class="note">' + esc(r.team) + '</span><br><span class="note">' + esc(String(r.ability).slice(0, 200)) + '</span><br>' +
+            html += '<div class="row"><div>' + atgName(r) + ' <span class="note">' + esc(r.team) + '</span><br><span class="note">' + esc(String(r.ability).slice(0, 200)) + '</span><br>' +
               (r.error ? '<span class="note">Failed: ' + esc(r.error) + '</span>' :
                untagged ? 'Would suggest: ' + (chip(r.extra, 'atg-x') || '<em>nothing</em>') :
                (r.right.length ? 'Right: ' + chip(r.right, 'atg-r') + '<br>' : '') +
@@ -2368,7 +2372,7 @@
       btns.forEach(function(b){ b.disabled = true; });
       $('atg-list').innerHTML = '<p class="note">Running the same pages three ways… thinking is slow, so this can take a few minutes.</p>';
       fetch('/api/admin/autotag-eval', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, compare: true, checked: $('atg-checked').checked || undefined }) })
+        body: JSON.stringify({ n: Number($('atg-n').value) || 20, model: $('atg-model').value.trim() || undefined, compare: true, official: $('atg-on').value === 'official' || undefined, checked: $('atg-on').value === 'checked' || undefined }) })
         .then(function(r){ return r.json(); })
         .then(function(d){
           if (d.error) { $('atg-list').innerHTML = '<p class="note">' + esc(d.error) + '</p>'; return; }
@@ -2377,18 +2381,17 @@
           var html = '<table class="atg-cmp"><tr><th></th><th>Right</th><th>Found</th><th>Seconds each</th></tr>' +
             d.runs.map(function(r, i){ return '<tr><th>' + names[i] + '</th><td>' + r.precision + '%</td><td>' + r.recall + '%</td><td>' +
               r.seconds + (r.errors ? ' <span class="note">(' + r.errors + ' failed)</span>' : '') + '</td></tr>'; }).join('') + '</table>' +
-            '<p class="note">Right: of the tags suggested, how many were on the page. Found: of the tags on the page, how many were suggested. ' +
-            d.n + ' pages, the same ones for all three. Below, only the pages where the two AI rows disagree.</p>';
+            '<p class="note">Right: of the tags suggested, how many the character has. Found: of the tags it has, how many were suggested. ' +
+            d.n + ' characters, the same ones for all three. Below, only those where the two AI rows disagree.</p>';
           var chip = function(list, gold){ return list.length ? list.map(function(t){
             return '<span class="' + (gold.indexOf(t) !== -1 ? 'atg-r' : 'atg-x') + '">' + esc(t) + '</span>'; }).join(', ') : '<em>nothing</em>'; };
           var differ = d.results.filter(function(r){ return r.got[1].slice().sort().join() !== r.got[2].slice().sort().join(); });
           differ.forEach(function(r){
-            html += '<div class="row"><div><a href="/edit?c=' + encodeURIComponent(r.slug) + '" target="_blank"><strong>' + esc(r.name) +
-              '</strong></a> <span class="note">' + esc(r.team) + '</span><br><span class="note">' + esc(String(r.ability).slice(0, 200)) + '</span><br>' +
-              'On the page: ' + (r.gold.map(esc).join(', ') || '<em>nothing</em>') + '<br>' +
+            html += '<div class="row"><div>' + atgName(r) + ' <span class="note">' + esc(r.team) + '</span><br><span class="note">' + esc(String(r.ability).slice(0, 200)) + '</span><br>' +
+              'Has: ' + (r.gold.map(esc).join(', ') || '<em>nothing</em>') + '<br>' +
               names[1] + ': ' + chip(r.got[1], r.gold) + '<br>' + names[2] + ': ' + chip(r.got[2], r.gold) + '</div></div>';
           });
-          if (!differ.length) html += '<p class="note">The two AI rows gave the same tags on every page.</p>';
+          if (!differ.length) html += '<p class="note">The two AI rows gave the same tags every time.</p>';
           $('atg-count').textContent = 'compared on ' + d.n;
           $('atg-list').innerHTML = html;
         })

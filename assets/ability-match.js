@@ -216,7 +216,8 @@
     return { refresh: refresh };
   }
 
-  var api = { build: build, buildAsync: buildAsync, mount: mount, CLOSE: CLOSE };
+  // read: the tag suggester (worker/autotag.js) finds its examples with it.
+  var api = { build: build, buildAsync: buildAsync, mount: mount, read: read, CLOSE: CLOSE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AbilityMatch = api;
 })();

@@ -3,14 +3,15 @@
 
    Settled by hand, one character at a time, from three sources: the tag
    suggester's wording rules (cueTags() in worker/autotag.js), the Chinese
-   official wiki's ability categories (worker/official-tags.js) and Lady
+   official wiki's ability categories and Lady
    Mist's character spreadsheet. Where they disagreed, the definitions in
    tags.js and the owner's rulings in CLAUDE.md ("Tag suggestions") decided:
    a public reveal is Loud or Public, never Ping; Information is only this
    character's own player learning; "a player might die" is not a kill.
    Gardener and Sentinel carry Setup with no bracket text, because setup is
    the whole of what they do. Edit freely: nothing generates this file. A
-   character roles.json gains later shows with no tags until it is added.
+   character roles.json gains later shows with no tags until it is added. The tag
+   suggester learns from this list, and a test holds its wording rules to it.
 
    Browser + Worker. */
 (function () {

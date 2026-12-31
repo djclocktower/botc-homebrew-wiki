@@ -238,11 +238,12 @@ worker/list-pages.js   The first screen of /all-characters, /team and /tag,
 worker/autotag.js      Tag suggestions through Workers AI (env.AI), and the
                        admins' answer key (tag_checks). See "Tag suggestions"
                        below.
-worker/official-tags.js  The official characters with tags, for the tag
-                       suggester's examples. Generated, never hand-edited:
-                       `NODE_USE_ENV_PROXY=1 node migration/make-official-tags.mjs`
-                       (reads the Chinese official wiki's ability categories
-                       and assets/roles.json; its header says how they map).
+worker/official-tags.js  The official characters' names and abilities, for
+                       the tag suggester's examples; their tags are the
+                       hand-made ones in assets/official-tags.js. Generated,
+                       never hand-edited: `node migration/make-official-tags.mjs
+                       --roster` after roles.json changes (its header says
+                       what the full run adds).
 worker/bloodstar.js    Reading a Bloodstar project (script.json + almanac.html)
                        into this wiki's shapes. Worker-only — Workers have no
                        DOMParser, so the almanac is scanned rather than parsed.
@@ -3969,15 +3970,21 @@ create.html and edit.html) asks **`POST /api/suggest-tags`**, which hands
 owner's call: the lede and summary bullets went too, after Scout's rules
 note "sober & healthy when their ability triggers" was read as the Sober &
 Healthy tag; the scorer only ever measured the ability alone anyway). It builds a
-prompt from tags.js's list and descriptions plus the 8 tagged characters
-whose abilities share the most rare words with this one: published wiki
-pages (read off the cached grid feed, no query) and, for up to 3 of the 8,
-official characters (`worker/official-tags.js`, tagged from the official
-Chinese wiki's ability categories, which the owner ranks as the most reliable
-source). The 44 Chinese-edition characters this wiki has pages for (Temple
-Fair and The Storm Is Coming, under Festival of Lanterns) count as official
-examples too: `OFFICIAL_WIKI_TAGS` adds their category tags to the page's own
-when one is shown, and writes nothing to the page. Every example is shown with its own tags plus the sure cues it
+prompt from tags.js's list and descriptions plus the 12 tagged characters
+whose abilities are most like this one (`pickExamples()`, on the word stems
+and pairs of ability-match.js's `read()`): published wiki
+pages (read off the cached grid feed, no query) and, for up to 3 of the 12,
+official characters. **Those carry the tags in `assets/official-tags.js`,
+settled by hand and the surest there are (the owner's word, 2026-12)**, so they
+count as checked: shown exactly as written. They used to carry the Chinese
+official wiki's categories instead, which gave 71 tags the hand-made list does
+not (Information on the Slayer) and lacked 97 it does. That list is also what
+the wording cues and the gates are held to (a test runs all 181), and where a
+cue disagreed the cue was changed. The Chinese-edition characters this wiki has
+pages for (Temple Fair and The Storm Is Coming, under Festival of Lanterns) have
+no hand-made tags: `OFFICIAL_WIKI_TAGS` adds the categories that agree with the
+hand-made ones at least 80% of the time to the page's own when one is shown, and
+writes nothing to the page. Every other example is shown with its own tags plus the sure cues it
 trips (`exampleTags()`), so the examples follow the owner's wording rulings
 where their taggers missed one. It runs `AUTOTAG_MODEL` through the `[ai]`
 binding in wrangler.toml, and filters the answer back to the tag list. The
@@ -3999,6 +4006,26 @@ keyword tags used to tick first, with the model's following). `quick: true`
 (the sure cues alone: no model, no feed read, no rate limit) is asked only
 when the full answer fails, so a writer still gets the surest tags.
 
+**A tag about a word needs the word** (`NEEDS` / `heldUp()`): the model's answer
+loses any tag whose ruling turns on wording the ability does not have (Once
+Per Game with no "once", Information with nobody learning anything). It holds
+the model only, never the cues, and skips abilities not in English. Tags that
+writers put on invented wording (a "Hangover" as Drunkenness) have no row.
+
+**Three tags need backing** (`BACKED` / `backedUp()`): Binary Info, Extra Evil
+and Subjective Info from the model are dropped unless a hint cue fired or two
+of the examples it was shown carry the tag. Without either, writers who edited
+their tags removed them 28 times and kept them 6. The same test on every tag
+threw out too many right ones.
+
+**Tuning it from `tag_feedback`** (2026-12, 767 pages): a removed tag is strong
+evidence, a kept one weak, since writers leave wrong ticks standing. Replayed
+over those saves, the changes above took the removed tags from 439 to 340; the
+cues then taken from the official characters add 22 kept tags and 17 removed
+ones (8 of them Death on "even if dead", which writers often untick). The
+instructions in the prompt were not changed: they can only be scored live, on the
+dashboard.
+
 **Wording cues** (`CUES` in autotag.js) are the other half: phrases that
 mean a tag because of how the game is written (`[+1 Outsider]` is Outsider
 Modification, `(once)` is Once Per Game, "gain ... ability" is Ability Gain),
@@ -4007,9 +4034,13 @@ model says, and are the whole answer when the model is off or fails, so the
 button still works without the binding. `hint` cues go into the prompt with
 the words they matched, for the model to keep or drop. Single-Kill stops
 being sure when a Multi-Kill phrase is present, and "even if you die" is Even
-If Dead, never On Death. On the tagged pages most sure-cue hits that
+If Dead and Death (as on the Recluse and the Spy), never On Death or a kill
+(`offLasts()`). On the tagged pages most sure-cue hits that
 disagree with the stored tags are tags the taggers missed; 1,194 of the 1,475
 untagged pages get at least one tag from the sure cues alone.
+
+Cues are written with a straight apostrophe; `straight()` turns a phone's curly
+one into it before anything is matched.
 
 **The tag definitions are the owner's** (settled 2026-10, tag by tag): they
 are `RULINGS` in autotag.js, which is what the model is told each tag means,
@@ -4050,6 +4081,13 @@ dead", Subjective Info on clue / hint / "learn something", Confirmation on
 are", Nonconformist on breaking the rules or a new / extra rule, and Ping on
 Minions / the Demon / good or evil players learning or knowing (never "all
 players", which is Loud). Quiet on "secretly" was turned down.
+Taken from the official characters' hand-made tags (2026-12): Protection on
+"safe from the Demon" and "can't die" (the Monk and the Sailor; this replaces
+the "not safe from" above), Day Deaths on a kill by day or on a nomination
+(`dayKill()`), Ping on "learns who you are" and "they learn this", Ability Gain
+on having another's ability, Alignment Change on "become their alignment",
+Single-Kill on "choose a neighbor: they die", and no Win/Loss Condition on
+"help your team win" or "is winning".
 Change a ruling and its cue together.
 
 **The model stays `@cf/google/gemma-4-26b-a4b-it`, thinking off.** Scored by
@@ -4068,7 +4106,10 @@ what it would say about untagged ones, writing nothing. `compare: true`
 box empty, the model in use with `:think`) — and returns each run's
 precision, recall and seconds per page, plus every page's three answers, so
 a change of model or of thinking is measured on one sample rather than two
-random ones. `checked: true` (the "Test on the pages checked by hand" tick) samples
+random ones. `official: true` (the card's
+"Test on" default) samples the 181 official characters, each left out of its
+own examples; the wording cues were written with those tags in view, so read
+the AI's row there, not theirs. `checked: true` ("pages checked by hand") samples
 from the answer key below instead, scores against it, and also reports how
 the tags those pages already carried did against the same answers
 (`oldTags`). Read its numbers with
@@ -4151,6 +4192,8 @@ editors, where it was a button.
   once the ability box has something in it and built in slices
   (`buildAsync()`), because somebody is typing. The feed is published pages
   only, so no draft is revealed. The page's `run()` refreshes the panel.
+- **The tag suggester finds its examples with `read()`** (worker/autotag.js),
+  so a change here reaches it too.
 - **After changing `SAME`, `STOP` or a number**, run
   `migration/tests/ability-match.test.mjs`: reworded official abilities have to
   find the original. Add a rewording there when a miss is reported.
