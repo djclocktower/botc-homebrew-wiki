@@ -114,6 +114,15 @@
   .stat .num { font-family: 'Dumbledor2', serif; font-size: 2rem; color: var(--maroon); line-height: 1; }
   .stat .lbl { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .75rem; text-transform: uppercase; letter-spacing: .07em; margin-top: 6px; opacity: .85; }
 
+  .num-panel .stat { border-radius: 0; }
+  @media (min-width: 760px) { .num-panel .stat-row { grid-template-columns: repeat(5, 1fr); } }
+  .dms-head { font-family: 'Roboto',sans-serif; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; opacity: .75; margin: 18px 0 2px; }
+  .num-panel .adm-row .grow { overflow-wrap: anywhere; }
+
+  #mr-panel { scroll-margin-top: 70px; }
+  .mr-facts { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; }
+  .mr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+
   .team-bars { margin-top: 16px; }
   .team-bar { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .85rem; }
   .team-dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
@@ -466,6 +475,7 @@
       <p class="dash-backup-warning" id="backup-warning" hidden></p>
       <nav class="dash-tabs" id="dash-tabs" role="tablist" aria-label="Dashboard sections">
         <button type="button" class="dash-tab-btn" role="tab" data-tab="triage" id="dashtab-triage" aria-controls="tab-triage" aria-selected="false">Triage<span class="dash-tab-badge" id="badge-triage" hidden></span></button>
+        <button type="button" class="dash-tab-btn" role="tab" data-tab="stats" id="dashtab-stats" aria-controls="tab-stats" aria-selected="false">Stats</button>
         <button type="button" class="dash-tab-btn" role="tab" data-tab="users" id="dashtab-users" aria-controls="tab-users" aria-selected="false">Users<span class="dash-tab-badge" id="badge-users" hidden></span></button>
         <button type="button" class="dash-tab-btn" role="tab" data-tab="content" id="dashtab-content" aria-controls="tab-content" aria-selected="false">Content<span class="dash-tab-badge" id="badge-content" hidden></span></button>
         <button type="button" class="dash-tab-btn" role="tab" data-tab="site" id="dashtab-site" aria-controls="tab-site" aria-selected="false">Site<span class="dash-tab-badge" id="badge-site" hidden></span></button>
@@ -475,6 +485,7 @@
       <label class="dash-tabs-mobile" for="dash-tab-select">Section
         <select id="dash-tab-select">
           <option value="triage">Triage</option>
+          <option value="stats">Stats</option>
           <option value="users">Users</option>
           <option value="content">Content</option>
           <option value="site">Site</option>
@@ -507,6 +518,13 @@
         </label>
         <div id="dmr-list"></div>
       </section>
+      <section class="panel num-panel">
+        <h3>Direct Messages</h3>
+        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
+          Numbers only. A conversation can be read once it is reported.
+        </p>
+        <div id="dms-stats"></div>
+      </section>
       <section class="panel">
         <h3>Comments <span class="count-pill" id="cmt-count"></span></h3>
         <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
@@ -525,7 +543,28 @@
       </section>
       </div>
 
+      <div class="dash-tab-panel" id="tab-stats" role="tabpanel" aria-labelledby="dashtab-stats" hidden>
+      <section class="panel num-panel">
+        <h3>Members</h3>
+        <div id="st-members"></div>
+        <p class="note">Active means they logged in, edited or commented.</p>
+      </section>
+      <section class="panel num-panel">
+        <h3>Activity</h3>
+        <div id="st-activity"></div>
+      </section>
+      </div>
+
       <div class="dash-tab-panel" id="tab-users" role="tabpanel" aria-labelledby="dashtab-users" hidden>
+      <section class="panel num-panel" id="mr-panel">
+        <h3>Member record</h3>
+        <div class="act-filters">
+          <input type="text" id="mr-user" placeholder="username">
+          <button type="button" class="small-btn" id="mr-open">Open</button>
+        </div>
+        <div class="toast" id="mr-toast"></div>
+        <div id="mr-out"></div>
+      </section>
       <!-- NEW ACCOUNTS -->
       <section class="panel">
         <h3>New accounts <span class="count-pill" id="nu-count"></span></h3>
@@ -553,6 +592,13 @@
         </p>
         <div class="act-filters">
           <input type="text" id="u-q" placeholder="search name or email">
+          <select id="u-show" aria-label="Show">
+            <option value="">newest</option>
+            <option value="seen">last login</option>
+            <option value="pages">most pages</option>
+            <option value="admins">admins</option>
+            <option value="banned">banned</option>
+          </select>
           <button type="button" class="small-btn" id="u-search">Search</button>
         </div>
         <div id="u-list"></div>
@@ -1756,6 +1802,161 @@
       });
     });
 
+    /* ---- numbers ---- */
+    function count(n, one, many){ return Number(n || 0).toLocaleString() + ' ' + (n === 1 ? one : many || one + 's'); }
+    function statTiles(list){
+      return '<div class="stat-row">' + list.map(function(s){
+        return '<div class="stat"><div class="num">' + Number(s[0] || 0).toLocaleString() + '</div><div class="lbl">' + s[1] + '</div></div>';
+      }).join('') + '</div>';
+    }
+    function loadStats(){
+      getJSON('/api/admin/stats').then(function(d){
+        if (!d || d.error) {
+          $('st-members').innerHTML = $('st-activity').innerHTML = '<p class="note">Could not load.</p>';
+          return;
+        }
+        var m = d.members, a = d.activity;
+        $('st-members').innerHTML = statTiles([
+          [m.total, 'Total users'], [m.newDay, 'New, 24 hours'], [m.newWeek, 'New, 7 days'],
+          [m.newMonth, 'New, 30 days'], [m.published, 'Have published'],
+          [m.activeDay, 'Active, 24 hours'], [m.activeWeek, 'Active, 7 days'],
+          [m.activeMonth, 'Active, 30 days'], [m.unverified, 'Unverified email'], [m.banned, 'Banned']
+        ]);
+        $('st-activity').innerHTML = statTiles([
+          [a.pages, 'Published pages'], [a.drafts, 'Drafts'], [a.newWeek, 'New pages, 7 days'],
+          [a.newMonth, 'New pages, 30 days'], [a.favorites, 'Favorites'],
+          [a.editsWeek, 'Edits, 7 days'], [a.editsMonth, 'Edits, 30 days'],
+          [a.comments, 'Comments'], [a.commentsMonth, 'Comments, 30 days'], [a.commentsRemoved, 'Comments removed']
+        ]);
+      });
+    }
+
+    /* ---- one member's record ---- */
+    var mrName = '';
+    function recordBtn(name){
+      return name ? '<button type="button" class="mini-act ok" data-record="' + esc(name) + '">Record</button>' : '';
+    }
+    function openRecord(name){
+      // A redraw of the same record keeps a note still being typed.
+      var typed = mrName === name && $('mr-note') ? $('mr-note').value : '';
+      mrName = name;
+      $('mr-user').value = name;
+      var out = $('mr-out');
+      out.innerHTML = '<p class="note">Loading…</p>';
+      return getJSON('/api/admin/member?u=' + encodeURIComponent(name)).then(function(d){
+        if (mrName !== name) return;
+        if (!d || d.error) { out.innerHTML = '<p class="note">' + esc((d && d.error) || 'Could not load.') + '</p>'; return; }
+        var u = d.user, c = d.counts;
+        var facts = [
+          esc(u.email || 'no email') + (u.email && !u.email_verified ? ' (unverified)' : '') +
+            (u.discord_username ? ' · Discord ' + esc(u.discord_username) : ''),
+          'Joined ' + esc(relTime(u.created_at)) + (u.seen ? ' · active ' + esc(relTime(u.seen)) : ''),
+          count(c.published, 'published page') + ' · ' + count(c.drafts, 'draft') + ' · ' + c.deleted + ' deleted',
+          count(c.comments, 'comment') + ' · ' + c.commentsRemoved + ' removed · ' + count(c.commentReports, 'report'),
+          count(c.dms, 'DM') + ' to ' + count(c.dmPeople, 'person', 'people') + ' · blocked by ' + c.blockedBy +
+            ' · reported ' + count(c.dmReportsAbout, 'time') + ' · made ' + count(c.dmReportsBy, 'report'),
+          count(c.modmail, 'message') + ' to the admins'
+        ];
+        var acts = '';
+        if (u.id !== d.me) acts += '<a class="mini-act ok" style="text-decoration:none" href="/messages?to=' + encodeURIComponent(u.username) + '">Message</a>';
+        if (c.comments) acts += '<button type="button" class="mini-act bad" data-mr-act="comments">Remove all comments</button>';
+        if (!u.is_admin && !u.banned) acts += '<button type="button" class="mini-act bad" data-mr-act="ban" data-id="' + u.id + '" data-user="' + esc(u.username) + '">Ban + unpublish</button>';
+        out.setAttribute('data-user-id', u.id);
+        out.innerHTML =
+          '<div class="mr-facts">' + dmrUserLink(u.username) +
+            (u.display_name && u.display_name !== u.username ? ' ' + esc(u.display_name) : '') +
+            (u.is_admin ? ' <span class="tag tag-promote">admin</span>' : '') +
+            (u.banned ? ' <span class="tag tag-ban">banned</span>' : '') +
+            '<br>' + facts.join('<br>') + '</div>' +
+          (acts ? '<div class="mr-acts">' + acts + '</div>' : '') +
+          '<div class="dms-head">Notes, admins only</div>' +
+          d.notes.map(function(n){
+            return '<div class="adm-row"><span class="grow" style="white-space:pre-wrap">' + esc(n.body) + '</span>' +
+              '<span class="dim" title="' + esc(absTime(n.ts)) + '">' + esc(n.author || 'admin') + ' · ' + esc(relTime(n.ts)) + '</span>' +
+              '<button type="button" class="mini-act bad" data-mr-act="note-delete" data-id="' + n.id + '">Delete</button></div>';
+          }).join('') +
+          '<textarea class="adm-textarea" id="mr-note" rows="2" maxlength="2000" aria-label="New note" style="border-radius:0;margin-top:8px"></textarea>' +
+          '<div class="mr-acts"><button type="button" class="small-btn" data-mr-act="note">Add note</button></div>' +
+          (d.comments.length ? '<div class="dms-head">Latest comments</div>' + d.comments.map(function(x){
+            return '<div class="adm-row"><span class="grow">' + esc(cmtSnippet(x.body) || '(image)') + '</span>' +
+              '<span class="dim"><a href="' + esc(pubUrl(x.entity_type, x.slug)) + '#sec-comments" target="_blank">' + esc(x.slug) + '</a> · ' +
+              esc(relTime(x.ts)) + (x.status !== 'visible' ? ' · ' + esc(x.status) : '') + '</span></div>';
+          }).join('') : '') +
+          (d.log.length ? '<div class="dms-head">Latest activity</div><ul class="feed">' + d.log.map(renderActivityRow).join('') + '</ul>' : '');
+        $('mr-note').value = typed;
+      });
+    }
+    $('mr-open').addEventListener('click', function(){ var v = $('mr-user').value.trim(); if (v) { $('mr-toast').textContent = ''; openRecord(v); } });
+    $('mr-user').addEventListener('keydown', function(e){ if (e.key === 'Enter') $('mr-open').click(); });
+    document.addEventListener('click', function(e){
+      var go = e.target.closest && e.target.closest('[data-record]');
+      if (!go) return;
+      if ($('tab-users').hidden) showTab('users', { push: true });
+      $('mr-toast').textContent = '';
+      openRecord(go.getAttribute('data-record'));
+      $('mr-panel').scrollIntoView();
+    });
+    $('mr-out').addEventListener('click', function(e){
+      var btn = e.target.closest('[data-mr-act]');
+      if (!btn) return;
+      var act = btn.getAttribute('data-mr-act'), name = mrName;
+      var id = parseInt($('mr-out').getAttribute('data-user-id'), 10);
+      var send = function(path, body, done){
+        btn.disabled = true;
+        return postJSON(path, body).then(function(res){
+          if (res.body && res.body.ok && act === 'note') $('mr-note').value = '';
+          if (res.body && res.body.ok) return openRecord(name).then(function(){ if (done) setToast('mr-toast', true, done); });
+          btn.disabled = false;
+          setToast('mr-toast', false, (res.body && res.body.error) || 'Failed.');
+        });
+      };
+      if (act === 'note') return send('/api/admin/member-note', { user: id, body: $('mr-note').value });
+      if (act === 'note-delete') {
+        if (confirm('Delete this note?')) send('/api/admin/member-note', { action: 'delete', id: btn.getAttribute('data-id') });
+        return;
+      }
+      if (act === 'ban') return banPurge(btn, 'mr-toast', function(){ openRecord(name); });
+      btn.disabled = true;
+      postJSON('/api/admin/user', { id: id, action: 'remove-comments', dryRun: true }).then(function(res){
+        btn.disabled = false;
+        if (!res.body || !res.body.ok) return setToast('mr-toast', false, (res.body && res.body.error) || 'Failed.');
+        var what = count(res.body.total, 'comment');
+        if (!confirm('Remove ' + what + ' by ' + name + '? Each one can be restored from Comments on the Triage tab.')) return;
+        send('/api/admin/user', { id: id, action: 'remove-comments', dryRun: false }, 'Removed ' + what + '.');
+      });
+    });
+
+    /* ---- direct message numbers (never the messages) ---- */
+    function loadDmStats(){
+      var box = $('dms-stats');
+      var fail = function(){ box.innerHTML = '<p class="note">Could not load.</p>'; };
+      getJSON('/api/admin/dm-stats').then(function(d){
+        if (!d || d.error) return fail();
+        var list = function(title, rows, text){
+          if (!rows.length) return '';
+          return '<div class="dms-head">' + title + '</div>' + rows.map(function(r){
+            return '<div class="adm-row"><span class="grow">' + dmrUserLink(r.username) + '</span>' +
+              '<span class="dim">' + text(r) + '</span>' + recordBtn(r.username) + '</div>';
+          }).join('');
+        };
+        box.innerHTML = statTiles([
+          [d.day, 'Messages, 24 hours'], [d.week, 'Messages, 7 days'],
+          [d.month, 'Messages, 30 days'], [d.total, 'Messages, all time'],
+          [d.activeSenders, 'People writing, 30 days'], [d.activeConversations, 'Conversations, 30 days'],
+          [d.conversations, 'Conversations, all time'], [d.unread, 'Unread'],
+          [d.blocks, 'Blocks'], [d.reports, 'Reports']
+        ]) +
+        list('Most messages, 30 days', d.topSenders, function(r){
+          return count(r.messages, 'message', 'messages') + ' to ' + count(r.people, 'person', 'people');
+        }) +
+        list('Most blocked', d.mostBlocked, function(r){
+          return 'blocked by ' + count(r.n, 'person', 'people');
+        }) +
+        '<p class="note">Leaves out ' + count(d.notices, 'automatic notice', 'automatic notices') +
+          ' (comments, badges, edits) and anything both people deleted.</p>';
+      }).catch(fail);
+    }
+
     /* ---- users panel ---- */
     /* ---- new-account watchlist ---- */
     function nuRow(u){
@@ -1775,9 +1976,10 @@
         '<span style="opacity:.6;font-size:.85rem">' + esc(String(u.created_at || '').slice(0, 16)) + '</span>' +
         (flags.length ? '<span style="font-size:.82rem">' + flags.join(' · ') + '</span>' : '') +
         '<span style="font-size:.85rem;opacity:.85">' + (out.length ? esc(out.join(' · ')) : '<em style="opacity:.5">nothing posted</em>') + '</span>' +
+        '<span style="margin-left:auto">' + recordBtn(u.username) + '</span>' +
         (u.is_admin || u.banned ? '' :
           '<button type="button" class="nu-banpurge" data-id="' + u.id + '" data-user="' + esc(u.username) + '"' +
-          ' style="margin-left:auto;font-size:.78rem;padding:3px 9px">Ban + unpublish</button>') +
+          ' style="font-size:.78rem;padding:3px 9px">Ban + unpublish</button>') +
         '</div>';
     }
 
@@ -1805,51 +2007,53 @@
        republishing. */
     function wireBanPurge(){
       Array.prototype.forEach.call(document.querySelectorAll('.nu-banpurge'), function(btn){
-        btn.addEventListener('click', function(){
-          var id = btn.getAttribute('data-id'), user = btn.getAttribute('data-user');
-          var toast = $('nu-toast');
-          btn.disabled = true;
-          fetch('/api/admin/user', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-            body: JSON.stringify({ id: id, action: 'ban-purge', dryRun: true })
-          })
-          .then(function(r){ return r.json(); })
-          .then(function(d){
-            if (!d || d.error) throw new Error((d && d.error) || 'Could not check.');
-            var msg = 'Ban ' + user + ' and unpublish ' + d.total + ' published page' +
-              (d.total === 1 ? '' : 's') + '?\n\n' +
-              'Characters: ' + (d.counts.character || 0) + '\n' +
-              'Collections: ' + (d.counts.collection || 0) + '\n' +
-              'Scripts: ' + (d.counts.script || 0) + '\n\n' +
-              'Nothing is deleted — the pages become drafts, so this is reversible.';
-            if (!confirm(msg)) { btn.disabled = false; return; }
-            return fetch('/api/admin/user', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-              body: JSON.stringify({ id: id, action: 'ban-purge' })
-            })
-            .then(function(r){ return r.json(); })
-            .then(function(res){
-              if (!res || res.error) throw new Error((res && res.error) || 'Failed.');
-              toast.className = 'toast ok';
-              toast.textContent = 'Banned ' + user + ' and unpublished ' + res.total + ' page' + (res.total === 1 ? '' : 's') + '.';
-              loadNewUsers();
-              if (typeof loadUsers === 'function') loadUsers();
-            });
-          })
-          .catch(function(e){
-            btn.disabled = false;
-            toast.className = 'toast err';
-            toast.textContent = (e && e.message) || 'Could not complete that.';
-          });
+        btn.addEventListener('click', function(){ banPurge(btn, 'nu-toast'); });
+      });
+    }
+    function banPurge(btn, toastId, done){
+      var id = btn.getAttribute('data-id'), user = btn.getAttribute('data-user');
+      var toast = $(toastId);
+      btn.disabled = true;
+      fetch('/api/admin/user', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ id: id, action: 'ban-purge', dryRun: true })
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d || d.error) throw new Error((d && d.error) || 'Could not check.');
+        var msg = 'Ban ' + user + ' and unpublish ' + d.total + ' published page' +
+          (d.total === 1 ? '' : 's') + '?\n\n' +
+          'Characters: ' + (d.counts.character || 0) + '\n' +
+          'Collections: ' + (d.counts.collection || 0) + '\n' +
+          'Scripts: ' + (d.counts.script || 0) + '\n\n' +
+          'Nothing is deleted — the pages become drafts, so this is reversible.';
+        if (!confirm(msg)) { btn.disabled = false; return; }
+        return fetch('/api/admin/user', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ id: id, action: 'ban-purge' })
+        })
+        .then(function(r){ return r.json(); })
+        .then(function(res){
+          if (!res || res.error) throw new Error((res && res.error) || 'Failed.');
+          toast.className = 'toast ok';
+          toast.textContent = 'Banned ' + user + ' and unpublished ' + res.total + ' page' + (res.total === 1 ? '' : 's') + '.';
+          loadNewUsers();
+          if (done) done();
+          if (typeof loadUsers === 'function') loadUsers();
         });
+      })
+      .catch(function(e){
+        btn.disabled = false;
+        toast.className = 'toast err';
+        toast.textContent = (e && e.message) || 'Could not complete that.';
       });
     }
 
     function loadUsers(){
       var q = $('u-q').value.trim();
-      getJSON('/api/admin/users' + (q ? '?q=' + encodeURIComponent(q) : '')).then(function(d){
+      getJSON('/api/admin/users?show=' + $('u-show').value + '&q=' + encodeURIComponent(q)).then(function(d){
         if (!d || !d.users) return;
-        $('u-count').textContent = d.users.length || '';
+        $('u-count').textContent = d.total > d.users.length ? d.users.length + ' of ' + d.total.toLocaleString() : d.total || '';
         var box = $('u-list');
         if (!d.users.length) { box.innerHTML = '<p class="note">No users match.</p>'; return; }
         box.innerHTML = d.users.map(function(u){
@@ -1858,7 +2062,7 @@
           if (u.is_admin) badges += ' <span class="tag tag-promote">admin</span>';
           if (u.banned) badges += ' <span class="tag tag-ban">banned</span>';
           var pages = (u.characters || 0) + (u.scripts || 0) + (u.collections || 0);
-          var btns = '';
+          var btns = recordBtn(u.username);
           if (!isMe) {
             btns += '<a class="mini-act ok" style="text-decoration:none" href="/messages?to=' + encodeURIComponent(u.username) + '">Message</a>';
             if (u.banned) btns += '<button type="button" class="mini-act ok" data-u-act="unban">Unban</button>';
@@ -1881,6 +2085,7 @@
       });
     }
     $('u-search').addEventListener('click', loadUsers);
+    $('u-show').addEventListener('change', loadUsers);
     $('u-q').addEventListener('keydown', function(e){ if (e.key === 'Enter') loadUsers(); });
     document.addEventListener('click', function(e){
       var btn = e.target.closest && e.target.closest('[data-u-act]');
@@ -2001,7 +2206,7 @@
           acts += ' <button type="button" class="small-btn alt cmt-act" data-id="' + c.id + '" data-action="purge">Purge</button>';
           return '<div class="adm-row" style="align-items:flex-start;flex-wrap:wrap;gap:6px">' +
             '<span class="grow" style="min-width:220px">' +
-              '<strong>' + esc(c.username || '[deleted user]') + '</strong> ' +
+              '<strong>' + esc(c.username || '[deleted user]') + '</strong> ' + recordBtn(c.username) + ' ' +
               '<span class="dim">on <a href="' + esc(pubUrl(c.entity_type, c.slug)) + '" target="_blank">' +
                 esc(c.entity_type) + '/' + esc(c.slug) + '</a> · ' + esc(String(c.ts || '').slice(0, 16)) +
                 (c.parent_id ? ' · reply to #' + c.parent_id : '') +
@@ -3793,7 +3998,8 @@
        Triage is the default because it is the only tab that answers
        "is anything waiting for me?". */
     var TAB_LOADERS = {
-      triage:  [loadMessages, loadDmReports, loadComments],
+      triage:  [loadMessages, loadDmReports, loadDmStats, loadComments],
+      stats:   [loadStats],
       users:   [loadUsers, loadNewUsers],
       content: [],
       site:    [loadAnnouncement, loadNews],
@@ -3801,7 +4007,7 @@
       maint:   []
     };
     var tabLoaded = {};
-    var TAB_KEYS = ['triage','users','content','site','health','maint'];
+    var TAB_KEYS = ['triage','stats','users','content','site','health','maint'];
 
     function showTab(key, opts){
       if (TAB_KEYS.indexOf(key) === -1) key = 'triage';
@@ -4028,6 +4234,7 @@
         return [];
       });
       mount('u-q', users);
+      mount('mr-user', users);
       mount('act-user', users);
       mount('sto-user', users);
       mount('tgo-user', users);

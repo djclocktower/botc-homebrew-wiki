@@ -80,6 +80,7 @@
  *   POST /api/messages/report -> report a conversation to the admins ({with, reason})
  *   GET  /api/admin/dm-reports -> reported conversations (?status=open|all)
  *   POST /api/admin/dm-report  -> resolve/reopen/delete one report
+ *   GET  /api/admin/dm-stats   -> DM counts only: no text, and never who wrote to whom
  *   GET  /api/admin/dm-thread  -> transcript of a REPORTED conversation (?a=&b=)
  *
  *   -- comments (character / collection / script / news pages) --
@@ -261,9 +262,12 @@
  *   POST /api/admin/rollback  -> roll a page back to an earlier revision
  *   POST /api/admin/restore   -> admin: restore a soft-deleted page
  *   POST /api/admin/purge     -> admin: permanently delete a soft-deleted page
- *   GET  /api/admin/users     -> user list (?q= search) for the users panel
+ *   GET  /api/admin/users     -> user list (?q= search, ?show= seen|pages|admins|banned)
+ *   GET  /api/admin/stats     -> member and activity numbers for the Stats tab
+ *   GET  /api/admin/member    -> one account's record (?u=): counts, notes, comments, log
+ *   POST /api/admin/member-note -> add or delete an admins-only note on an account
  *   GET  /api/admin/user-names -> every handle, for the dashboard type-ahead
- *   POST /api/admin/user      -> ban/unban/promote/demote/reset-link for a user
+ *   POST /api/admin/user      -> ban/unban/promote/demote/reset-link/remove-comments
  *   GET  /api/admin/messages  -> modmail inbox (?status=open|all), newest
  *                                ACTIVITY first, each row flagged `waiting`
  *                                when the member spoke last
@@ -3705,11 +3709,19 @@ async function touchModmail(env, id, reopen) {
 // (sender_deleted / recipient_deleted); rows hidden by BOTH sides are purged.
 // `dm_blocks` stores per-user block lists (admins bypass blocks so the
 // admin <-> user channel always works).
+// `is_notice` marks the rows the wiki wrote itself (a comment, a badge, an
+// edit). They ride this table for the unread count, and nobody typed them as a
+// message, so the dashboard's DM numbers leave them out. NULL is a row written
+// by code without the column: every older row, and whatever the live Worker
+// writes while a preview of newer code shares its database. There
+// sender_deleted=1 is the sign of a notice, which hiding a conversation would
+// blur, so /api/messages/delete settles it first.
+const DM_WRITTEN = 'COALESCE(is_notice, sender_deleted)=0';
 let _dmReady = false;
 async function ensureDmTables(env) {
   if (_dmReady) return;
   if (await schemaHas(env, {
-    tables: { dms: [], dm_blocks: [], dm_reports: [] },
+    tables: { dms: ['is_notice'], dm_blocks: [], dm_reports: [] },
     indexes: ['idx_dms_recipient', 'idx_dms_sender', 'idx_dm_reports_status']
   })) { _dmReady = true; return; }
   await env.DB.prepare(
@@ -3751,8 +3763,41 @@ async function ensureDmTables(env) {
   await env.DB.prepare(
     "CREATE INDEX IF NOT EXISTS idx_dm_reports_status ON dm_reports(status)"
   ).run();
+  try { await env.DB.prepare('ALTER TABLE dms ADD COLUMN is_notice INTEGER').run(); }
+  catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   _dmReady = true;
 }
+
+// ---- admins' notes on an account ----
+// Written and read on the dashboard only. Nothing sends one to the member.
+let _modNotesReady = false;
+async function ensureModNotes(env) {
+  if (_modNotesReady) return;
+  if (!(await schemaHas(env, { tables: { mod_notes: [] }, indexes: ['idx_mod_notes_user'] }))) {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS mod_notes (
+         id      INTEGER PRIMARY KEY AUTOINCREMENT,
+         ts      TEXT NOT NULL DEFAULT (datetime('now')),
+         user_id INTEGER NOT NULL,
+         author  TEXT,
+         body    TEXT NOT NULL
+       )`
+    ).run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_mod_notes_user ON mod_notes(user_id, id)').run();
+  }
+  _modNotesReady = true;
+}
+// A dashboard count over a table that may not have been created yet. Any other
+// failure is thrown: a number nobody could read must not show as 0.
+async function adminCount(env, sql, ...binds) {
+  try {
+    const row = await env.DB.prepare(sql).bind(...binds).first();
+    return Number(row && row.n) || 0;
+  } catch (e) { if (isMissingSchema(e)) return 0; throw e; }
+}
+// When an account was last here: its last login, or the last thing it did that
+// the log keeps (a session lasts a month, so a login alone is too old).
+const LAST_ACTIVE_SQL = "max(COALESCE(u.last_login,''), COALESCE((SELECT MAX(ts) FROM activity_log WHERE user_id=u.id),''))";
 
 // ---- comments (character / collection / script / news pages) ----
 // One flat thread per page — no nesting, which keeps the mobile layout
@@ -4569,7 +4614,7 @@ async function notifyComment(env, opts) {
       const text = what + ' \u201c' + (target.name || target.slug) + '\u201d:\n\n\u201c' +
         quote + '\u201d\n\n' + link;
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(fromId, id, text).run();
     }
   } catch { /* a failed notification must never fail the comment */ }
@@ -5253,7 +5298,7 @@ async function notifyEditorsAdded(env, opts) {
         ' You can edit it, but only they can publish or delete it.' +
         (path ? '\n\n' + (origin || '') + path : '');
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(fromId, e.id, text).run();
     }
   } catch { /* a notification must never break a save */ }
@@ -5816,7 +5861,7 @@ async function notifySuggestionAnswer(env, sug, row, verdict, reply, fromId, ori
       '\n\n' + (origin || '') + '/suggestions?type=' + encodeURIComponent(sug.entity_type) +
       '&slug=' + encodeURIComponent(sug.slug);
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, sug.user_id, text).run();
   } catch { /* a notification must never break a decision */ }
 }
@@ -5838,7 +5883,7 @@ async function notifyPageEdit(env, opts) {
       (origin || '') + path + '\n\nSee or undo changes in the page history: ' + (origin || '') + '/history?type=' +
       encodeURIComponent(opts.type) + '&slug=' + encodeURIComponent(opts.slug);
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, ownerId, text).run();
   } catch { /* a notification must never break a save */ }
 }
@@ -5982,7 +6027,7 @@ async function notifyCollectionDrafted(env, opts) {
         '\n\nNothing is lost. Fix ' + (many ? 'them' : 'it') + ' and publish again: ' +
         (opts.origin || '') + (e.set ? opts.editHref : '/drafts');
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(opts.fromId, id, text).run().catch(() => {});
     }
   } catch { /* a notification must never fail the moderation act */ }
@@ -6002,7 +6047,7 @@ async function notifyDrafted(env, opts) {
       '\n\nNothing is lost. Fix it and publish it again: ' +
       (origin || '') + opts.editHref;
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, ownerId, text).run();
   } catch { /* a notification must never fail the moderation act */ }
 }
@@ -8118,7 +8163,7 @@ async function tellBadges(env, fromId, people) {
         const before = old ? readBadgeMessage(old.body).filter(g => !p.got.some(n => n.name === g.name)) : [];
         const link = p.got.some(g => !g.hidden) || (old && old.body.includes('on your profile: '))
           ? canonicalOrigin(env) + '/u/' + encodeURIComponent(p.username) : '';
-        const send = env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)')
+        const send = env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)')
           .bind(fromId, p.id, badgeMessage([...before, ...p.got], link));
         return old ? [env.DB.prepare('DELETE FROM dms WHERE id=? AND read_at IS NULL').bind(old.id), send] : [send];
       }));
@@ -14938,15 +14983,25 @@ const app = {
                 (SELECT COUNT(*) FROM scripts     WHERE owner_id=u.id AND status IS NOT 'deleted') AS scripts,
                 (SELECT COUNT(*) FROM collections WHERE owner_id=u.id AND status IS NOT 'deleted') AS collections
          FROM users u`;
-      const binds = [];
+      const binds = [], where = [];
       if (q) {
-        sql += ' WHERE u.username LIKE ? OR u.display_name LIKE ? OR u.email LIKE ?';
+        where.push('(u.username LIKE ? OR u.display_name LIKE ? OR u.email LIKE ?)');
         const like = '%' + q + '%';
         binds.push(like, like, like);
       }
-      sql += ' ORDER BY u.created_at DESC LIMIT 200';
-      const { results } = await env.DB.prepare(sql).bind(...binds).all();
-      return jsonResponse({ users: results || [], me: sess.userId });
+      const show = url.searchParams.get('show') || '';
+      if (show === 'admins') where.push('u.is_admin=1');
+      if (show === 'banned') where.push('COALESCE(u.banned,0)=1');
+      const filter = where.length ? ' WHERE ' + where.join(' AND ') : '';
+      const order = show === 'seen' ? 'u.last_login DESC, '
+        : show === 'pages' ? '(characters + scripts + collections) DESC, ' : '';
+      sql += filter + ' ORDER BY ' + order + 'u.created_at DESC LIMIT 200';
+      // The list stops at 200, so how many there are is asked separately.
+      const [{ results }, count] = await Promise.all([
+        env.DB.prepare(sql).bind(...binds).all(),
+        env.DB.prepare('SELECT COUNT(*) AS n FROM users u' + filter).bind(...binds).first()
+      ]);
+      return jsonResponse({ users: results || [], total: (count && count.n) || 0, me: sess.userId });
     }
 
     // ---- every handle, for the dashboard's type-ahead ----
@@ -15082,6 +15137,7 @@ const app = {
 
     if (method === 'GET' && path === '/api/admin/new-users') {
       await ensureBanColumn(env);
+      await ensureDmTables(env);
       const days = Math.min(90, Math.max(1, parseInt(url.searchParams.get('days'), 10) || 7));
       const { results } = await env.DB.prepare(
         `SELECT u.id, u.username, u.display_name, u.email, u.created_at,
@@ -15090,7 +15146,7 @@ const app = {
                 (SELECT COUNT(*) FROM collections o WHERE o.owner_id = u.id) AS collections,
                 (SELECT COUNT(*) FROM scripts     s WHERE s.owner_id = u.id) AS scripts,
                 (SELECT COUNT(*) FROM comments    m WHERE m.user_id  = u.id) AS comments,
-                (SELECT COUNT(*) FROM dms         d WHERE d.sender_id = u.id) AS dms_sent
+                (SELECT COUNT(*) FROM dms         d WHERE d.sender_id = u.id AND ${DM_WRITTEN}) AS dms_sent
            FROM users u
           WHERE u.created_at >= datetime('now', ?)
           ORDER BY u.created_at DESC
@@ -15162,6 +15218,137 @@ const app = {
         env.DB.prepare("SELECT COUNT(*) AS n FROM dm_reports WHERE status='open'").first()
       ]);
       return jsonResponse({ reports: list.results || [], openCount: open ? open.n : 0 });
+    }
+
+    // ---------- ADMIN: WIKI STATISTICS ----------
+    if (method === 'GET' && path === '/api/admin/stats') {
+      const sess = await adminSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+      await ensureBanColumn(env);
+      const n = (sql, ...binds) => adminCount(env, sql, ...binds);
+      const since = (col, days) => `${col} >= datetime('now','-${days} day')`;
+      const pages = where => Promise.all(['characters', 'scripts', 'collections', 'pages'].map(t =>
+        n(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`))).then(a => a.reduce((x, y) => x + y, 0));
+      const edits = days => n(
+        `SELECT COUNT(*) AS n FROM activity_log WHERE ${since('ts', days)} AND action IN ('create','update')
+          AND entity_type IN ('character','script','collection','wikipage')`);
+      const [members, published, livePages, drafts, newWeek, newMonth, editsWeek, editsMonth,
+        comments, commentsMonth, commentsRemoved, favorites] = await Promise.all([
+        env.DB.prepare(
+          `SELECT COUNT(*) AS total,
+                  COUNT(CASE WHEN ${since('created_at', 1)} THEN 1 END) AS newDay,
+                  COUNT(CASE WHEN ${since('created_at', 7)} THEN 1 END) AS newWeek,
+                  COUNT(CASE WHEN ${since('created_at', 30)} THEN 1 END) AS newMonth,
+                  COUNT(CASE WHEN ${since('seen', 1)} THEN 1 END) AS activeDay,
+                  COUNT(CASE WHEN ${since('seen', 7)} THEN 1 END) AS activeWeek,
+                  COUNT(CASE WHEN ${since('seen', 30)} THEN 1 END) AS activeMonth,
+                  COUNT(CASE WHEN COALESCE(email_verified,0)=0 THEN 1 END) AS unverified,
+                  COUNT(CASE WHEN COALESCE(banned,0)=1 THEN 1 END) AS banned
+             FROM (SELECT u.created_at, u.email_verified, u.banned, ${LAST_ACTIVE_SQL} AS seen FROM users u)`).first(),
+        n(`SELECT COUNT(*) AS n FROM (
+             SELECT owner_id FROM characters WHERE status='published' AND owner_id IS NOT NULL
+             UNION SELECT owner_id FROM scripts WHERE status='published' AND owner_id IS NOT NULL
+             UNION SELECT owner_id FROM collections WHERE status='published' AND owner_id IS NOT NULL)`),
+        pages("status='published'"),
+        pages("status='draft'"),
+        pages("status='published' AND " + since('created_at', 7)),
+        pages("status='published' AND " + since('created_at', 30)),
+        edits(7), edits(30),
+        n("SELECT COUNT(*) AS n FROM comments WHERE status='visible'"),
+        n("SELECT COUNT(*) AS n FROM comments WHERE status='visible' AND " + since('ts', 30)),
+        n("SELECT COUNT(*) AS n FROM comments WHERE status='removed'"),
+        n('SELECT COUNT(*) AS n FROM favorites')
+      ]);
+      return jsonResponse({
+        members: { ...members, published },
+        activity: { pages: livePages, drafts, newWeek, newMonth, editsWeek, editsMonth,
+          comments, commentsMonth, commentsRemoved, favorites }
+      });
+    }
+
+    // ---------- ADMIN: ONE MEMBER'S RECORD ----------
+    // Everything a decision about an account needs, in one place. Their DMs
+    // are numbers here too, for the reason given below.
+    if (method === 'GET' && path === '/api/admin/member') {
+      const sess = await adminSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+      const found = await findUserByUsername(env, (url.searchParams.get('u') || '').trim());
+      if (!found) return jsonResponse({ error: 'No such user.' }, { status: 404 });
+      await Promise.all([ensureBanColumn(env), ensureModNotes(env), ensureCommentTables(env), ensureDmTables(env)]);
+      const id = found.id;
+      const n = (sql, ...binds) => adminCount(env, sql, ...binds);
+      const [user, published, drafts, deleted, comments, commentsRemoved, commentReports, dms, blockedBy,
+        dmReportsAbout, dmReportsBy, modmail, notes, recentComments, log] = await Promise.all([
+        env.DB.prepare(
+          `SELECT u.id, u.username, u.display_name, u.email, COALESCE(u.email_verified,0) AS email_verified,
+                  u.discord_username, u.is_admin, COALESCE(u.banned,0) AS banned, u.created_at,
+                  ${LAST_ACTIVE_SQL} AS seen
+             FROM users u WHERE u.id=?`).bind(id).first(),
+        ...['published', 'draft', 'deleted'].map(status =>
+          Promise.all(['characters', 'scripts', 'collections', 'pages'].map(t =>
+            n(`SELECT COUNT(*) AS n FROM ${t} WHERE owner_id=? AND status=?`, id, status)))
+            .then(a => a.reduce((x, y) => x + y, 0))),
+        n("SELECT COUNT(*) AS n FROM comments WHERE user_id=? AND status='visible'", id),
+        n("SELECT COUNT(*) AS n FROM comments WHERE user_id=? AND status='removed'", id),
+        n('SELECT COUNT(*) AS n FROM comment_reports r JOIN comments c ON c.id=r.comment_id WHERE c.user_id=?', id),
+        env.DB.prepare(
+          `SELECT COUNT(*) AS messages, COUNT(DISTINCT recipient_id) AS people FROM dms WHERE sender_id=? AND ${DM_WRITTEN}`
+        ).bind(id).first(),
+        n('SELECT COUNT(*) AS n FROM dm_blocks WHERE blocked_id=?', id),
+        n('SELECT COUNT(*) AS n FROM dm_reports WHERE reported_id=?', id),
+        n('SELECT COUNT(*) AS n FROM dm_reports WHERE reporter_id=?', id),
+        n('SELECT COUNT(*) AS n FROM messages WHERE user_id=?', id),
+        env.DB.prepare('SELECT id, ts, author, body FROM mod_notes WHERE user_id=? ORDER BY id DESC LIMIT 100').bind(id).all(),
+        env.DB.prepare('SELECT id, ts, entity_type, slug, body, status FROM comments WHERE user_id=? ORDER BY id DESC LIMIT 5').bind(id).all(),
+        env.DB.prepare(
+          `SELECT id, ts, username, action, entity_type, entity_slug, entity_name FROM activity_log
+            WHERE user_id=? ORDER BY ts DESC, id DESC LIMIT 10`).bind(id).all()
+      ]);
+      return jsonResponse({
+        me: sess.userId, user,
+        counts: { published, drafts, deleted, comments, commentsRemoved, commentReports,
+          dms: dms.messages, dmPeople: dms.people, blockedBy, dmReportsAbout, dmReportsBy, modmail },
+        notes: notes.results || [], comments: recentComments.results || [], log: log.results || []
+      });
+    }
+
+    // ---------- ADMIN: DM STATISTICS ----------
+    // Numbers only. No message text, and never which two people are talking:
+    // an un-reported conversation stays private, its existence included.
+    if (method === 'GET' && path === '/api/admin/dm-stats') {
+      const sess = await adminSession(env, request);
+      if (!sess) return jsonResponse({ error: 'Not authorized' }, { status: 403 });
+      await ensureDmTables(env);
+      const pair = "min(sender_id, recipient_id) || '-' || max(sender_id, recipient_id)";
+      const since = days => `ts >= datetime('now','-${days} day')`;
+      const [totals, notices, blocks, reports, senders, blocked] = (await env.DB.batch([
+        env.DB.prepare(
+          `SELECT COUNT(*) AS total,
+                  COUNT(CASE WHEN ${since(1)} THEN 1 END) AS day,
+                  COUNT(CASE WHEN ${since(7)} THEN 1 END) AS week,
+                  COUNT(CASE WHEN ${since(30)} THEN 1 END) AS month,
+                  COUNT(CASE WHEN read_at IS NULL AND recipient_deleted=0 THEN 1 END) AS unread,
+                  COUNT(DISTINCT ${pair}) AS conversations,
+                  COUNT(DISTINCT CASE WHEN ${since(30)} THEN ${pair} END) AS activeConversations,
+                  COUNT(DISTINCT CASE WHEN ${since(30)} THEN sender_id END) AS activeSenders
+             FROM dms WHERE ${DM_WRITTEN}`),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM dms WHERE NOT (${DM_WRITTEN})`),
+        env.DB.prepare('SELECT COUNT(*) AS n FROM dm_blocks'),
+        env.DB.prepare('SELECT COUNT(*) AS n FROM dm_reports'),
+        env.DB.prepare(
+          `SELECT u.username, COUNT(*) AS messages, COUNT(DISTINCT d.recipient_id) AS people
+             FROM dms d LEFT JOIN users u ON u.id=d.sender_id
+            WHERE ${DM_WRITTEN} AND ${since(30)}
+            GROUP BY d.sender_id ORDER BY messages DESC, d.sender_id LIMIT 10`),
+        env.DB.prepare(
+          `SELECT u.username, COUNT(*) AS n
+             FROM dm_blocks b JOIN users u ON u.id=b.blocked_id
+            GROUP BY b.blocked_id ORDER BY n DESC, b.blocked_id LIMIT 10`)
+      ])).map(x => x.results || []);
+      return jsonResponse({
+        ...totals[0], notices: notices[0].n, blocks: blocks[0].n, reports: reports[0].n,
+        topSenders: senders, mostBlocked: blocked
+      });
     }
 
     // ---------- ADMIN: TRANSCRIPT OF A REPORTED CONVERSATION ----------
@@ -15998,6 +16185,7 @@ const app = {
         await run('DELETE FROM creator_marks WHERE user_id=?', id);
         await run('DELETE FROM badge_awards WHERE user_id=?', id);
         await run('DELETE FROM badge_counts WHERE user_id=?', id);
+        await run('DELETE FROM mod_notes WHERE user_id=?', id).catch(() => {});
         await run('DELETE FROM dm_blocks WHERE user_id=? OR blocked_id=?', id, id);
         // An admin link from a creator name to this handle would hand those
         // pages to whoever registers the name next.
@@ -19044,7 +19232,7 @@ const app = {
         const target = await findUserByUsername(env, String(b.with || '').trim());
         if (!target) return jsonResponse({ error: 'No such user.' }, { status: 404 });
         await env.DB.batch([
-          env.DB.prepare('UPDATE dms SET sender_deleted=1 WHERE sender_id=? AND recipient_id=?')
+          env.DB.prepare('UPDATE dms SET is_notice=COALESCE(is_notice, sender_deleted), sender_deleted=1 WHERE sender_id=? AND recipient_id=?')
             .bind(sess.userId, target.id),
           env.DB.prepare('UPDATE dms SET recipient_deleted=1 WHERE recipient_id=? AND sender_id=?')
             .bind(sess.userId, target.id)
@@ -19148,6 +19336,24 @@ const app = {
             target.username + ' (+ unpublished ' + total + ' page' + (total === 1 ? '' : 's') + ')');
           return jsonResponse({ ok: true, banned: true, counts, total });
         }
+        // Every comment of theirs off the pages at once, the way one is removed
+        // on its own: each is still in the queue and can be restored there.
+        if (action === 'remove-comments') {
+          await ensureCommentTables(env);
+          const total = await adminCount(env, "SELECT COUNT(*) AS n FROM comments WHERE user_id=? AND status='visible'", target.id);
+          if (b.dryRun !== false) return jsonResponse({ ok: true, dryRun: true, username: target.username, total });
+          const by = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
+          await env.DB.batch([
+            env.DB.prepare(
+              `UPDATE comments SET status='hidden' WHERE status='visible' AND user_id<>?1
+                 AND parent_id IN (SELECT id FROM comments WHERE user_id=?1 AND status='visible')`).bind(target.id),
+            env.DB.prepare(
+              `UPDATE comments SET status='removed', pinned=0, removed_by=?, removed_at=datetime('now')
+                WHERE user_id=? AND status='visible'`).bind(by ? by.username : null, target.id)
+          ]);
+          await logActivity(env, sess, 'comment-remove', 'user', null, target.username + ' (' + total + ' comment' + (total === 1 ? '' : 's') + ')');
+          return jsonResponse({ ok: true, total });
+        }
         if (action === 'ban') {
           if (target.is_admin) return jsonResponse({ error: 'Admins cannot be banned. Remove admin first.' }, { status: 400 });
           await env.DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(target.id).run();
@@ -19182,6 +19388,25 @@ const app = {
         } else {
           return jsonResponse({ error: 'Unknown action.' }, { status: 400 });
         }
+        return jsonResponse({ ok: true });
+      }
+
+      // ---- admin: notes on an account ----
+      if (path === '/api/admin/member-note') {
+        await ensureModNotes(env);
+        const b = await request.json().catch(() => ({}));
+        if (b.action === 'delete') {
+          await env.DB.prepare('DELETE FROM mod_notes WHERE id=?').bind(parseInt(b.id, 10) || 0).run();
+          return jsonResponse({ ok: true });
+        }
+        const body = String(b.body || '').trim();
+        if (!body) return jsonResponse({ error: 'Write a note first.' }, { status: 400 });
+        if (body.length > 2000) return jsonResponse({ error: 'A note can be 2,000 characters at most.' }, { status: 400 });
+        const target = await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(parseInt(b.user, 10) || 0).first();
+        if (!target) return jsonResponse({ error: 'No such user.' }, { status: 404 });
+        const by = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(sess.userId).first();
+        await env.DB.prepare('INSERT INTO mod_notes (user_id, author, body) VALUES (?,?,?)')
+          .bind(target.id, by ? by.username : null, body).run();
         return jsonResponse({ ok: true });
       }
 
@@ -19262,7 +19487,7 @@ const app = {
             (images.length ? '\n\n(' + images.length + ' image' + (images.length === 1 ? '' : 's') + ' attached.)' : '') +
             '\n\nRead it and write back: ' + url.origin + '/account?msg=' + id + '#contact';
           await env.DB.prepare(
-            'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted) VALUES (?,?,?,1)'
+            'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
           ).bind(sess.userId, msg.user_id, note).run().catch(() => {});
           await logActivity(env, sess, 'reply', 'message', String(id), msg.username || null);
           return jsonResponse({ ok: true, sentTo: msg.username || null });

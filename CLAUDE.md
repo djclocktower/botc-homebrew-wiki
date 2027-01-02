@@ -1532,6 +1532,16 @@ row is what unlocks that one conversation for admin reading via
 `/api/admin/dm-thread` — un-reported DMs are never admin-readable, and a report
 unlocks only the messages up to the newest report's `ts`, not what the pair
 says afterwards (reporting again while one is open moves that line forward).
+`dms.is_notice` marks the rows the wiki wrote itself (every notification; a new
+one must set it), which is most of the table; NULL (an older row) reads as
+`sender_deleted` (`DM_WRITTEN`). Dashboard -> Triage -> **Direct
+Messages** (`GET /api/admin/dm-stats`) counts the rest: numbers and per-account
+totals only, never text and never which two people are talking.
+The **Stats** tab is `GET /api/admin/stats` ("active" is `LAST_ACTIVE_SQL`: a
+login or a logged action). Users -> **Member record** (`GET /api/admin/member`)
+is one account's counts, latest comments and log, with the admins' private
+notes (`mod_notes`, deleted with the account) and Remove all comments
+(`/api/admin/user` `remove-comments`, a dry run unless `dryRun: false`).
 A message both sides have deleted is removed for good (`purgeDeletedDms()`),
 but never while a report on that conversation is open.
 **Comment
