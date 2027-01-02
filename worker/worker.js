@@ -441,6 +441,7 @@ import OfficialRoles from '../assets/official-roles.js';
 const loadBloodstar = () => import('./bloodstar.js');
 import { homeData } from './home-data.js';
 import { RULES_KEY, readPostedRules, parseRules, rulesHTML, rulesPageHTML } from './rules.js';
+import { BARNACLE_COOKIE, BARNACLE_ODDS, BARNACLE_PATH, barnaclePage, sawBarnacle } from './big-barnacle.js';
 import { AUTO_BADGES, BADGES, BADGE_ART_V, BADGE_LEVELS, SAVE_BADGES, autoBadge, badgeDef, badgeDetails, countBadges, levelFor } from './badges.js';
 import { renderHomePage, homeRegions, recentCardHTML, scriptTileHTML, collectionTileHTML, memberTileHTML } from './home-page.js';
 // The first screen of /all-characters, /team and /tag, drawn on the server.
@@ -12201,6 +12202,11 @@ const app = {
       });
     }
 
+    // ---------- A HIDDEN PAGE (worker/big-barnacle.js) ----------
+    if (method === 'GET' && path === BARNACLE_PATH && sawBarnacle(request)) {
+      return htmlPage(barnaclePage({ Render, pageShell, origin: url.origin }));
+    }
+
     // ---------- CHARACTER PAGES (server-side rendered from D1) ----------
     if (method === 'GET' && path.startsWith('/c/')) {
       // The row, read beside the version when that read goes to D1 (ssrRoute).
@@ -12449,6 +12455,8 @@ const app = {
 
     // ---------- RANDOM CHARACTER (302 to a random published page) ----------
     if (method === 'GET' && path === '/random') {
+      // One time in a thousand it is the hidden page (big-barnacle.js).
+      if (Math.random() < BARNACLE_ODDS) return redirectResponse(url.origin + BARNACLE_PATH, BARNACLE_COOKIE, { 'Cache-Control': 'no-store' });
       // Weighted by classification: Curata pages come up more often and
       // Partial (unfinished) pages never do. Falls back to a plain SQL
       // RANDOM() pick if the table can't be read as JSON for any reason.

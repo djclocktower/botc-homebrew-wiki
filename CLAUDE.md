@@ -250,6 +250,7 @@ worker/bloodstar.js    Reading a Bloodstar project (script.json + almanac.html)
                        See "Mass Import" below.
 worker/badges.js       The list of badges, what earns each one, and the
                        counting. See "Badges".
+worker/big-barnacle.js The hidden page. See "The Big Barnacle".
 worker/rules.js        The wiki's rules: the defaults, what a save accepts, the
                        list and the /rules page. See "The wiki's rules".
 worker/home-page.js    The server-rendered homepage: tile/card markup and the
@@ -1119,6 +1120,8 @@ assets/
   badges/              The badges' pictures (480px). Generated:
                        migration/make-badges.py. See "Badges".
   badges-admin.js      The dashboard's "Badges" card. See "Badges".
+  big-barnacle.js, big-barnacle/  The hidden page's encounter and its art. See
+                       "The Big Barnacle".
   badge-gallery.js     One person's badges large, swiped one at a time. Loaded
                        on the first tap on a badge. See "Badges".
   rules-admin.js       The dashboard's "Wiki rules" card. See "The wiki's
@@ -4802,7 +4805,7 @@ only (never a credited name with no login) and that a member may hide one.
   gives badges without a word. It also credits tags given before anybody counted
   (`backfillTaggers()`). The dashboard's "Give out the automatic badges" runs it
   by hand, counts first; otherwise the first night does.
-- Regular, Gambler, Icon Smith, Lost and Nothing Left come from the reader's
+- Regular, Gambler, Icon Smith, Lost, Nothing Left and Super Crab come from the reader's
   browser: `BotcData.badgeEvent(id)` -> `POST /api/badge-event`, signed in only,
   counted per account, never which pages were read. The browser stops
   reporting once the last level is earned.
@@ -4841,6 +4844,29 @@ only (never a credited name with no login) and that a member may hide one.
   `dryRun: false`), and every answer carries the fresh lists. Awards are in the
   account backup and go with the account.
 - Left out on purpose: badges beside names in comments.
+
+## The Big Barnacle (a hidden page)
+
+An easter egg the owner asked for (2027-01): a character page for a community
+meme at `/c/the-crab-overlord/big-barnacle`, with an encounter on the first
+visit. **It is not a row in D1**, so no feed, list, search or sitemap can hold
+it. Keep it that way.
+
+- **The address is a 404 without the `botc_crab` cookie** (`worker/big-barnacle.js`).
+  Three things set it: `/random`, one time in a thousand; searching for the name
+  or the whole ability, in the top bar or on `/search`; striking out every
+  filter on All Characters (`allStruck()`, the Nothing Left badge's test). The
+  last two are `BotcData.barnacle`.
+- data.js keeps the searches as hashes (`HEARD`). Changing a word of the
+  ability means a new number there; `big-barnacle.test.mjs` fails until it is.
+- **The encounter** is `assets/big-barnacle.js`, WebGL, about a minute; `T` and
+  `STRIKES` are its running order. At most two flashes in a second, and none
+  with reduced motion. `botc_barnacle` in localStorage marks it seen.
+- **The music is YouTube's own player** and has to stay visible (their terms).
+  Where a browser will not start it, the reader presses play on it. A video
+  YouTube refuses leaves the storm's own sounds.
+- The crab is the meme's icon, redrawn by `migration/big-barnacle/make-art.py`;
+  its claw is the Super Crab badge (`super-crab`, a browser event).
 
 ## The wiki logo (switchable versions)
 

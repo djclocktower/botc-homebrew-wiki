@@ -154,7 +154,7 @@
 
     // The filter box (team, tag, source, status and creator chips, sort and
     // group) is assets/char-filters.js, shared with the /search page.
-    var FILTERS = null;
+    var FILTERS = null, STRUCK = false;
     var FULL = [];   // collection-scoped full list
     var PANEL = document.getElementById('panel');
     // The Worker drew the first screen of cards into this page
@@ -387,10 +387,15 @@
         sourceOf: CF.makeSourceOf(AC_COLLECTIONS, AC_SCRIPTS),
         onChange: function () {
           render({ tap: true });
-          if (!COLLECTION_PARAM && FILTERS.allStruck()) window.BotcData.badgeEvent('nothing-left');
+          var struck = !COLLECTION_PARAM && FILTERS.allStruck();
+          if (struck) window.BotcData.badgeEvent('nothing-left');
+          // The last one struck out leads somewhere.
+          if (struck && !STRUCK) setTimeout(function () { if (FILTERS.allStruck()) window.BotcData.barnacle.go(); }, 1200);
+          STRUCK = struck;
         }
       });
       if (saved) FILTERS.restore(saved);
+      STRUCK = FILTERS.allStruck();
       var note = document.querySelector('#filter-count .cf-loading-note');
       if (note) note.remove();
       var search = document.getElementById('fc-creator-search');

@@ -55,6 +55,7 @@ export const BADGES = [
   badge('night-owl', 'Night Owl', 'blue', [1], ['Save a page at 3 in the morning']),
   badge('lost', 'Lost', 'green', [1], ['Find a page that does not exist'], EVENT),
   badge('nothing-left', 'Nothing Left', 'green', [1], ['Strike out every filter at once'], EVENT),
+  badge('super-crab', 'Super Crab', 'red', [1], ['Encountered the Big Barnacle'], EVENT),
   // given by an admin
   badge('contest-winner', 'Contest Winner', 'purple', [3, 2, 1], ['Come third in a contest', 'Come second in a contest', 'Win a contest'], MANUAL),
   badge('bug-hunter', 'Bug Hunter', 'green', [1, 5, 10], ['Report a bug', 'Report 5 bugs', 'Report 10 bugs'], MANUAL),
@@ -193,7 +194,7 @@ export async function countBadges(env, deps, { userId = null, only = null } = {}
     if (want('gallerist')) jobs.push(deps.galleryTeam().then(ids => ids.forEach(id => add(id, 'gallerist', 1))));
   }
   // Counted as they happen: what a browser reports, and marks a save leaves.
-  if (want('regular', 'gambler', 'icon-smith', 'lost', 'nothing-left', 'tagger', 'necromancer', 'night-owl')) jobs.push((async () => {
+  if (want('regular', 'gambler', 'icon-smith', 'lost', 'nothing-left', 'super-crab', 'tagger', 'necromancer', 'night-owl')) jobs.push((async () => {
     for (const r of await all(`SELECT user_id, badge_id, SUM(n) AS n FROM badge_counts WHERE ${who('user_id')} GROUP BY user_id, badge_id`, ...mine)) add(r.user_id, r.badge_id, r.n);
   })());
 
