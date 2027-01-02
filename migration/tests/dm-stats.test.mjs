@@ -70,15 +70,22 @@ test('the DM numbers count messages people wrote, and give nothing else away', a
   assert.equal((await f.request('/api/admin/dm-thread?a=user-1&b=user-3', as(9))).status, 403);
 });
 
-test('notices written before the column existed are marked once', async t => {
+test('rows written by code without the column still count right, before and after', async t => {
   const f = await fixture();
   t.after(() => f.finish());
   users(f);
   f.db.exec(`CREATE TABLE IF NOT EXISTS dms (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL DEFAULT (datetime('now')),
     sender_id INTEGER NOT NULL, recipient_id INTEGER NOT NULL, body TEXT NOT NULL, read_at TEXT,
-    sender_deleted INTEGER NOT NULL DEFAULT 0, recipient_deleted INTEGER NOT NULL DEFAULT 0);
-    INSERT INTO dms(sender_id,recipient_id,body,sender_deleted) VALUES(1,2,'commented on a page',1),(1,2,'hello',0)`);
-  const d = await stats(f);
-  assert.deepEqual([d.total, d.notices], [1, 1]);
+    sender_deleted INTEGER NOT NULL DEFAULT 0, recipient_deleted INTEGER NOT NULL DEFAULT 0)`);
+  // What the live Worker writes, old rows and while a preview runs beside it.
+  const old = () => f.db.exec("INSERT INTO dms(sender_id,recipient_id,body,sender_deleted) VALUES(1,2,'commented on a page',1),(1,2,'hello',0)");
+  const counts = async () => { const d = await stats(f); return [d.total, d.notices]; };
+  old();
+  assert.deepEqual(await counts(), [1, 1]);
+  old();
+  assert.deepEqual(await counts(), [2, 2]);
+  // Hiding the conversation does not turn messages into notices.
+  await f.request('/api/messages/delete', post(1, { with: 'user-2' }));
+  assert.deepEqual(await counts(), [2, 2]);
 });

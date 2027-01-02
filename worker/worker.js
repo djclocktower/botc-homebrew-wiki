@@ -3706,14 +3706,19 @@ async function touchModmail(env, id, reopen) {
 // (sender_deleted / recipient_deleted); rows hidden by BOTH sides are purged.
 // `dm_blocks` stores per-user block lists (admins bypass blocks so the
 // admin <-> user channel always works).
-// `notice` marks the rows the wiki wrote itself (a comment, a badge, an edit).
-// They ride this table for the unread count, and nobody typed them as a
-// message, so the dashboard's DM numbers leave them out.
+// `is_notice` marks the rows the wiki wrote itself (a comment, a badge, an
+// edit). They ride this table for the unread count, and nobody typed them as a
+// message, so the dashboard's DM numbers leave them out. NULL is a row written
+// by code without the column: every older row, and whatever the live Worker
+// writes while a preview of newer code shares its database. There
+// sender_deleted=1 is the sign of a notice, which hiding a conversation would
+// blur, so /api/messages/delete settles it first.
+const DM_WRITTEN = 'COALESCE(is_notice, sender_deleted)=0';
 let _dmReady = false;
 async function ensureDmTables(env) {
   if (_dmReady) return;
   if (await schemaHas(env, {
-    tables: { dms: ['notice'], dm_blocks: [], dm_reports: [] },
+    tables: { dms: ['is_notice'], dm_blocks: [], dm_reports: [] },
     indexes: ['idx_dms_recipient', 'idx_dms_sender', 'idx_dm_reports_status']
   })) { _dmReady = true; return; }
   await env.DB.prepare(
@@ -3755,17 +3760,8 @@ async function ensureDmTables(env) {
   await env.DB.prepare(
     "CREATE INDEX IF NOT EXISTS idx_dm_reports_status ON dm_reports(status)"
   ).run();
-  // Before the column, sender_deleted=1 was the only sign of a notice. The two
-  // go in together, or a failed second half would count every old notice as a
-  // message for good.
-  try {
-    await env.DB.batch([
-      env.DB.prepare('ALTER TABLE dms ADD COLUMN notice INTEGER NOT NULL DEFAULT 0'),
-      env.DB.prepare('UPDATE dms SET notice=1 WHERE sender_deleted=1')
-    ]);
-  } catch (e) {
-    if (!/duplicate column/i.test(String((e && e.message) || e))) throw e;
-  }
+  try { await env.DB.prepare('ALTER TABLE dms ADD COLUMN is_notice INTEGER').run(); }
+  catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   _dmReady = true;
 }
 
@@ -4584,7 +4580,7 @@ async function notifyComment(env, opts) {
       const text = what + ' \u201c' + (target.name || target.slug) + '\u201d:\n\n\u201c' +
         quote + '\u201d\n\n' + link;
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(fromId, id, text).run();
     }
   } catch { /* a failed notification must never fail the comment */ }
@@ -5268,7 +5264,7 @@ async function notifyEditorsAdded(env, opts) {
         ' You can edit it, but only they can publish or delete it.' +
         (path ? '\n\n' + (origin || '') + path : '');
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(fromId, e.id, text).run();
     }
   } catch { /* a notification must never break a save */ }
@@ -5831,7 +5827,7 @@ async function notifySuggestionAnswer(env, sug, row, verdict, reply, fromId, ori
       '\n\n' + (origin || '') + '/suggestions?type=' + encodeURIComponent(sug.entity_type) +
       '&slug=' + encodeURIComponent(sug.slug);
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, sug.user_id, text).run();
   } catch { /* a notification must never break a decision */ }
 }
@@ -5853,7 +5849,7 @@ async function notifyPageEdit(env, opts) {
       (origin || '') + path + '\n\nSee or undo changes in the page history: ' + (origin || '') + '/history?type=' +
       encodeURIComponent(opts.type) + '&slug=' + encodeURIComponent(opts.slug);
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, ownerId, text).run();
   } catch { /* a notification must never break a save */ }
 }
@@ -5997,7 +5993,7 @@ async function notifyCollectionDrafted(env, opts) {
         '\n\nNothing is lost. Fix ' + (many ? 'them' : 'it') + ' and publish again: ' +
         (opts.origin || '') + (e.set ? opts.editHref : '/drafts');
       await env.DB.prepare(
-        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+        'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
       ).bind(opts.fromId, id, text).run().catch(() => {});
     }
   } catch { /* a notification must never fail the moderation act */ }
@@ -6017,7 +6013,7 @@ async function notifyDrafted(env, opts) {
       '\n\nNothing is lost. Fix it and publish it again: ' +
       (origin || '') + opts.editHref;
     await env.DB.prepare(
-      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+      'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
     ).bind(fromId, ownerId, text).run();
   } catch { /* a notification must never fail the moderation act */ }
 }
@@ -8133,7 +8129,7 @@ async function tellBadges(env, fromId, people) {
         const before = old ? readBadgeMessage(old.body).filter(g => !p.got.some(n => n.name === g.name)) : [];
         const link = p.got.some(g => !g.hidden) || (old && old.body.includes('on your profile: '))
           ? canonicalOrigin(env) + '/u/' + encodeURIComponent(p.username) : '';
-        const send = env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)')
+        const send = env.DB.prepare('INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)')
           .bind(fromId, p.id, badgeMessage([...before, ...p.got], link));
         return old ? [env.DB.prepare('DELETE FROM dms WHERE id=? AND read_at IS NULL').bind(old.id), send] : [send];
       }));
@@ -15106,7 +15102,7 @@ const app = {
                 (SELECT COUNT(*) FROM collections o WHERE o.owner_id = u.id) AS collections,
                 (SELECT COUNT(*) FROM scripts     s WHERE s.owner_id = u.id) AS scripts,
                 (SELECT COUNT(*) FROM comments    m WHERE m.user_id  = u.id) AS comments,
-                (SELECT COUNT(*) FROM dms         d WHERE d.sender_id = u.id AND d.notice = 0) AS dms_sent
+                (SELECT COUNT(*) FROM dms         d WHERE d.sender_id = u.id AND ${DM_WRITTEN}) AS dms_sent
            FROM users u
           WHERE u.created_at >= datetime('now', ?)
           ORDER BY u.created_at DESC
@@ -15199,14 +15195,14 @@ const app = {
                   COUNT(DISTINCT ${pair}) AS conversations,
                   COUNT(DISTINCT CASE WHEN ${since(30)} THEN ${pair} END) AS activeConversations,
                   COUNT(DISTINCT CASE WHEN ${since(30)} THEN sender_id END) AS activeSenders
-             FROM dms WHERE notice=0`),
-        env.DB.prepare('SELECT COUNT(*) AS n FROM dms WHERE notice=1'),
+             FROM dms WHERE ${DM_WRITTEN}`),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM dms WHERE NOT (${DM_WRITTEN})`),
         env.DB.prepare('SELECT COUNT(*) AS n FROM dm_blocks'),
         env.DB.prepare('SELECT COUNT(*) AS n FROM dm_reports'),
         env.DB.prepare(
           `SELECT u.username, COUNT(*) AS messages, COUNT(DISTINCT d.recipient_id) AS people
              FROM dms d LEFT JOIN users u ON u.id=d.sender_id
-            WHERE d.notice=0 AND d.${since(30)}
+            WHERE ${DM_WRITTEN} AND ${since(30)}
             GROUP BY d.sender_id ORDER BY messages DESC, d.sender_id LIMIT 10`),
         env.DB.prepare(
           `SELECT u.username, COUNT(*) AS n
@@ -19099,7 +19095,7 @@ const app = {
         const target = await findUserByUsername(env, String(b.with || '').trim());
         if (!target) return jsonResponse({ error: 'No such user.' }, { status: 404 });
         await env.DB.batch([
-          env.DB.prepare('UPDATE dms SET sender_deleted=1 WHERE sender_id=? AND recipient_id=?')
+          env.DB.prepare('UPDATE dms SET is_notice=COALESCE(is_notice, sender_deleted), sender_deleted=1 WHERE sender_id=? AND recipient_id=?')
             .bind(sess.userId, target.id),
           env.DB.prepare('UPDATE dms SET recipient_deleted=1 WHERE recipient_id=? AND sender_id=?')
             .bind(sess.userId, target.id)
@@ -19317,7 +19313,7 @@ const app = {
             (images.length ? '\n\n(' + images.length + ' image' + (images.length === 1 ? '' : 's') + ' attached.)' : '') +
             '\n\nRead it and write back: ' + url.origin + '/account?msg=' + id + '#contact';
           await env.DB.prepare(
-            'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, notice) VALUES (?,?,?,1,1)'
+            'INSERT INTO dms (sender_id, recipient_id, body, sender_deleted, is_notice) VALUES (?,?,?,1,1)'
           ).bind(sess.userId, msg.user_id, note).run().catch(() => {});
           await logActivity(env, sess, 'reply', 'message', String(id), msg.username || null);
           return jsonResponse({ ok: true, sentTo: msg.username || null });
