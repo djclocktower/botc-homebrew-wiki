@@ -114,6 +114,11 @@
   .stat .num { font-family: 'Dumbledor2', serif; font-size: 2rem; color: var(--maroon); line-height: 1; }
   .stat .lbl { font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .75rem; text-transform: uppercase; letter-spacing: .07em; margin-top: 6px; opacity: .85; }
 
+  #dms-panel .stat { border-radius: 0; }
+  @media (min-width: 760px) { #dms-panel .stat-row { grid-template-columns: repeat(5, 1fr); } }
+  .dms-head { font-family: 'Roboto',sans-serif; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; opacity: .75; margin: 18px 0 2px; }
+  #dms-panel .adm-row .grow { overflow-wrap: anywhere; }
+
   .team-bars { margin-top: 16px; }
   .team-bar { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-family: 'TradeGothicLT','Libre Franklin',sans-serif; font-size: .85rem; }
   .team-dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
@@ -506,6 +511,13 @@
           <input type="checkbox" id="dmr-show-all"> show resolved too
         </label>
         <div id="dmr-list"></div>
+      </section>
+      <section class="panel" id="dms-panel">
+        <h3>Direct Messages</h3>
+        <p style="font-family:'TradeGothicLT','Libre Franklin',sans-serif;font-size:.9rem;margin:0 0 10px;opacity:.85">
+          Numbers only. A conversation can be read once it is reported.
+        </p>
+        <div id="dms-stats"></div>
       </section>
       <section class="panel">
         <h3>Comments <span class="count-pill" id="cmt-count"></span></h3>
@@ -1755,6 +1767,40 @@
         else { btn.disabled = false; alert((res.body && res.body.error) || 'Failed.'); }
       });
     });
+
+    /* ---- direct message numbers (never the messages) ---- */
+    function loadDmStats(){
+      var box = $('dms-stats');
+      var fail = function(){ box.innerHTML = '<p class="note">Could not load.</p>'; };
+      getJSON('/api/admin/dm-stats').then(function(d){
+        if (!d || d.error) return fail();
+        var count = function(n, one, many){ return n + ' ' + (n === 1 ? one : many); };
+        var list = function(title, rows, text){
+          if (!rows.length) return '';
+          return '<div class="dms-head">' + title + '</div>' + rows.map(function(r){
+            return '<div class="adm-row"><span class="grow">' + dmrUserLink(r.username) + '</span>' +
+              '<span class="dim">' + text(r) + '</span></div>';
+          }).join('');
+        };
+        box.innerHTML = '<div class="stat-row">' + [
+          [d.day, 'Messages, 24 hours'], [d.week, 'Messages, 7 days'],
+          [d.month, 'Messages, 30 days'], [d.total, 'Messages, all time'],
+          [d.activeSenders, 'People writing, 30 days'], [d.activeConversations, 'Conversations, 30 days'],
+          [d.conversations, 'Conversations, all time'], [d.unread, 'Unread'],
+          [d.blocks, 'Blocks'], [d.reports, 'Reports']
+        ].map(function(s){
+          return '<div class="stat"><div class="num">' + Number(s[0] || 0).toLocaleString() + '</div><div class="lbl">' + s[1] + '</div></div>';
+        }).join('') + '</div>' +
+        list('Most messages, 30 days', d.topSenders, function(r){
+          return count(r.messages, 'message', 'messages') + ' to ' + count(r.people, 'person', 'people');
+        }) +
+        list('Most blocked', d.mostBlocked, function(r){
+          return 'blocked by ' + count(r.n, 'person', 'people');
+        }) +
+        '<p class="note">Leaves out ' + count(d.notices, 'automatic notice', 'automatic notices') +
+          ' (comments, badges, edits) and anything both people deleted.</p>';
+      }).catch(fail);
+    }
 
     /* ---- users panel ---- */
     /* ---- new-account watchlist ---- */
@@ -3793,7 +3839,7 @@
        Triage is the default because it is the only tab that answers
        "is anything waiting for me?". */
     var TAB_LOADERS = {
-      triage:  [loadMessages, loadDmReports, loadComments],
+      triage:  [loadMessages, loadDmReports, loadDmStats, loadComments],
       users:   [loadUsers, loadNewUsers],
       content: [],
       site:    [loadAnnouncement, loadNews],
