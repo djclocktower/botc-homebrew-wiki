@@ -7,20 +7,21 @@
    seconds from the music starting; a strike is never more than two flashes in
    a second, and prefers-reduced-motion gets slow glows and no shaking.
 
-   The music is YouTube's own player, which has to stay visible. A browser
-   that will not start it by itself gets the player in the middle of the dark
-   screen to press, and the encounter starts when it does. */
+   The running order is set to the music ("Who Will Know", Shiro Sagisu, its
+   first minute): the eyes, the strikes and the snap are on its beats, and the
+   picture follows the song's own clock. A browser that will not start sound
+   by itself gets a dark screen to tap first. */
 (function () {
   'use strict';
-  var SEEN = 'botc_barnacle', SONG = 'eBqCDuwZsCs', YT = 'https://www.youtube-nocookie.com';
+  var SEEN = 'botc_barnacle';
   var doc = document, html = doc.documentElement;
   var ART = (window.LINK_ROOT || '/') + 'assets/big-barnacle/';
-  var T = { rain: 1.5, town: 3, crab: 12, eyes: 17, glow: 20.5, walk: 25, near: 54, snap: 58.4 };
+  var T = { rain: 1.1, town: 3, crab: 12.5, eyes: 17.15, glow: 20.9, walk: 24.5, near: 55.6, snap: 60.55 };
   // [when, where (-1..1), how bright, a bolt or only a flash]
-  var STRIKES = [[4.2, -.7, .3, 0], [7, .5, .75, 1], [10, -.45, .8, 1], [13.1, .16, 1, 1], [15.4, -.2, .75, 1],
-    [22.6, .6, .5, 1], [28.4, -.6, .6, 1], [33.8, .42, .6, 1], [39, -.3, .7, 1], [43.6, .62, .6, 1],
-    [47.7, -.55, .7, 1], [51, .3, .8, 1], [54.4, -.35, .9, 1], [57, .1, .8, 0]];
-  var STEP = 1.45, STEPS = Math.floor((T.near - T.walk) / STEP);
+  var STRIKES = [[3.96, -.7, .3, 0], [7.5, .5, .75, 1], [10.86, -.45, .8, 1], [14.39, .16, 1, 1], [23.44, .6, .6, 1],
+    [27.41, -.6, .6, 1], [33.54, .42, .6, 1], [36.46, -.3, .6, 1], [41.75, .55, 1, 1], [44.6, -.55, .7, 1],
+    [47.75, .3, .7, 1], [51, -.3, .8, 1], [54.2, .35, .9, 1], [58.1, .1, .8, 0]];
+  var STEP = 1.61, STEPS = Math.floor((T.near - T.walk) / STEP);
   var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -390,30 +391,6 @@
     };
   }
 
-  /* ── the music ── YouTube's embed, spoken to through postMessage (what its
-     own API script does), so none of their code runs on this page. */
-  function music(box, on) {
-    var f = doc.createElement('iframe'), heard = false;
-    f.title = 'Who Will Know, Shiro Sagisu (YouTube)';
-    f.allow = 'autoplay; encrypted-media';
-    f.referrerPolicy = 'strict-origin-when-cross-origin';
-    f.src = YT + '/embed/' + SONG + '?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=' + encodeURIComponent(location.origin);
-    function say(o) { try { f.contentWindow.postMessage(JSON.stringify(o), YT); } catch (e) {} }
-    function hear(e) {
-      if (e.origin !== YT || e.source !== f.contentWindow) return;
-      var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (!heard) { heard = true; on.ready(); }
-      if (m.event === 'onError') on.fail();
-      var st = m.event === 'onStateChange' ? m.info : m.info && m.info.playerState;
-      if (st === 1) on.play();
-    }
-    window.addEventListener('message', hear);
-    var call = 0;
-    f.onload = function () { clearInterval(call); call = setInterval(function () { if (heard) clearInterval(call); else say({ event: 'listening', id: 1, channel: 'widget' }); }, 250); };
-    box.appendChild(f);
-    return { stop: function () { clearInterval(call); window.removeEventListener('message', hear); f.remove(); } };
-  }
-
   var busy = false;
   function encounter() {
     if (busy) return;
@@ -422,12 +399,11 @@
     var stage = doc.createElement('div');
     stage.className = 'bb-stage';
     stage.setAttribute('role', 'dialog'); stage.setAttribute('aria-modal', 'true'); stage.setAttribute('aria-label', 'Big Barnacle');
-    stage.innerHTML = '<canvas aria-hidden="true"></canvas><div class="bb-music"></div>' +
-      '<p class="bb-ask" hidden>Press play<button type="button" class="bb-btn" data-quiet>No sound</button></p>' +
+    stage.innerHTML = '<canvas aria-hidden="true"></canvas><button type="button" class="bb-ask" hidden>Tap to begin</button>' +
       '<button type="button" class="bb-btn bb-skip">Skip</button>';
     doc.body.appendChild(stage);
     var ask = stage.querySelector('.bb-ask'), canvas = stage.querySelector('canvas'), skip = stage.querySelector('.bb-skip');
-    var sfx = sounds(), view = null, art = false, go = false, over = false, t = 0, was = 0, raf = 0, timers = [], jolt = 0, song;
+    var sfx = sounds(), view = null, art = false, go = false, over = false, t = 0, was = 0, raf = 0, timers = [], jolt = 0, song = new Audio(ART + 'who-will-know-v1.mp3');
     skip.focus({ preventScroll: true });
 
     function end() {
@@ -436,7 +412,8 @@
       cancelAnimationFrame(raf);
       timers.forEach(clearTimeout);
       doc.removeEventListener('keydown', key, true);
-      if (song) song.stop();
+      song.pause(); song.removeAttribute('src'); song.load();
+      doc.removeEventListener('visibilitychange', wait);
       sfx.stop();
       if (view) view.free();
       try { localStorage.setItem(SEEN, '1'); } catch (e) {}
@@ -449,7 +426,7 @@
     function snap() {
       sfx.snap();
       canvas.style.visibility = 'hidden';
-      if (song) song.stop();
+      song.pause();
       timers.push(setTimeout(end, 160));
     }
     function key(e) { if (e.key === 'Escape') { e.preventDefault(); end(); } }
@@ -464,6 +441,7 @@
       was = now;
       if (dt < .5) view.pace(dt * 1000);
       t += Math.min(dt, .1);          // a hidden tab waits
+      if (!song.paused && song.currentTime) t = Math.max(before, t + clamp(song.currentTime - t, -.5, .5) * .2);
       STRIKES.forEach(function (s) { if (before < s[0] && t >= s[0]) sfx.thunder(s[2]); });
       var n = function (v) { return Math.floor((v - T.walk) / STEP - .88); };
       if (n(t) > n(before) && n(t) >= 0 && n(t) < STEPS) { jolt = mix(.25, 1, n(t) / STEPS); sfx.step(jolt); }
@@ -476,7 +454,6 @@
       if (go || over) return;
       go = true;
       ask.hidden = true;
-      stage.classList.remove('bb-asking');
       begin();
     }
     function begin() {
@@ -484,8 +461,6 @@
       try { localStorage.setItem(SEEN, '1'); } catch (e) {}
       raf = requestAnimationFrame(frame);
     }
-    ask.querySelector('[data-quiet]').addEventListener('click', function () { sfx.wake(); if (song) song.stop(); song = null; start(); });
-
     Promise.all([image(ART + 'skin-v1.webp'), image(ART + 'relief-v1.webp')]).then(function (a) {
       if (over) return;
       view = renderer(canvas, a[0], a[1]);
@@ -493,18 +468,25 @@
       begin();
     }).catch(function () { end(); });
 
-    // Nothing from YouTube at all (blocked, offline): on with it, in silence.
-    var silent = setTimeout(start, 6000);
-    timers.push(silent);
-    song = music(stage.querySelector('.bb-music'), {
-      ready: function () {
-        clearTimeout(silent);
-        timers.push(setTimeout(function () { if (!go && !over) { stage.classList.add('bb-asking'); ask.hidden = false; } }, 3000));
-      },
-      play: start,
-      // Not playable here (some countries): no box saying so, only the storm.
-      fail: function () { if (song) song.stop(); song = null; start(); }
-    });
+    // The song, or a tap for it, or (it will not load) only the storm. One
+    // that is slow to arrive joins in at the right place.
+    function play() {
+      var p = song.play();
+      if (p && p.then) p.then(start, function (e) {
+        if (e && e.name === 'NotAllowedError') { clearTimeout(slow); ask.hidden = false; ask.focus({ preventScroll: true }); }
+        else start();
+      });
+    }
+    function wait() {
+      if (doc.hidden) song.pause();
+      else if (go && !over) { var p = song.play(); if (p && p.catch) p.catch(function () {}); }
+    }
+    song.addEventListener('playing', function () { if (t > 1 && Math.abs(song.currentTime - t) > 1) song.currentTime = t; });
+    doc.addEventListener('visibilitychange', wait);
+    ask.addEventListener('click', function () { sfx.wake(); play(); start(); });
+    var slow = setTimeout(start, 6000);
+    timers.push(slow);
+    play();
   }
 
   clearTimeout(window.__bbWait);

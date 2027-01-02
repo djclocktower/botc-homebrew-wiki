@@ -43,14 +43,10 @@ html.bb-on,html.bb-on body{background:#000;overflow:hidden}
 html.bb-on body::before,html.bb-on body>*:not(.bb-stage){visibility:hidden!important}
 .bb-stage{position:fixed;inset:0;z-index:9999;background:#000;color:#cfd8d3;font-family:'TradeGothicLT','Libre Franklin',sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
 .bb-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.bb-music{position:absolute;right:12px;bottom:12px;width:200px;height:200px}
-.bb-music iframe{width:100%;height:100%;border:0;display:block}
-.bb-asking .bb-music{right:50%;bottom:50%;width:min(320px,90vw);transform:translate(50%,50%)}
-.bb-ask{position:absolute;left:0;right:0;top:calc(50% + 116px);margin:0;text-align:center;letter-spacing:.06em}
+.bb-ask{position:absolute;inset:0;width:100%;height:100%;background:#000;color:#cfd8d3;border:0;font:inherit;font-size:1.15em;letter-spacing:.06em;cursor:pointer;outline:0}
 .bb-ask[hidden]{display:none}
 .bb-btn{background:#000;color:#cfd8d3;border:1px solid #55605b;font:inherit;padding:9px 16px;cursor:pointer}
 .bb-btn:hover,.bb-btn:focus-visible{border-color:#cfd8d3;outline:0}
-.bb-ask .bb-btn{display:block;margin:14px auto 0}
 .bb-skip{position:absolute;right:12px;top:12px}
 </style><script>try{if(!localStorage.getItem('botc_barnacle')){document.documentElement.classList.add('bb-on');window.__bbWait=setTimeout(function(){document.documentElement.classList.remove('bb-on')},12000)}}catch(e){}</script>`;
 

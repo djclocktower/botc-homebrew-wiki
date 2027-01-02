@@ -4862,9 +4862,11 @@ it. Keep it that way.
 - **The encounter** is `assets/big-barnacle.js`, WebGL, about a minute; `T` and
   `STRIKES` are its running order. At most two flashes in a second, and none
   with reduced motion. `botc_barnacle` in localStorage marks it seen.
-- **The music is YouTube's own player** and has to stay visible (their terms).
-  Where a browser will not start it, the reader presses play on it. A video
-  YouTube refuses leaves the storm's own sounds.
+- **The music** is the first minute of "Who Will Know" (Shiro Sagisu), a file the
+  owner supplied: `assets/big-barnacle/who-will-know-v1.mp3`. `T` and `STRIKES`
+  sit on its beats and the picture follows its clock. Where a browser will not
+  start sound, the reader taps the dark screen. Without the file the storm's own
+  sounds carry it.
 - The crab is the meme's icon, redrawn by `migration/big-barnacle/make-art.py`;
   its claw is the Super Crab badge (`super-crab`, a browser event).
 
