@@ -1166,6 +1166,8 @@
       // a search for everything.
       if (!q || /^-+$/.test(q)) { close(); return; }
       var token = ++searchToken;
+      // Once the typing has stopped: a name can be the start of a longer one.
+      setTimeout(function () { if (token === searchToken && input.value.trim() === q) window.BotcData.barnacle.hears(q); }, 700);
       function show() {
         if (token !== searchToken || input.value.trim() !== q) return;
         render(index.search(q), q);
@@ -1186,6 +1188,7 @@
       q = String(q || '').trim();
       if (!q) return;
       close();
+      if (window.BotcData.barnacle.hears(q)) return;
       if (window.SearchPage) { window.SearchPage.set(q); return; }
       location.href = resultsPage(q);
     }

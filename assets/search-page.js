@@ -717,13 +717,17 @@
       run();
     });
   }
+  var listening = 0;
   input.addEventListener('input', function () {
     state.q = input.value;
     writeURL(false);
     if (index) runSoon();
+    clearTimeout(listening);
+    listening = setTimeout(function () { BotcData.barnacle.hears(input.value); }, 700);
   });
   form.addEventListener('submit', function (e) {
     e.preventDefault();
+    if (BotcData.barnacle.hears(input.value)) return;
     state.q = input.value;
     writeURL(false);
     // On a phone, Enter is "I'm done typing": put the keyboard away so the
@@ -764,6 +768,9 @@
     });
   }
   writeURL(false);
+  // Arriving with it in the address, but not by coming Back to it.
+  var arrived = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+  if (state.q && !(arrived && arrived.type === 'back_forward')) BotcData.barnacle.hears(state.q, true);
   load();
   // A desktop visitor with nothing searched yet can start typing at once.
   // Not on a phone, where focusing would throw the keyboard up uninvited.

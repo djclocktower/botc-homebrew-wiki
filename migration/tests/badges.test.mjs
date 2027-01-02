@@ -50,12 +50,12 @@ test('a profile with no badges, before anything exists, says so', async t => {
 test('the first set is there once, with a committed picture for every level it has', async t => {
   const { admin, call } = await setup(t);
   const { body } = await call('admin', '/api/admin/badges');
-  assert.equal(body.badges.length, 35);
+  assert.equal(body.badges.length, 36);
   for (const b of body.badges) for (const src of Object.values(b.images)) {
     await access(new URL('../..' + src.split('?')[0], import.meta.url));
   }
-  assert.equal((await admin({ action: 'delete', id: 'chatterbox' })).body.badges.length, 34);
-  assert.equal((await call('admin', '/api/admin/badges')).body.badges.length, 34);
+  assert.equal((await admin({ action: 'delete', id: 'chatterbox' })).body.badges.length, 35);
+  assert.equal((await call('admin', '/api/admin/badges')).body.badges.length, 35);
 });
 
 test('an award shows on the profile, a new level replaces it, and only a step up is announced', async t => {

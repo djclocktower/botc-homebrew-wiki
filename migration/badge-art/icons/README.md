@@ -41,7 +41,9 @@ the owner asked for that.
 | regular | https://openclipart.org/detail/319809 | j4p4n |
 | nothing-left | https://openclipart.org/detail/220035 | frankes |
 | icon-smith | https://openclipart.org/detail/294010 | j4p4n |
+| super-crab | the Big Barnacle's own claw, `migration/big-barnacle/claw.png` | the meme |
 
 Icon Forge settings: line details, colour edges and shadow 0, highlights 0.5,
 threshold 200, line thicken 2, border 7.
-Hole filling is off for regular, or the mug handle closes up.
+Hole filling is off for regular, or the mug handle closes up. super-crab:
+hole filling off, rotated 20, saturation 0.85, brightness 1.22.

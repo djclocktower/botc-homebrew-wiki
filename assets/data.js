@@ -175,6 +175,23 @@
       });
     }).catch(function () {});
   }
+  /* The hidden page (worker/big-barnacle.js). hears(text) goes there when the
+     text is its name or its whole ability, whatever the case or punctuation;
+     they are kept as a number each, so the ability is not sent with every
+     page. go() is the other way in, from All Characters. */
+  var HEARD = { 3189257851: 1, 3923984006: 1, 1895381926: 1 };
+  function hears(text, replace) {
+    var s = String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ''), h = 2166136261;
+    if (s.length < 10 || s.length > 2000) return false;
+    for (var i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+    if (!HEARD[h]) return false;
+    go(replace);
+    return true;
+  }
+  function go(replace) {
+    document.cookie = 'botc_crab=1; path=/; max-age=31536000; SameSite=Lax';
+    location[replace ? 'replace' : 'assign']('/c/the-crab-overlord/big-barnacle');
+  }
   // Forget the answer (the logout button, a page restored from the
   // back/forward cache). The next me() asks again.
   function forgetMe() {
@@ -617,7 +634,7 @@
   window.BotcData = {
     toolSession: toolSession,
     json: json, asset: asset, script: script, style: style, root: root, officials: officials,
-    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent,
+    boot: boot, me: me, forgetMe: forgetMe, loginHint: loginHint, badgeEvent: badgeEvent, barnacle: { hears: hears, go: go },
     fitHeight: fitHeight, keep: keep, keepNow: keepNow, jumpTo: jumpTo,
     theme: { choice: themeChoice, set: setTheme, apply: applyTheme, ownColours: ownColours }
   };
